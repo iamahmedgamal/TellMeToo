@@ -1,3 +1,4 @@
+import {BRAND_NAME,BRAND_PALETTE,drawBrandMark} from './brand.mjs';
 // Local canvas composition. Exported PNG contains only the displayed prompt/approved Q&A.
 // URLs are copied separately; this canvas intentionally never sends content or calls a service.
 export const CARD_SIZES = {
@@ -60,14 +61,15 @@ export function renderCard(canvas,{type,format='story',lang,brand,handle,prompt,
   if(type!=='invitation'&&type!=='answer')throw Error('invalid_type');
   const [w,h]=CARD_SIZES[format];canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d');
   const ar=lang==='ar',t=(a,b)=>ar?a:b;
-  const paper='#f7f4ee',ink='#203b35',muted='#52655b',accent='#9a482a';
+  const paper=BRAND_PALETTE.warm,ink=BRAND_PALETTE.ink,muted='#4B5263',accent=BRAND_PALETTE.cobalt;
   ctx.fillStyle=paper;ctx.fillRect(0,0,w,h);
-  ctx.fillStyle=ink;ctx.fillRect(0,0,w,22);
+  ctx.fillStyle=accent;ctx.fillRect(0,0,w,22);
   const y0=format==='story'?246:140;
   const bottom=format==='story'?h-310:h-142;
-  textLines(ctx,[brand],w/2,y0,44,ink,700);
+  drawBrandMark(ctx,w/2-36,y0-118,72);
+  textLines(ctx,[BRAND_NAME],w/2,y0,44,ink,700);
   textLines(ctx,[String(handle||'')],w/2,y0+62,34,muted,600);
-  ctx.fillStyle='#b98955';ctx.fillRect(440,y0+106,200,3);
+  ctx.fillStyle=accent;ctx.fillRect(440,y0+106,200,3);
   const start=y0+180;
   let groups=type==='invitation'
     ?[{label:t('سؤال ليك','A question for you'),text:prompt,color:ink,weight:700}]
@@ -90,7 +92,7 @@ export function renderCard(canvas,{type,format='story',lang,brand,handle,prompt,
   if(type==='invitation'){
     textLines(ctx,[allowAnonymous?t('اسمك مش هيظهر لي لو اخترت مجهول','Choose anonymous to hide your name from me.'):t('الحساب ده بيستقبل رسائل بالاسم فقط','This account accepts named messages only.')],w/2,bottom-127,26,muted,600);
     // The Story sticker area is intentionally empty. The user adds a real link sticker in their app.
-    if(format==='story'){ctx.strokeStyle='#b9c3bd';ctx.lineWidth=2;ctx.setLineDash([10,10]);ctx.strokeRect(235,bottom-80,610,132);ctx.setLineDash([]);textLines(ctx,[t('مساحة لملصق الرابط','SPACE FOR LINK STICKER')],w/2,bottom-13,25,muted,600);}
+    if(format==='story'){ctx.strokeStyle='#7F899D';ctx.lineWidth=2;ctx.setLineDash([10,10]);ctx.strokeRect(235,bottom-80,610,132);ctx.setLineDash([]);textLines(ctx,[t('مساحة لملصق الرابط','SPACE FOR LINK STICKER')],w/2,bottom-13,25,muted,600);}
   }
   textLines(ctx,[t('معاينة محلية · الرابط منفصل','Local preview · link shared separately')],w/2,h-107,25,muted,500);
   return canvas;

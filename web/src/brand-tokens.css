@@ -1,0 +1,22 @@
+/* TellMeToo identity. Four brand colors, separate accessibility/semantic extensions. */
+:root{
+ --brand-cobalt:#2748CF;--brand-ink:#12151C;--brand-warm:#F7F7F2;--brand-grey:#E4E8F0;
+ --canvas:var(--brand-warm);--ink:var(--brand-ink);--green:var(--brand-ink);--muted:#4B5263;--line:#CFD5DF;--paper:#FFFFFF;
+ --rust:#8C3B1F;--sand:#F5E5D8;--button-hover:#EEF0F5;--action-bg:var(--brand-cobalt);--action-ink:var(--brand-warm);--action-hover:#1D37AC;
+ --selected-bg:#E4E8F8;--selected-ink:#223BB7;--focus:#2748CF;--message-bg:#EEF0F5;--question-accent:#3A465D;--stripe:#66728C;
+ --notice-bg:#F5E5D8;--notice-ink:#713B23;--badge-bg:#E4E8F0;--badge-ink:#3A465D;--badge-warm-ink:#793B20;
+ --avatar-bg:#E4E8F0;--avatar-line:#CBD2E0;--avatar-ink:#35415B;--rail-bg:#E4E8F0;--rail-ink:#343E53;
+ --field-line:#7F899D;--feature-bg:#E4E8F0;--feature-ink:#12151C;--feature-muted:#3A465D;--feature-label:#2748CF;--feature-action-bg:#2748CF;--feature-action-ink:#F7F7F2;
+ --preview-bg:#E4E8F0;--empty-border:#7F899D;--dialog-backdrop:#12151CA1;--dialog-shadow:#12151C30;--shadow:#12151C08;--dot:#2748CF;
+ --accent-text:#2748CF;--success-bg:#DCEDE2;--success-ink:#22563B;--success-dot:#327A51;--private-bg:#E4E8F0;--private-ink:#364157;
+}
+:root[data-theme="dark"]{
+ --canvas:#12151C;--ink:#F7F7F2;--green:#F7F7F2;--muted:#B9C1D2;--line:#394154;--paper:#1B202B;
+ --rust:#F6B28F;--sand:#493325;--button-hover:#303748;--action-bg:#2748CF;--action-ink:#F7F7F2;--action-hover:#314FDD;
+ --selected-bg:#303B62;--selected-ink:#D8DFFF;--focus:#AAB9FF;--message-bg:#262D3B;--question-accent:#CDD4E2;--stripe:#8997B4;
+ --notice-bg:#493325;--notice-ink:#FFE1C9;--badge-bg:#343D51;--badge-ink:#D4DCEB;--badge-warm-ink:#F7C5A7;
+ --avatar-bg:#343D51;--avatar-line:#59637A;--avatar-ink:#E4E8F0;--rail-bg:#252D3D;--rail-ink:#D4DCEB;
+ --field-line:#8290AD;--feature-bg:#252D3D;--feature-ink:#F7F7F2;--feature-muted:#D4DCEB;--feature-label:#BAC6FF;--feature-action-bg:#2748CF;--feature-action-ink:#F7F7F2;
+ --preview-bg:#252D3D;--empty-border:#8290AD;--dialog-backdrop:#05070CCB;--dialog-shadow:#0008;--shadow:#0003;--dot:#AAB9FF;
+ --accent-text:#AAB9FF;--success-bg:#29453A;--success-ink:#C8E9D3;--success-dot:#83CE9D;--private-bg:#343D51;--private-ink:#D4DCEB;
+}

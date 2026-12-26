@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {guestClient,validUsername,canGuestSend,guestPayload,stableDraft} from './guest.mjs';
 import {ThemeSelect} from './theme.jsx';
+import {BrandLockup} from './brand.jsx';
 import {INVITATION_IDEAS} from './share.mjs';
 
 const guestApi=guestClient(location.origin);
@@ -56,7 +57,7 @@ export default function GuestPage({username,lang,setLang,theme,setTheme,t,phrase
  function reset(){setError('');setCap('');setExpiresAt(0);setExpired(false);setProof('');setAdult(false);setRules(false);setDraft(initialDraft);setUncertain(false);setDeleted(false);setReceipt('');setStatus('');challengeRequest.current=null;sendRequest.current=null;deleteRequest.current=null}
  const allowed=canGuestSend(profile),payload=guestPayload(draft);
  return <div className="guest-shell">
-  <header className="guest-top"><div className="brand"><img src="/mark.svg" width="40" height="40" alt=""/><div><strong>{t.brand}</strong><small>{phrase('تجربة ضيف محلية','Local guest lab')}</small></div></div><div className="top-actions"><ThemeSelect theme={theme} setTheme={setTheme} phrase={phrase}/><button onClick={()=>setLang(ar?'en':'ar')}>{ar?'EN':'عربي'}</button></div></header>
+  <header className="guest-top"><BrandLockup size={40} caption={phrase('تجربة ضيف محلية','Local guest lab')}/><div className="top-actions"><ThemeSelect theme={theme} setTheme={setTheme} phrase={phrase}/><button onClick={()=>setLang(ar?'en':'ar')}>{ar?'EN':'عربي'}</button></div></header>
   <main className="guest-main"><span className="eyebrow">{phrase('اختبار بدون حساب','No-account test')} · 18+</span>
   <h1>{phrase('ابعت سؤال أو رسالة خاصة','Send a question or private note')}</h1>
   <p className="notice">{phrase('دي تجربة محلية ببيانات خيالية. لازم إثبات أهلية موقّع من سيرفر التيست؛ اختيار السن لوحده مش بيولّد إثبات.','This is a local fictional lab. A signed eligibility proof from the synthetic fixture server is required; the age checkbox alone does not issue a proof.')}</p>

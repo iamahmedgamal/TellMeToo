@@ -1,22 +1,5 @@
-/* Provisional editorial palette. Theme switches surfaces, contrast and accessibility, not product identity. */
-:root{
- --canvas:#f7f4ee;--ink:#202e2a;--green:#183e3a;--muted:#53635e;--line:#dadcd2;--paper:#fffdfa;
- --rust:#a04c2c;--sand:#f1e6d2;--button-hover:#eaece3;--action-bg:#183e3a;--action-ink:#fffdfa;--action-hover:#28534e;
- --selected-bg:#dbe8e1;--selected-ink:#183e3a;--focus:#a04c2c;--message-bg:#f4f1e9;--question-accent:#725033;--stripe:#b98955;
- --notice-bg:#f1e6d2;--notice-ink:#513b24;--badge-bg:#eaece6;--badge-ink:#40514b;--badge-warm-ink:#79431f;
- --avatar-bg:#dde3ca;--avatar-line:#cbd2b8;--avatar-ink:#33452b;--rail-bg:#e7eadf;--rail-ink:#435650;
- --field-line:#a9b2a8;--feature-bg:#183e3a;--feature-ink:#fffdfa;--feature-muted:#e8eee8;--feature-label:#f2d3a3;--feature-action-bg:#f2d3a3;--feature-action-ink:#183e3a;
- --preview-bg:#e5e6de;--empty-border:#a8b2a8;--dialog-backdrop:#142b29a1;--dialog-shadow:#142b2940;--shadow:#183e3a07;--dot:#bd773d;
-}
-:root[data-theme="dark"]{
- --canvas:#101816;--ink:#f1eee6;--green:#c5dfcf;--muted:#b4c5bb;--line:#40574d;--paper:#182522;
- --rust:#f0b18f;--sand:#46372a;--button-hover:#2c3c35;--action-bg:#c5dfcf;--action-ink:#142a22;--action-hover:#dcece3;
- --selected-bg:#304d3f;--selected-ink:#e6f3e9;--focus:#f0b18f;--message-bg:#26352e;--question-accent:#f1c7a0;--stripe:#c7976b;
- --notice-bg:#46372a;--notice-ink:#f8e8d3;--badge-bg:#2d3e36;--badge-ink:#c9d9d0;--badge-warm-ink:#f4d1ac;
- --avatar-bg:#30483a;--avatar-line:#597765;--avatar-ink:#e5efcf;--rail-bg:#26372f;--rail-ink:#c5d8ce;
- --field-line:#658173;--feature-bg:#263f34;--feature-ink:#f7f2e8;--feature-muted:#d5e4db;--feature-label:#f3c899;--feature-action-bg:#e8c9a2;--feature-action-ink:#23392c;
- --preview-bg:#28362f;--empty-border:#69877a;--dialog-backdrop:#050a08cb;--dialog-shadow:#0008;--shadow:#0002;--dot:#f1b978;
-}
+/* Semantic theme application. Core TellMeToo color roles live in brand-tokens.css. */
+@import "./brand-tokens.css";
 html,body{background:var(--canvas);color:var(--ink)}
 button:hover{background:var(--button-hover)}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible{outline-color:var(--focus)}
@@ -46,7 +29,7 @@ button.selected,.sidebar nav button.active{background:var(--selected-bg);color:v
 .avatar{background:var(--avatar-bg);border-color:var(--avatar-line);color:var(--avatar-ink)}
 .avatar.xl{background:var(--selected-bg);color:var(--selected-ink)}
 .badge{background:var(--badge-bg);color:var(--badge-ink)}
-.badge.green{background:var(--selected-bg);color:var(--selected-ink)}
+.badge.green{background:var(--success-bg);color:var(--success-ink)}
 .badge.sand{background:var(--sand);color:var(--badge-warm-ink)}
 .question,.modal blockquote{background:var(--message-bg);border-inline-start-color:var(--stripe)}
 .question>span{color:var(--question-accent)}
@@ -58,11 +41,13 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{border-color:var(--
 .export-preview,.share-card{background:var(--preview-bg)}
 .inbox-filters bdi{background:var(--badge-bg);color:var(--badge-ink)}
 .inbox-section[data-inbox-group=private] .inbox{border-inline-start-color:var(--stripe)}
+.inbox-section[data-inbox-group=private] .badge.sand{background:var(--private-bg);color:var(--private-ink)}
+.inbox-section[data-inbox-group=public] .inbox{border-inline-start-color:var(--accent-text)}
 .overlay{background:var(--feature-bg);color:var(--feature-ink)}
 .overlay .eyebrow{color:var(--feature-label)}
 .dot{background:var(--dot)}
 .metrics>div{border-inline-start-color:var(--stripe)}
-.intake-dot{background:#4ea372}
+.intake-dot{background:var(--success-dot)}
 .intake-dot.paused{background:var(--rust)}
 .guest-shell{max-width:740px;margin:auto;padding:0 24px 56px;min-height:100dvh}
 .guest-top{padding:22px 0 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line)}
@@ -95,3 +80,29 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{border-color:var(--
 }
 @media(max-width:350px){.gate{padding:94px 12px 24px}.gate-language{inset-block-start:14px;inset-inline-end:12px}.guest-top{gap:8px}.guest-shell{padding-inline:10px}.top-actions{gap:5px}}
 @media(prefers-reduced-motion:reduce){.theme-choice *{transition:none}}
+
+/* Brand is intentionally restrained. Accent identifies interaction rather than all text. */
+.sidebar nav button.active{box-shadow:inset -3px 0 0 var(--accent-text)}
+[dir=ltr] .sidebar nav button.active{box-shadow:inset 3px 0 0 var(--accent-text)}
+.brand{min-width:0}.brand>.brand-mark{flex:none;object-fit:contain}
+.brand-name{min-width:0}.brand-name strong{display:block;line-height:1;max-width:137px}
+.brand-wordmark{display:block;width:100%;height:auto;max-width:100%;object-fit:contain}
+:root[data-theme="dark"] .brand-mark{content:url('/brand-mark-dark.svg')}
+:root[data-theme="dark"] .brand-wordmark{content:url('/wordmark-dark.svg')}
+.gate-card h1.gate-brand{width:min(100%,300px);margin:0 auto}
+.gate-card .gate-brand img{width:100%;height:auto;margin:0}
+.gate-card .brand-tile{margin-inline:auto}
+a,.profileName,.guest-link,.guest-back{color:var(--accent-text)}
+.feature .quote-mark{color:var(--stripe);opacity:.16}
+button.primary:hover{border-color:var(--action-hover)}
+@media(max-width:680px){
+ .sidebar .brand-name strong{max-width:124px}
+ .sidebar .brand .brand-wordmark{width:100%;height:auto;min-width:0}
+ .sidebar nav button.active{box-shadow:inset 0 3px 0 var(--accent-text)!important}
+ .sidebar{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:5px;min-height:64px}
+ .sidebar-bottom{position:static;margin:0;justify-content:flex-end}
+ .sidebar .brand{gap:5px}
+ .sidebar .brand-name{max-width:124px}
+ .sidebar .brand-mark{width:30px;height:30px}
+}
+@media(max-width:350px){.sidebar .brand-name strong{max-width:101px}.sidebar-bottom button{padding:5px}.sidebar .brand-name{max-width:101px}.gate-card h1.gate-brand{width:100%}}

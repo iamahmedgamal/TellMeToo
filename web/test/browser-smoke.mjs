@@ -12,7 +12,7 @@ const button=name=>page.getByRole('button',{name,exact:true});
 const shot=name=>page.screenshot({path:out+'/'+name+'.png',fullPage:true});
 const url=process.env.QA_URL||'http://127.0.0.1:4181';
 try{
- await page.goto(url);await page.getByRole('heading',{name:'مساحة'}).waitFor();
+ await page.goto(url);await page.getByRole('heading',{name:'TellMeToo'}).waitFor();
  await check('adult gate disabled',async()=>assert.equal(await button('ابدأ التجربة').isDisabled(),true));
  await page.getByRole('checkbox').check();await button('ابدأ التجربة').click();await page.getByRole('heading',{name:'آخر الردود'}).waitFor();
  await check('Arabic desktop feed direction, synthetic labels',async()=>{assert.equal(await page.locator('html').getAttribute('dir'),'rtl');assert.equal(await page.getByText('تجربة داخلية · كل البيانات خيالية',{exact:true}).count(),2);assert.equal(await page.locator('.post').count(),2);});

@@ -20,7 +20,7 @@ async function contrast(selectors){
 }
 const noOverflow=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
 try{
- await page.goto(url);await page.getByRole('heading',{name:'مساحة'}).waitFor();await theme('light');
+ await page.goto(url);await page.getByRole('heading',{name:'TellMeToo'}).waitFor();await theme('light');
  await page.getByLabel('المظهر',{exact:true}).selectOption('dark');await theme('dark');await shot('theme-01-ar-dark-gate-1440');
  await page.reload();await theme('dark');assert.equal(await page.getByLabel('المظهر',{exact:true}).inputValue(),'dark');
  await b('English').click();await page.getByLabel('Appearance').selectOption('system');await theme('light');
