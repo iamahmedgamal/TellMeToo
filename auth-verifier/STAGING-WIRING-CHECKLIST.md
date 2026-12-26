@@ -2,6 +2,7 @@
 
 Status at this checkpoint: the verifier in `auth/firebase-id-token.ts` is
 source-only and synthetic-tested (101/101, `node --test
+source-only and synthetic-tested (93/93, `node --test
 auth/firebase-id-token.test.mjs`, Node 24, no dependencies). No Firebase
 project has been registered, no provider enabled, no Worker deployed, no real
 account created. This checklist is the exact sequence for wiring it to a
@@ -113,6 +114,13 @@ step with its own scoped credential.
      works again; revocation lookup outage (simulated) → 503, never a pass;
    - account deletion/export without fresh sign-in → rejected until
      re-authentication, then allowed with explicit confirmation;
+   - account deletion/export/identity/privacy/admin actions without fresh
+     sign-in (auth_time older than 300s, even with a current refreshed
+     iat/exp) → 401 `{error:'fresh_auth_required'}`, no mutation, ordinary
+     routes still work; after re-authentication (not silent refresh) the
+     same action is allowed, deletion still needs explicit confirmation;
+   - export pagination that crosses the 300s window → next page returns
+     `fresh_auth_required`; client re-authenticates and resumes the cursor;
    - sign-out clears that client only; the other client keeps working;
    - JWKS endpoint unreachable (simulated) → 503 `auth_unavailable`, never
      a silent pass and never acceptance of an expired cached key;
@@ -151,7 +159,12 @@ caller's `assertAuthNotRevoked` cutoff and `assertFreshAuth` gate.
   canonical source and proves the lifetime cap through the Worker. It is
   still a copy, not an import: when the Worker gets a real build, import
   the single source and delete the fixture.
-- **worker-d1/** — production identity mapping: replace the fixture-named
+- **worker-d1/** — fresh-auth gate is wired in the synthetic fixture
+  assembly: `isFreshAuthRoute` (export, account deletion, profile/settings/
+  safety PATCH, admin config/decision) requires auth_time within 300s for
+  Firebase identities and returns 401 `fresh_auth_required`; a synthetic
+  opaque token cannot satisfy it once a verifier is injected. Still owed:
+  production identity mapping replacing the fixture-named
   `firebase_fixture_identities` with a real table keyed uniquely on
   `(provider_project, firebase_uid)` → random internal account ID, with
   `tokens_valid_after_ms`, active/banned/deleted status, accepted
@@ -164,6 +177,10 @@ caller's `assertAuthNotRevoked` cutoff and `assertFreshAuth` gate.
   before deletion/export/admin; synthetic-token auth path compiled or
   configured out of staging/production, fail-closed if configuration is
   missing.
+  `assertAuthNotRevoked` on every protected route (revocation is NOT wired
+  yet); synthetic-token auth path compiled or configured out of
+  staging/production, fail-closed if configuration is missing. The Python
+  backend mirrors the same route set/window/error for its synthetic tokens.
 - **worker-d1/** — typecheck the verifier with the Worker's pinned
   TypeScript/Worker types (this lane has no compiler; execution is tested,
   types are not), and add the §2.8 matrix as Worker integration tests.

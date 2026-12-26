@@ -4,7 +4,9 @@ const ALG = {name:'RSASSA-PKCS1-v1_5', hash:'SHA-256'} as const;
 const KID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_TOKEN = 16384;
 const MAX_JWKS_BYTES = 65536;
-type Failure = 'invalid-token' | 'keys-unavailable' | 'revocation-unavailable';
+type Failure = 'invalid-token' | 'keys-unavailable' | 'revocation-unavailable' | 'fresh-auth-required';
+/** Recent-login window for sensitive actions; callers must not widen it per route. */
+export const FRESH_AUTH_MAX_AGE_SECONDS = 300;
 export class FirebaseAuthError extends Error {
   readonly code: Failure;
   constructor(code: Failure) { super(code); this.code=code; this.name = 'FirebaseAuthError'; }
@@ -216,17 +218,23 @@ export function createRevocationChecker(lookup: IdentityRevocationLookup, opts: 
 }
 /**
  * Fresh-authentication gate for destructive/privileged routes (account
- * deletion, private-data export, admin actions): auth_time, not iat, must be
- * within maxAgeSeconds. Ordinary routes must not use this; a refreshed ID
- * token legitimately carries an old auth_time.
+ * deletion, private-data export, identity/privacy changes, admin actions):
+ * auth_time, not iat, must be within maxAgeSeconds. Ordinary routes must not
+ * use this; a refreshed ID token legitimately carries an old auth_time.
+ * Failure is a distinct 'fresh-auth-required' code, not 'invalid-token':
+ * the session may be perfectly valid, the client must re-authenticate
+ * (recent sign-in, not a silent token refresh, which keeps the old
+ * auth_time) and retry. Missing/malformed auth_time fails closed the same
+ * way; a malformed policy is a server bug and throws a plain Error.
  */
 export function assertFreshAuth(identity: FirebaseIdentity, maxAgeSeconds: number, nowMs: number = Date.now()): void {
   if (!Number.isSafeInteger(maxAgeSeconds) || maxAgeSeconds < 0 || maxAgeSeconds > 86400 || !Number.isFinite(nowMs)) {
     throw new Error('Invalid fresh-auth policy');
   }
-  if (!Number.isSafeInteger(identity?.authTime)) invalid();
+  const stale = (): never => { throw new FirebaseAuthError('fresh-auth-required'); };
+  if (!Number.isSafeInteger(identity?.authTime)) stale();
   const nowSec = Math.floor(nowMs / 1000);
-  if (identity.authTime - nowSec > 300 || nowSec - identity.authTime > maxAgeSeconds) invalid();
+  if (identity.authTime - nowSec > 300 || nowSec - identity.authTime > maxAgeSeconds) stale();
 }
 /** Respect authoritative cache lifetime minus HTTP Age. Never use expired cache on error. */
 function maxAge(response: Response): number {

@@ -100,6 +100,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
             try{task()}catch(e:ApiError){error=when(e.code){
                 "duplicate_hidden_word"->tr("في كلمة أو عبارة مكررة بعد التوحيد. حمّل القائمة وحاول بتعديل مختلف.","Duplicate normalized word or phrase. Reload and try a different change.")
                 "invalid_hidden_words","invalid_hidden_word"->tr("راجع الكلمات: 20 عبارة كحد أقصى، كل واحدة 1–40 حرف بدون رموز تحكم.","Check words: up to 20 phrases, 1–40 characters each, no control characters.")
+                "fresh_auth_required"->tr("لحماية حسابك، سجّل دخولك من جديد وبعدين جرّب تاني.","For your account safety, sign in again, then try again.")
                 "block_not_found"->tr("الحظر ده مش موجود دلوقتي. حدّث القائمة.","This block is no longer available. Refresh the list.")
                 else->tr("الخادم رفض الطلب: ","Server rejected: ")+e.code
             }}

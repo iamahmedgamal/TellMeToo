@@ -24,6 +24,36 @@ try{
 await test('actual Worker verifies injected RSA test JWK and maps UID to internal account',async()=>{let r=await call(await token());assert.equal(r.status,200);assert.equal(r.body.profile.id,'internal-fixture');assert.equal(r.body.role,'user');assert.ok(!Object.hasOwn(r.body,'uid'));assert.equal((await call(await token(),'/v1/admin/reports')).status,403)});
 await test('wrong project, signature, UID and provider fail closed',async()=>{for(let t of [await token({aud:'another-project'}),await token({},1),await token({sub:'unknown'}),await token({firebase:{sign_in_provider:'password'}})])assert.equal((await call(t)).status,401)});
 await test('hardened verifier copy rejects over-long token lifetime through Worker',async()=>{assert.equal((await call(await token({exp:Math.floor(Date.now()/1000)+7200}))).status,401)});
+await test('stale auth_time blocks sensitive actions, ordinary session still works',async()=>{
+ const t=Math.floor(Date.now()/1000);
+ // Refreshed session: current iat/exp, sign-in an hour ago.
+ const stale=await token({iat:t,auth_time:t-3600,exp:t+600});
+ assert.equal((await call(stale)).status,200);
+ for(const [path,method,body,idem] of [
+  ['/v1/me/export','GET'],
+  ['/v1/me/delete','POST',{confirmation:'DELETE_ACCOUNT'},'firebase-fresh-delete-1'],
+  ['/v1/me/profile','PATCH',{username:'fixture',displayName:'Synthetic firebase person',avatar:'initials',bio:''},'firebase-fresh-profile-1'],
+  ['/v1/me/settings','PATCH',{allowGuest:true},'firebase-fresh-settings-1'],
+  ['/v1/me/safety','PATCH',{hiddenWords:[]},'firebase-fresh-safety-1'],
+  ['/v1/admin/config','PATCH',{guestsPaused:true},'firebase-fresh-config-1'],
+  ['/v1/admin/reports/case-1/decision','POST',{decision:'dismiss'},'firebase-fresh-decision-1'],
+ ]){const r=await call(stale,path,method,body,idem);assert.deepEqual([r.status,r.body],[401,{error:'fresh_auth_required'}],path)}
+ // Nothing mutated: profile/settings intact, account still active.
+ const me=await call(await token());assert.equal(me.status,200);assert.equal(me.body.settings.allowGuest,false);
+ // Near-boundary (exact 300s boundary is unit-tested in auth-verifier;
+ // 290/310 here so parallel load cannot age the token across the line).
+ const inside=await token({iat:t,auth_time:t-290,exp:t+600});
+ assert.equal((await call(inside,'/v1/me/export')).status,200);
+ const outside=await token({iat:t,auth_time:t-310,exp:t+600});
+ assert.deepEqual([(await call(outside,'/v1/me/export')).status], [401]);
+});
+await test('synthetic token cannot satisfy fresh-auth once a verifier is wired',async()=>{
+ const raw='A'.repeat(43);
+ const digest=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))).toString('hex');
+ await db.prepare('INSERT INTO synthetic_tokens VALUES(?,?,?)').bind(digest,'internal-fixture',Math.floor(Date.now()/1000)+3600).run();
+ const r=await call(raw,'/v1/me/export');
+ assert.deepEqual([r.status,r.body],[401,{error:'fresh_auth_required'}]);
+});
 await test('valid signed external-style JWT still denied without local account age/terms/active',async()=>{let t=await token();await db.prepare("UPDATE accounts SET adult_verified=0 WHERE id='internal-fixture'").run();assert.equal((await call(t)).status,403);await db.prepare("UPDATE accounts SET adult_verified=1,terms_accepted=0 WHERE id='internal-fixture'").run();assert.equal((await call(t)).status,403);await db.prepare("UPDATE accounts SET terms_accepted=1,active=0 WHERE id='internal-fixture'").run();assert.equal((await call(t)).status,401)});
 await test('revocation cutoff kills pre-cutoff token on me/export/delete; fresh sign-in passes',async()=>{await db.prepare("UPDATE accounts SET active=1,adult_verified=1,terms_accepted=1 WHERE id='internal-fixture'").run();let stale=await token({auth_time:Math.floor(Date.now()/1000)-120});assert.equal((await call(stale)).status,200);let cutoffSec=Math.floor(Date.now()/1000);await db.prepare('UPDATE firebase_fixture_identities SET tokens_valid_after_ms=?').bind(cutoffSec*1000).run();assert.equal((await call(stale)).status,401);assert.equal((await call(stale,'/v1/me/export')).status,401);assert.equal((await call(stale,'/v1/me/delete','POST',{confirmation:'DELETE_ACCOUNT'},'firebase-revoked-delete-1')).status,401);let fresh=await token({auth_time:cutoffSec,iat:cutoffSec});assert.equal((await call(fresh)).status,200);await db.prepare('UPDATE firebase_fixture_identities SET tokens_valid_after_ms=0').run();assert.equal((await call(stale)).status,200);await db.prepare("UPDATE accounts SET active=0 WHERE id='internal-fixture'").run()});
 await test('inactive mapped account keeps export/delete; replay exact, mapping scrubbed',async()=>{let t=await token();assert.equal((await call(t)).status,401);let exported=await call(t,'/v1/me/export');assert.equal(exported.status,200);assert.deepEqual(exported.body.items,[]);let out=await call(t,'/v1/me/delete','POST',{confirmation:'DELETE_ACCOUNT'},'firebase-delete-001');assert.deepEqual([out.status,out.body],[200,{deleted:true,messagesDeleted:0}]);let replay=await call(await token(),'/v1/me/delete','POST',{confirmation:'DELETE_ACCOUNT'},'firebase-delete-001');assert.deepEqual([replay.status,replay.body],[200,out.body]);assert.equal((await call(await token(),'/v1/me/delete','POST',{confirmation:'DELETE_ACCOUNT'},'firebase-delete-002')).status,401);assert.equal((await call(await token(),'/v1/me/export')).status,401);assert.equal((await db.prepare('SELECT count(*) n FROM firebase_fixture_identities').first()).n,0);let actor=(await db.prepare("SELECT actor FROM idem WHERE route='POST /v1/me/delete'").first()).actor;assert.ok(actor.startsWith('account-delete:')&&!actor.includes('internal-fixture')&&!actor.includes('synthetic-uid'))});

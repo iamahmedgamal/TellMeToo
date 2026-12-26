@@ -173,3 +173,24 @@ Proven: web 70/70 (68+2 new) + Vite build; no horizontal overflow and no
 <44px target on audited screens. Not proven: native/device, real-phone
 fonts, large-font/TalkBack hardware, staging. Note: /tmp filled to 100%
 by parallel lanes mid-task; commit made from an identical copy in VM cache.
+## Update 2026-12-27 round 5 lane 3 — fresh-auth wiring readiness
+Base 2fef20d, main 02c1c64 untouched, local commit only (coordinator pushes).
+Sensitive actions now require recent sign-in (auth_time within 300s,
+FRESH_AUTH_MAX_AGE_SECONDS): GET /v1/me/export, POST /v1/me/delete,
+PATCH /v1/me/profile|settings|safety, PATCH /v1/admin/config,
+POST /v1/admin/reports/{id}/decision. Stale/missing/malformed/future
+auth_time fails closed 401 {error:'fresh_auth_required'} with no mutation;
+ordinary routes accept a refreshed session (current iat/exp, old auth_time).
+Verifier throws distinct 'fresh-auth-required' (never invalid-token);
+worker fixture assembly enforces it for Firebase identities and a synthetic
+opaque token cannot satisfy it once a verifier is wired (synthetic path
+remains lab-only/staging-forbidden); Python backend mirrors route set,
+window and error (seed tokens carry auth_time). Web copy (AR/EN, phrase
+style) + native debug copy ask for sign-in again; silent refresh does not
+update auth_time. Staging contract in auth-verifier/README +
+STAGING-WIRING-CHECKLIST (incl. export pagination crossing the window).
+Proven: auth 93/93; worker-d1 80/80; web 71/71 + Vite build; backend 303/303 full discovery. Native textual PASS
+(brand/entry15/safety11/ux11); native copy textual only, no APK proof.
+Still owed: revocation wiring (assertAuthNotRevoked/tokensValidAfterMs),
+production identity mapping, real Firebase re-auth flow in clients,
+synthetic-path removal in staging, staging gates per checklist.

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createFirebaseVerifier,extractBearer,FirebaseAuthError,assertAuthNotRevoked,assertFreshAuth,createRevocationChecker} from './firebase-id-token.ts';
+import {createFirebaseVerifier,extractBearer,FirebaseAuthError,assertAuthNotRevoked,assertFreshAuth,createRevocationChecker,FRESH_AUTH_MAX_AGE_SECONDS} from './firebase-id-token.ts';
 const projectId='example-qna-staging', start=1700000000000, t=start/1000;
 const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const pair=async kid=>{
@@ -175,12 +175,26 @@ test('revocation cutoff rejects replay of a still-unexpired token',async()=>{
 test('fresh-auth gate uses auth_time, with an exact boundary',async()=>{
  const f=fixture();
  const identity=await f.verifier(await token()); // auth_time = t-30
- assertFreshAuth(identity,300,start);
+ assert.equal(FRESH_AUTH_MAX_AGE_SECONDS,300);
+ assertFreshAuth(identity,FRESH_AUTH_MAX_AGE_SECONDS,start);
  assertFreshAuth(identity,30,start);
  assert.throws(()=>assertFreshAuth(identity,29,start),FirebaseAuthError);
  assert.throws(()=>assertFreshAuth(identity,300,start+3600000),FirebaseAuthError);
  for(const bad of [-1,86401,1.5])
   assert.throws(()=>assertFreshAuth(identity,bad,start),Error);
+});
+test('stale fresh-auth is a distinct re-auth signal, not an invalid token',async()=>{
+ const f=fixture();
+ // Refreshed session: iat/exp are current, auth_time is an hour old. The
+ // token verifies; only the sensitive-action gate rejects it, and the code
+ // must tell the client to re-authenticate rather than sign in from scratch.
+ const identity=await f.verifier(await token({payload:{iat:t,auth_time:t-3600,exp:t+600}}));
+ assert.throws(()=>assertFreshAuth(identity,FRESH_AUTH_MAX_AGE_SECONDS,start),
+  e=>e instanceof FirebaseAuthError&&e.code==='fresh-auth-required');
+ // Missing/malformed/far-future auth_time fails closed with the same code.
+ for(const bad of [{},{authTime:undefined},{authTime:'recent'},{authTime:t+301},{authTime:1.5},null])
+  assert.throws(()=>assertFreshAuth(bad,300,start),
+   e=>e instanceof FirebaseAuthError&&e.code==='fresh-auth-required');
 });
 
 // --- Revocation check boundary (authoritative lookup, fail closed) ---------

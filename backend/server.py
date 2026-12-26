@@ -27,6 +27,14 @@ MAX_PUBLIC_READ=6000
 MAX_SAFETY=1500
 MAX_SAFETY_ACTOR=500
 RETENTION_SECONDS=7*86400
+# Fresh-auth (recent sign-in) window for sensitive actions; mirrors
+# FRESH_AUTH_MAX_AGE_SECONDS in auth-verifier/auth/firebase-id-token.ts.
+FRESH_AUTH_MAX_AGE_SECONDS=300
+def is_fresh_auth_route(method,path):
+    if method=="GET":return path=="/v1/me/export"
+    if method=="PATCH":return path in ("/v1/me/profile","/v1/me/settings","/v1/me/safety","/v1/admin/config")
+    if method=="POST":return path=="/v1/me/delete" or (path.startswith("/v1/admin/reports/") and path.endswith("/decision") and path.count("/")==5)
+    return False
 PUBLIC_DAILY=80
 GUEST_DAILY=200
 PUBLIC_PENDING=20
@@ -151,12 +159,18 @@ class App:
             check(USER_RE.fullmatch(username) and role in ("user","admin") and public_safe(display_name),400,"bad_fixture")
             id=uid();self.db.execute("INSERT INTO accounts VALUES(?,?,?,?,1)",(id,role,adult,terms))
             self.db.execute("INSERT INTO profiles(uid,username,display_name,avatar) VALUES(?,?,?,'initials')",(id,username,display_name));self.db.execute("INSERT INTO username_history VALUES(?,?)",(self.cipher.digest(["username",username]),id))
-        return {"id":id,"token":self.sign.issue("account",{"uid":id},86400)}
+        return {"id":id,"token":self.sign.issue("account",{"uid":id,"auth_time":now()},86400)}
     def guest_fixture(self,handle,adult=True,terms=True):
         """Only trusted fixture can assert adult eligibility. No open age proof signing endpoint."""
         return self.sign.issue("adult_guest",{"handle":handle,"adult":adult,"terms":terms},300)
-    def auth(self,token,admin=False,data_rights=None):
-        c=self.sign.verify(token,"account");check(isinstance(c.get("uid"),str),401,"invalid_token");r=self.row("SELECT * FROM accounts WHERE id=?",c.get("uid"))
+    def auth(self,token,admin=False,data_rights=None,fresh_auth=False):
+        c=self.sign.verify(token,"account");check(isinstance(c.get("uid"),str),401,"invalid_token")
+        if fresh_auth:
+            # auth_time, not exp/iat: a refreshed session keeps its old
+            # sign-in time. Missing/malformed/future fails closed with the
+            # distinct re-auth code, before any account-state lookup.
+            at=c.get("auth_time");check(type(at) is int and at-now()<=300 and now()-at<=FRESH_AUTH_MAX_AGE_SECONDS,401,"fresh_auth_required")
+        r=self.row("SELECT * FROM accounts WHERE id=?",c.get("uid"))
         check(r is not None,401,"sign_in_required")
         if data_rights:
             # Export/delete stay reachable when suspension or lost eligibility
@@ -911,7 +925,7 @@ def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_
                     else:
                         isadmin=len(parts)>1 and parts[1]=="admin"
                         data_rights="export" if method=="GET" and path=="/v1/me/export" else "delete" if method=="POST" and path=="/v1/me/delete" else None
-                        id=app.auth(bearer,isadmin,data_rights);actor="u:"+id
+                        id=app.auth(bearer,isadmin,data_rights,is_fresh_auth_route(method,path));actor="u:"+id
                         safety=isadmin or (parts[-1] in ("report","reports","block","block-sender","hide","reject","close","delete","export","safety","blocks","unblock"))
                         if method=="GET":
                             if path!="/v1/admin/overview":app.budget(actor,safety)

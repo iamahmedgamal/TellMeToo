@@ -1,5 +1,6 @@
 import React,{useState,useEffect,useRef} from 'react';
 import {PrivacyAvailability} from './ux.jsx';
+import {FRESH_AUTH_ERROR,freshAuthCopy} from './fresh-auth.mjs';
 import './safety.css';
 
 const badChars=/[\p{Cc}\p{Cf}\p{Cs}\p{Co}]/u;
@@ -20,6 +21,7 @@ export default function SafetyControls({enabled,phrase,req,online}){
   duplicate_hidden_word:phrase('فيه كلمتين متشابهتين بعد توحيد الكتابة. احذف واحدة.','Two terms are equivalent after normalization. Remove one.'),
   invalid_hidden_words:phrase('القائمة بحد أقصى 20 كلمة أو عبارة.','Use at most 20 words or phrases.'),
   invalid_hidden_word:phrase('اكتب كلمة أو عبارة صالحة، من حرف إلى 40 حرف.','Enter a valid word or phrase, 1–40 characters.'),
+  [FRESH_AUTH_ERROR]:freshAuthCopy(phrase),
   block_not_found:phrase('الحظر ده مبقاش متاح. حدّث القائمة.','This block is no longer available. Refresh the list.'),
  }[error]||phrase('الإجراء ما تمش. اتأكد من الاتصال وحاول تاني.','Unable to complete. Check your connection and try again.'));
  const clear=()=>{setError('');setNotice('')};

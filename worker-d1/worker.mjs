@@ -3,6 +3,18 @@ const te=new TextEncoder(), td=new TextDecoder(), strictTd=new TextDecoder('utf-
 const now=()=>Math.floor(Date.now()/1000);
 const BUDGET=Object.freeze({normal:6000,safety:1500,safety_actor:500,public_submit:80,guest_submit:200,guest_challenge:400});
 const RETENTION_SECONDS=7*86400;
+// Fresh-auth (recent sign-in) gate for sensitive actions. auth_time, not iat:
+// a silently refreshed ID token keeps its old auth_time, so only a real
+// re-authentication passes. Window mirrors FRESH_AUTH_MAX_AGE_SECONDS in
+// auth-verifier/auth/firebase-id-token.ts; keep the two in sync.
+// Not exported: workerd rejects non-handler named exports from the entry module.
+const FRESH_AUTH_MAX_AGE_SECONDS=300;
+function isFreshAuthRoute(method,path){
+ if(method==='GET')return path==='/v1/me/export';
+ if(method==='PATCH')return ['/v1/me/profile','/v1/me/settings','/v1/me/safety','/v1/admin/config'].includes(path);
+ if(method==='POST')return path==='/v1/me/delete'||/^\/v1\/admin\/reports\/[^/]+\/decision$/.test(path);
+ return false;
+}
 const bool=x=>typeof x==='boolean';
 const uuid=()=>crypto.randomUUID();
 const bad=(status,error)=>{throw Object.assign(new Error('rejected'),{status,error})};
@@ -77,15 +89,16 @@ class Store{
  async count(s,...p){return Number(Object.values(await this.row(s,...p))[0])}
  add(s,...p){this.w.push(this.stmt(s,...p))}
  async rev(){return (await this.row('SELECT rev FROM revision WHERE id=1')).rev}
- async auth(req,dataRights=null){const h=req.headers.get('Authorization')||'';let a,credential;
- if(this.verifyFixture&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(h)){let identity;try{identity=await this.verifyFixture(req)}catch(e){bad(e.code==='keys-unavailable'?503:401,e.code==='keys-unavailable'?'identity_keys_unavailable':'sign_in_required')};check(identity.provider==='google.com',401,'sign_in_required');credential=await this.c.digest(['firebase-identity',identity.uid]);a=await this.row(`SELECT a.*,fi.tokens_valid_after_ms FROM accounts a JOIN firebase_fixture_identities fi ON fi.uid=a.id WHERE fi.firebase_uid=?`,identity.uid);
- // Revocation cutoff on EVERY protected route incl. export/delete: a token
- // issued before suspension/deletion/incident/forced re-auth is dead even
- // while unexpired (assertAuthNotRevoked parity); only a fresh sign-in
- // at/after the cutoff passes. Malformed identity/cutoff fails closed.
- // An unresolved mapping stays a delete-replay candidate only (below).
- if(a)check(Number.isSafeInteger(identity.authTime)&&Number.isSafeInteger(a.tokens_valid_after_ms)&&a.tokens_valid_after_ms>=0&&identity.authTime*1000>=a.tokens_valid_after_ms,401,'sign_in_required')}
- else{check(/^Bearer [A-Za-z0-9_-]{43}$/.test(h),401,'sign_in_required');credential=await sha(h.slice(7));a=await this.row(`SELECT a.* FROM accounts a JOIN synthetic_tokens t ON t.uid=a.id WHERE t.digest=? AND t.expires>=?`,credential,now())}
+ async auth(req,dataRights=null,freshAuth=false){const h=req.headers.get('Authorization')||'';let a,credential;
+ if(this.verifyFixture&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(h)){let identity;try{identity=await this.verifyFixture(req)}catch(e){bad(e.code==='keys-unavailable'?503:401,e.code==='keys-unavailable'?'identity_keys_unavailable':'sign_in_required')};check(identity.provider==='google.com',401,'sign_in_required');
+  // Fresh-auth before any account lookup: stale session learns nothing about account state.
+  if(freshAuth)check(Number.isSafeInteger(identity.authTime)&&identity.authTime-now()<=300&&now()-identity.authTime<=FRESH_AUTH_MAX_AGE_SECONDS,401,'fresh_auth_required');
+  credential=await this.c.digest(['firebase-identity',identity.uid]);a=await this.row(`SELECT a.*,fi.tokens_valid_after_ms FROM accounts a JOIN firebase_fixture_identities fi ON fi.uid=a.id WHERE fi.firebase_uid=?`,identity.uid);
+  // Revocation cutoff on EVERY protected route incl. export/delete.
+  if(a)check(Number.isSafeInteger(identity.authTime)&&Number.isSafeInteger(a.tokens_valid_after_ms)&&a.tokens_valid_after_ms>=0&&identity.authTime*1000>=a.tokens_valid_after_ms,401,'sign_in_required')}
+ else{check(/^Bearer [A-Za-z0-9_-]{43}$/.test(h),401,'sign_in_required');
+  if(freshAuth&&this.verifyFixture)bad(401,'fresh_auth_required');
+  credential=await sha(h.slice(7));a=await this.row(`SELECT a.* FROM accounts a JOIN synthetic_tokens t ON t.uid=a.id WHERE t.digest=? AND t.expires>=?`,credential,now())}
  // Export/delete stay reachable when suspension or lost adult/terms
  // eligibility blocks every social route (backend auth data_rights parity).
  // A deleted profile is gone for export; delete still resolves the presented
@@ -320,7 +333,7 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  let obs=url.pathname.match(/^\/v1\/obs\/([^/]+)$/);if(read&&obs){let out=await s.obs(obs[1]);return await readCommit(s,revision,'obs:'+(await s.c.digest(['obs',obs[1],sourceOf(req)])).slice(0,16),false,out)}
  let a=null;
  let guestRoute=url.pathname.match(/^\/v1\/guest\/([^/]+)(\/challenge)?$/),receiptRoute=url.pathname.match(/^\/v1\/receipts\/([^/]+)(\/delete)?$/),profileRoute=url.pathname.match(/^\/v1\/profiles\/([^/]+)(\/answers)?$/);
- if(read){let out,readActor,readSafety=isSafety;if(receiptRoute&&!receiptRoute[2]){readSafety=false;out=await s.receipt(receiptRoute[1]);readActor='receipt:'+(await s.c.digest(['receipt',receiptRoute[1],sourceOf(req)])).slice(0,16)}else if(profileRoute&&!req.headers.has('Authorization')){readSafety=false;if(profileRoute[2]){let principal=await s.guestPrincipal(req.headers.get('X-Adult-Guest-Proof'));let profile=await s.prof(profileRoute[1]);readActor=principal;check(!await s.blocked(principal,'u:'+profile.uid)&&!await s.row('SELECT 1 FROM blocked_principals WHERE principal=?',principal),404,'profile_not_found');out=await s.page(url,principal,'answers:'+profile.uid,`SELECT q.* FROM questions q WHERE q.recipient=? AND ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[profile.uid,'-',principal,principal],q=>s.dto(q))}else {let profile=await s.prof(profileRoute[1]);readActor='public_profile:'+(await s.c.digest(['public_profile',sourceOf(req)])).slice(0,16);out={profile:s.pd(profile),...s.settings(profile),allowGuest:!!profile.allow_guest&&!(await s.cfg()).guests_paused,following:false}}}else {a=await s.auth(req,url.pathname==='/v1/me/export'?'export':null);readActor='u:'+a.id;out=await route(s,a,req,url,b)}return await readCommit(s,revision,readActor,readSafety,out)}
+ if(read){let out,readActor,readSafety=isSafety;if(receiptRoute&&!receiptRoute[2]){readSafety=false;out=await s.receipt(receiptRoute[1]);readActor='receipt:'+(await s.c.digest(['receipt',receiptRoute[1],sourceOf(req)])).slice(0,16)}else if(profileRoute&&!req.headers.has('Authorization')){readSafety=false;if(profileRoute[2]){let principal=await s.guestPrincipal(req.headers.get('X-Adult-Guest-Proof'));let profile=await s.prof(profileRoute[1]);readActor=principal;check(!await s.blocked(principal,'u:'+profile.uid)&&!await s.row('SELECT 1 FROM blocked_principals WHERE principal=?',principal),404,'profile_not_found');out=await s.page(url,principal,'answers:'+profile.uid,`SELECT q.* FROM questions q WHERE q.recipient=? AND ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[profile.uid,'-',principal,principal],q=>s.dto(q))}else {let profile=await s.prof(profileRoute[1]);readActor='public_profile:'+(await s.c.digest(['public_profile',sourceOf(req)])).slice(0,16);out={profile:s.pd(profile),...s.settings(profile),allowGuest:!!profile.allow_guest&&!(await s.cfg()).guests_paused,following:false}}}else {a=await s.auth(req,url.pathname==='/v1/me/export'?'export':null,isFreshAuthRoute(m,url.pathname));readActor='u:'+a.id;out=await route(s,a,req,url,b)}return await readCommit(s,revision,readActor,readSafety,out)}
  let key=req.headers.get('Idempotency-Key');
  check((req.headers.get('Content-Type')||'').split(';')[0]==='application/json',415,'json_required');let reader=req.body?.getReader();
  if(reader){
@@ -346,7 +359,7 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  check(b&&typeof b==='object'&&!Array.isArray(b),400,'invalid_body');
  if(m==='POST'&&guestRoute){budgetSafety=false;let username=guestRoute[1];if(guestRoute[2]){keys(b,['adultProof']);actor=await s.guestPrincipal(b.adultProof);run=()=>s.guestChallenge(username,actor)}else{keys(b,['guestToken','text','kind','visibility','anonymous','consentToPublic'],['eventId']);guestCap=await s.c.verifyCap(b.guestToken,'guest_send');let profile=await s.prof(username);check(guestCap.recipient===profile.uid&&typeof guestCap.principal==='string'&&/^g:[0-9a-f]{64}$/.test(guestCap.principal),401,'guest_scope_mismatch');actor=guestCap.principal;delete b.guestToken;run=()=>s.guestSend(username,guestCap,b)}}
  else if(m==='POST'&&receiptRoute&&receiptRoute[2]){budgetSafety=true;keys(b,['confirmation']);check(b.confirmation==='DELETE_MESSAGE',400,'explicit_delete_required');check(/^[A-Za-z0-9_-]{43}$/.test(receiptRoute[1]),404,'receipt_not_found');actor='receipt:'+await s.c.digest(receiptRoute[1]);rpath='POST /v1/receipt-delete';run=()=>s.receiptDelete(receiptRoute[1],b)}
- else{let dataRights=m==='POST'&&url.pathname==='/v1/me/delete'?'delete':null;a=await s.auth(req,dataRights);
+ else{let dataRights=m==='POST'&&url.pathname==='/v1/me/delete'?'delete':null;a=await s.auth(req,dataRights,isFreshAuthRoute(m,url.pathname));
  // Account-delete receipt/budget rows key on a keyed digest, never the raw
  // uid being erased (backend mutate_actor parity). The worker's credential
  // rows are revoked by deletion itself, so the digest binds the presented
@@ -357,7 +370,7 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  let digest=await s.c.digest(b),aad='idem:'+actor+':'+rpath+':'+key;
  async function replayCommitted(){
    // Handle an exact winner on another isolate only; reauthorize and re-read a stable revision.
-   const replayRev=await s.rev();if(a)await s.auth(req,m==='POST'&&url.pathname==='/v1/me/delete'?'delete':null);
+   const replayRev=await s.rev();if(a)await s.auth(req,m==='POST'&&url.pathname==='/v1/me/delete'?'delete':null,isFreshAuthRoute(m,url.pathname));
    if(guestCap)check(guestCap.exp>=now(),401,'expired_or_wrong_token');
    const winner=await s.row('SELECT digest,response FROM idem WHERE actor=? AND route=? AND key=?',actor,rpath,key);
    check(winner,409,'retry_conflict');check(winner.digest===digest,409,'idempotency_key_reused');
