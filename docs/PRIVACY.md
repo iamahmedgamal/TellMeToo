@@ -2,14 +2,14 @@
 
 > **الحالة: مسودة داخلية، ليست منشورة وليست سارية.** TellMeToo حاليًا نموذج داخلي
 > ببيانات تجريبية (synthetic) فقط؛ لا توجد خدمة عامة ولا حسابات حقيقية ولا مستخدمون
-> حقيقيون. هذه المسودة تصف ما يفعله الكود فعلًا (كُتبت عند `f10e41c` ورُوجعت عند `e94a25a`، 2026-12-26)، وتُعلَّم
+> حقيقيون. هذه المسودة تصف ما يفعله الكود فعلًا (كُتبت عند `f10e41c` ورُوجعت عند `2fef20d`، 2026-12-27)، وتُعلَّم
 > كل نقطة لم تُحسم بعد بـ **TODO (قرار المشغّل/أحمد)**. لا تُنشر قبل حسم كل TODO ومراجعة
 > قانونية مناسبة.
 >
 > **Status: internal draft, not published and not in effect.** TellMeToo is currently an
 > internal prototype with synthetic data only; there is no public service, no real
 > accounts and no real users. This draft describes what the code actually does (written at `f10e41c`,
-> re-checked at `e94a25a`, 2026-12-26); every undecided point is marked **TODO (operator/Ahmed
+> re-checked at `2fef20d`, 2026-12-27); every undecided point is marked **TODO (operator/Ahmed
 > decision)**. Do not publish before every TODO is resolved and appropriately reviewed.
 
 ---
@@ -58,8 +58,11 @@
 لا تحليلات (analytics)، لا إعلانات، لا بيع بيانات، لا كشف مدفوع لهوية المرسل —
 **لا توجد أي وسيلة، مدفوعة أو مجانية، لمعرفة من أرسل رسالة مجهولة** — لا مزامنة
 جهات اتصال، لا موقع جغرافي، لا بصمة جهاز، لا إشعارات دفع (push) موصولة، ولا
-نصوص رسائل في سجلات أو إشعارات. الكود لا يخزّن عنوان IP؛ عدّاد محاولات مؤقت في
-الذاكرة يستخدم بصمة مشتقة لمنع الإغراق ولا يحتفظ بالمصدر الخام.
+نصوص رسائل في سجلات أو إشعارات. الكود لا يخزّن عنوان IP الخام؛ لكن حدود
+القراءة غير الموثقة (الملف العام/الإيصال/OBS) تُحسب بعدّاد يومي مفتاحه بصمة
+HMAC مختصرة مشتقة من عنوان المصدر والعنصر المطلوب، وتُحفظ هذه البصمة في
+جدول عدّادات الاستخدام حتى يمسحها مسح الاحتفاظ بعد أسبوع. عدّاد محاولات
+آخر مؤقت في الذاكرة فقط.
 
 ### 4. حدود «المجهول» بصدق
 الإخفاء موجّه للمستقبِل والجمهور، وليس وعدًا باستحالة التتبع المطلقة: المعرّف
@@ -90,10 +93,10 @@
 الاستخدام الأقدم من أسبوع تُحذف تلقائيًا. ما عدا ذلك **لا حذف تلقائيًا بعد
 مدة**: الرسائل وحالات الإشراف (مفتوحة أو مغلقة) وسجل التدقيق وعلامات الحظر/
 الإيقاف تبقى حتى تحذفها أنت أو يُحذف الحساب (انظر
-[ACCOUNT-DELETION.md](ACCOUNT-DELETION.md)). ملحوظة صدق: نسخة Worker/D1 لم
-تستلم بعد مسح الاحتفاظ هذا ولا إخفاء التصدير الكامل في §8؛ قبل أي تجربة
-بمستخدمين حقيقيين يجب إغلاق هذا الفارق في النسخة التي تخدم فعليًا وإعادة
-التحقق من هذا النص عليها. **TODO (قرار المشغّل/أحمد):** مدد احتفاظ محددة
+[ACCOUNT-DELETION.md](ACCOUNT-DELETION.md)). ملحوظة صدق: نسخة Worker/D1
+استلمت مسح الاحتفاظ هذا وإخفاء التصدير الكامل في §8 بعد `e94a25a`؛ وقبل أي
+تجربة بمستخدمين حقيقيين يجب إعادة التحقق من هذا النص على النسخة التي تخدم
+فعليًا. **TODO (قرار المشغّل/أحمد):** مدد احتفاظ محددة
 لحالات الإشراف وسجل التدقيق وعلامات الحظر/الإيقاف ثم حذفها تلقائيًا، ومدة
 بقاء المحذوف في أي نسخ احتياطية مستقبلية. لا تُنشر مدد غير مطبقة.
 
@@ -172,9 +175,12 @@ Per the current schema (`backend/schema.sql` and the D1 migrations):
 No analytics, no ads, no data sales, no paid sender reveal — **there is no way,
 paid or free, to learn who sent an anonymous message** — no contact syncing, no
 location, no device fingerprinting, no connected push notifications, and no
-message text in logs or notifications. The code does not store IP addresses; a
-temporary in-memory attempt counter uses a derived digest to stop flooding and
-does not retain the raw source.
+message text in logs or notifications. The code does not store raw IP
+addresses; but unauthenticated read limits (public profile / receipt / OBS)
+use a daily counter keyed by a truncated HMAC digest derived from the source
+address and the requested object, and that digest is kept in the usage-counter
+table until the retention sweep removes it after a week. A separate attempt
+counter is in-memory only.
 
 ### 4. Honest limits of "anonymous"
 Anonymity faces the recipient and the public; it is not a promise of absolute

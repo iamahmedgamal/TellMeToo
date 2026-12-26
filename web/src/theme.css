@@ -324,3 +324,26 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{min-height:var(--ta
 .feature{border-start-start-radius:0;border-end-start-radius:0;border-start-end-radius:var(--radius-control);border-end-end-radius:var(--radius-control)}
 @media(min-width:681px){.rail-box{border-end-start-radius:var(--radius-card);border-end-end-radius:var(--radius-card)}}
 @media(max-width:680px){.sidebar-bottom select,.sidebar-bottom button{min-height:var(--tap)}}
+
+/* Round-5 visual QA (real Chromium shots, 320/390 AR+EN light/dark).
+   Identity unchanged. Measured defects fixed:
+   1) Heading-focus scroll hid the theme/lang row under the sticky mobile
+      sidebar (sidebar 71px + eyebrow offset; actions landed at y=46).
+      112px padding keeps the whole .top row visible and, at rest, the
+      heading's natural position needs no scroll at all.
+   2) At <=350px every 2-button .choices pair stacked full-width, doubling
+      compose/guest/share modal height; pairs now share the row and wrap
+      their labels instead (all .choices groups have exactly 2 buttons).
+   3) The gate start arrow pointed right in RTL; forward is left there.
+   4) Read-only lab-link inputs clipped the URL at 16px; 14px shows more
+      of the link the user is asked to verify/copy (read-only, so no
+      iOS focus-zoom typing concern). */
+@media(max-width:680px){
+ html{scroll-padding-block-start:112px}
+ input:not([type=checkbox]):not([type=radio])[readonly]{font-size:14px}
+}
+@media(max-width:350px){
+ .choices{flex-wrap:nowrap}
+ .choices button{flex:1 1 0;min-width:0;padding-inline:8px}
+}
+[dir=rtl] .icon-arrow{transform:scaleX(-1)}

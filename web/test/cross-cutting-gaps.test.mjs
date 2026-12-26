@@ -20,15 +20,16 @@ test('compose hint treats truthy non-boolean consent as missing consent', () => 
   }
   assert.equal(composeHint({...base, consent: true}), null);
   // Identity is a choice, not a truthiness check: named (false) is chosen,
-  // only an unmade choice (null/undefined) blocks, and it blocks first.
+  // only an unmade choice (null/undefined) blocks. Round-5 visual QA moved
+  // the message box first in the form, so an empty box is named first.
   assert.equal(composeHint({...base, consent: true, anonymous: false}), null);
   assert.equal(composeHint({text: '', kind: 'question', visibility: 'public',
-    consent: false, anonymous: undefined}), 'identity');
+    consent: false, anonymous: undefined}), 'text');
   // An event binding forces the public path even for a confession draft.
   assert.equal(composeHint({text: 'x', kind: 'confession',
     visibility: 'private', anonymous: true, eventId: 'e1'}), 'eventPublic');
-  assert.equal(composeHint(), 'identity');
-  assert.equal(composeHint(null), 'identity'); // never throws on null input
+  assert.equal(composeHint(), 'text');
+  assert.equal(composeHint(null), 'text'); // never throws on null input
 });
 
 test('guest payload cannot be made named or mass-assigned into public state', () => {

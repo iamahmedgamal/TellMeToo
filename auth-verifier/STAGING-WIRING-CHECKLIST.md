@@ -1,7 +1,7 @@
 # TellMeToo — auth staging wiring checklist (readiness only, nothing performed)
 
 Status at this checkpoint: the verifier in `auth/firebase-id-token.ts` is
-source-only and synthetic-tested (92/92, `node --test
+source-only and synthetic-tested (101/101, `node --test
 auth/firebase-id-token.test.mjs`, Node 24, no dependencies). No Firebase
 project has been registered, no provider enabled, no Worker deployed, no real
 account created. This checklist is the exact sequence for wiring it to a
@@ -107,6 +107,10 @@ step with its own scoped credential.
    - non-Google provider token → 401;
    - valid token, age/terms not yet accepted → 403 gate, no content access;
    - valid token after suspension (cutoff set) → 401 even though unexpired;
+   - provider-side disable and `revokeRefreshTokens` (test account) → the
+     still-unexpired ID token is 401 on `/v1/me`, export and delete once the
+     internal status/cutoff is written, and a fresh sign-in after the cutoff
+     works again; revocation lookup outage (simulated) → 503, never a pass;
    - account deletion/export without fresh sign-in → rejected until
      re-authentication, then allowed with explicit confirmation;
    - sign-out clears that client only; the other client keeps working;
@@ -152,7 +156,11 @@ caller's `assertAuthNotRevoked` cutoff and `assertFreshAuth` gate.
   `(provider_project, firebase_uid)` → random internal account ID, with
   `tokens_valid_after_ms`, active/banned/deleted status, accepted
   terms-version and age-eligibility columns; transactional create-or-load;
-  `assertAuthNotRevoked` on every protected route; `assertFreshAuth`
+  `createRevocationChecker` (or the cutoff check it wraps) on every
+  protected route — the local Worker already enforces
+  `tokens_valid_after_ms` (migration `0006`) in `Store.auth`, so staging
+  inherits the behaviour once the production table carries the column;
+  `assertFreshAuth`
   before deletion/export/admin; synthetic-token auth path compiled or
   configured out of staging/production, fail-closed if configuration is
   missing.
@@ -171,9 +179,4 @@ caller's `assertAuthNotRevoked` cutoff and `assertFreshAuth` gate.
 
 ## 5. Go / no-go
 
-Go for staging sign-in only when: values 1–12 supplied, §2 steps 1–7 done
-in order, the full §2.8 matrix passes with test accounts, and Ahmed has
-seen the results. Anything less is still a lab. Public launch additionally
-needs the product launch checklist (real age assurance, staffed moderation,
-privacy/terms/deletion pages live, quota measurement, native device matrix)
-— this checklist does not substitute for it.
+Go for staging sign-in only whe

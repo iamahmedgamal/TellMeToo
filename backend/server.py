@@ -20,6 +20,10 @@ MAX_ACCOUNTS=300
 MAX_QUESTIONS=5000
 MAX_CASES=10000
 MAX_NORMAL=6000
+# Unauthenticated public reads (OBS/receipt/public profile/guest answers)
+# draw on their own global bucket, never MAX_NORMAL: rotating source
+# addresses or receipt tokens must not drain the authenticated quota.
+MAX_PUBLIC_READ=6000
 MAX_SAFETY=1500
 MAX_SAFETY_ACTOR=500
 RETENTION_SECONDS=7*86400
@@ -207,12 +211,15 @@ class App:
         self.db.execute("DELETE FROM receipts WHERE expires<=?",(t,))
         self.db.execute("DELETE FROM used_guest_tokens WHERE expires<=?",(t,))
         self.db.execute("DELETE FROM usage WHERE day<?",(utc_day()-7,))
-    def budget(self,actor,safety=False):
-        # Separate reserve; normal operations cannot consume safety budget.
+    def budget(self,actor,safety=False,public_read=False):
+        # Separate reserves; normal operations cannot consume safety budget,
+        # and unauthenticated public reads cannot consume the normal budget
+        # authenticated work relies on (or vice versa).
         # Per-actor caps on both buckets: one account/source cannot drain the
         # shared safety reserve that reports/blocks/deletes/admin rely on.
         self.purge_expired()
-        self.use("global","safety" if safety else "normal",MAX_SAFETY if safety else MAX_NORMAL)
+        if public_read:self.use("global","public_read",MAX_PUBLIC_READ)
+        else:self.use("global","safety" if safety else "normal",MAX_SAFETY if safety else MAX_NORMAL)
         if safety:self.use(actor,"safety_ops",MAX_SAFETY_ACTOR)
         else:self.use(actor,"ops",160)
     def mutate(self,actor,route,key,body,fn,safety=False):
@@ -236,6 +243,11 @@ class App:
         check(r is not None and not self.principal_suspended("u:"+r["uid"]),404,"profile_not_found");return r
     def prof_dto(self,r):
         return {"id":r["uid"],"username":r["username"],"displayName":r["display_name"],"avatar":r["avatar"],"bio":r["bio"]}
+    def other_prof_dto(self,r):
+        # Another account's stable internal uid is never public data: the
+        # username is the public handle, and uid correlation must not be
+        # handed to unauthenticated profile readers or discover browsers.
+        return {"username":r["username"],"displayName":r["display_name"],"avatar":r["avatar"],"bio":r["bio"]}
     def public_prof(self,id):
         r=self.row("SELECT * FROM profiles WHERE uid=?",id)
         return {"username":r["username"],"displayName":r["display_name"]} if r else None
@@ -245,7 +257,7 @@ class App:
     def get_profile(self,username,viewer=None):
         r=self.profile(username)
         if viewer:check(not self.blocked("u:"+viewer,"u:"+r["uid"]),404,"profile_not_found")
-        return {"profile":self.prof_dto(r),"acceptQuestions":bool(r["accept_questions"]),"allowAnonymous":bool(r["allow_anonymous"]),"allowGuest":bool(r["allow_guest"] and not self.cfg()["guests_paused"]),"following":bool(viewer and self.row("SELECT 1 FROM follows WHERE src=? AND dst=?",viewer,r["uid"]))}
+        return {"profile":self.other_prof_dto(r),"acceptQuestions":bool(r["accept_questions"]),"allowAnonymous":bool(r["allow_anonymous"]),"allowGuest":bool(r["allow_guest"] and not self.cfg()["guests_paused"]),"following":bool(viewer and self.row("SELECT 1 FROM follows WHERE src=? AND dst=?",viewer,r["uid"]))}
     def new_case(self,kind,target,reason,priority="normal",safety=False):
         check(self.count("SELECT count(*) FROM cases")<(MAX_CASES*3//2 if safety else MAX_CASES),429,"moderation_capacity")
         id=uid();self.db.execute("INSERT INTO cases(id,kind,target_id,reason,priority,created) VALUES(?,?,?,?,?,?)",(id,kind,target,reason,priority,now()));return id
@@ -355,11 +367,11 @@ class App:
         # Escape underscore in SQL LIKE, use parameter and bounded page. Active adults only.
         pattern=prefix.replace("_","!_")+"%"
         rows=self.db.execute("""SELECT p.rowid AS seq,p.* FROM profiles p JOIN accounts a ON a.id=p.uid
-          WHERE p.rowid<? AND p.username LIKE ? ESCAPE '!' AND p.uid<>? AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1
+          WHERE p.rowid<? AND p.username LIKE ? ESCAPE '!' AND p.uid<>? AND a.role='user' AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1
           AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.src=? AND b.dst='u:'||p.uid) OR (b.dst=? AND b.src='u:'||p.uid))
           AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||p.uid)
           ORDER BY p.rowid DESC LIMIT ?""",(before,pattern,id,p,p,limit+1)).fetchall()
-        return self.page(rows,limit,scope,id,self.prof_dto)
+        return self.page(rows,limit,scope,id,self.other_prof_dto)
     def submit(self,sender,recipient_username,b,guest=False):
         keys(b,["text","kind","visibility","anonymous","consentToPublic"],["eventId"])
         # Non-string ids resolve like unknown ids (404 masking, the
@@ -394,7 +406,11 @@ class App:
             check(self.count("SELECT count(*) FROM cases WHERE status='open' AND kind IN('publication','event_publication','screen')")<PUBLIC_PENDING,429,"moderation_backlog")
         body=plain(b["text"]);priority,reason=triage(body);id=uid();filtered=hidden_match(self.hidden_words(recipient),body);status="hidden" if filtered else ("held" if priority else "pending");mod="filtered" if filtered else ("held" if priority else "screened")
         self.db.execute("INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,event_id,event_state,recipient_filtered) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(id,recipient,sender,self.cipher.box(body,"question:"+id),b["kind"],b["visibility"],b["anonymous"],b["consentToPublic"],status,mod,now(),event_id,"rejected" if filtered else "pending",int(filtered)))
-        if priority:self.new_case("screen",id,reason,priority)
+        # A recipient-filtered row can never be released to the recipient,
+        # so a normal-priority screen case would only expose its private
+        # text in an admin preview and consume the public backlog. High
+        # priority still gets a safety case (suspend/reject decisions).
+        if priority and (not filtered or priority=="high"):self.new_case("screen",id,reason,priority)
         self.audit(sender,"submission",id)
         out={"id":id,"status":"pending" if filtered else status}
         if guest:
@@ -423,6 +439,10 @@ class App:
     def publish(self,owner,id,b):
         keys(b,["answer","confirmPublic"]);check(b["confirmPublic"] is True,400,"explicit_public_confirmation_required")
         q=self.question(id);check(q["recipient"]==owner,404,"question_not_found")
+        # Content the owner reported is hidden for them everywhere else
+        # (inbox/feed/answers/export/react); publishing must not resurrect
+        # it into the public feed. Masked as not found, like react/report.
+        check(not self.row("SELECT 1 FROM report_keys WHERE actor=? AND target_id=?",owner,id),404,"question_not_found")
         check(q["status"]=="pending" and q["kind"]=="question" and q["visibility"]=="public" and q["public_consent"] and self.eligible_pair(q["sender"],owner),409,"publication_not_allowed")
         check(not self.cfg()["publication_paused"],503,"publication_paused")
         check(self.count("SELECT count(*) FROM cases WHERE status='open' AND kind IN('publication','event_publication','screen')")<PUBLIC_PENDING,429,"moderation_backlog")
@@ -554,14 +574,15 @@ class App:
         ev=self.event_owner(id,event);scope="event:"+event;before=self.cursor(cursor,scope,id)
         # No private content belongs in the event queue, even for the owner.
         rows=self.db.execute("""SELECT q.* FROM questions q WHERE q.event_id=? AND q.recipient=? AND q.visibility='public' AND q.kind='question' AND q.public_consent=1 AND q.recipient_filtered=0 AND q.status NOT IN ('hidden','rejected','held') AND q.seq<?
+          AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.actor=? AND r.target_id=q.id)
           AND NOT EXISTS(SELECT 1 FROM blocked_principals s WHERE s.principal=q.sender)
           AND (substr(q.sender,1,2)<>'u:' OR EXISTS(SELECT 1 FROM accounts sa WHERE sa.id=substr(q.sender,3) AND sa.active=1 AND sa.adult_verified=1 AND sa.terms_accepted=1))
           AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.src=q.sender AND b.dst='u:'||q.recipient) OR (b.dst=q.sender AND b.src='u:'||q.recipient))
-          ORDER BY q.seq DESC LIMIT ?""",(event,id,before,limit+1)).fetchall()
+          ORDER BY q.seq DESC LIMIT ?""",(event,id,before,id,limit+1)).fetchall()
         return {"event":self.event_dto(ev),**self.page(rows,limit,scope,id,lambda q:{**self.dto(q),"eventState":q["event_state"]})}
     def event_decision(self,id,event,qid,b):
         keys(b,["decision"],["confirmPublic"]);self.event_owner(id,event);q=self.question(qid)
-        check(q["recipient"]==id and q["event_id"]==event and q["kind"]=="question" and q["visibility"]=="public" and q["public_consent"] and q["status"] not in ("held","rejected","hidden") and self.eligible_pair(q["sender"],id),404,"event_question_not_found")
+        check(q["recipient"]==id and q["event_id"]==event and q["kind"]=="question" and q["visibility"]=="public" and q["public_consent"] and q["status"] not in ("held","rejected","hidden") and self.eligible_pair(q["sender"],id) and not self.row("SELECT 1 FROM report_keys WHERE actor=? AND target_id=?",id,qid),404,"event_question_not_found")
         check(b["decision"] in ("approve","reject","publish"),400,"invalid_decision")
         if b["decision"]=="reject":
             self.db.execute("UPDATE questions SET event_state='rejected' WHERE id=?",(qid,));self.db.execute("UPDATE events SET selected=NULL WHERE id=? AND selected=?",(event,qid));result="rejected"
@@ -587,7 +608,7 @@ class App:
         ev=self.row("SELECT * FROM events WHERE slug=? AND active=1",slug);check(ev is not None,404,"obs_not_found")
         if not ev["selected"] or not public_safe(ev["title"]):return {"question":None}
         q=self.row("SELECT * FROM questions WHERE id=? AND event_id=?",ev["selected"],ev["id"])
-        if not q or q["recipient_filtered"] or q["event_state"]!="published" or q["kind"]!="question" or q["visibility"]!="public" or not q["public_consent"] or q["status"] in ("held","rejected","hidden") or not self.eligible_pair(q["sender"],ev["owner"]) or not public_safe(self.qtext(q)):return {"question":None}
+        if not q or q["recipient_filtered"] or q["event_state"]!="published" or q["kind"]!="question" or q["visibility"]!="public" or not q["public_consent"] or q["status"] in ("held","rejected","hidden") or not self.eligible_pair(q["sender"],ev["owner"]) or self.row("SELECT 1 FROM report_keys WHERE actor=? AND target_id=?",ev["owner"],q["id"]) or not public_safe(self.qtext(q)):return {"question":None}
         # Strict minimal projection. Never expose sender/user/recipient IDs, raw private messages or answers.
         return {"question":{"text":self.qtext(q)},"eventTitle":ev["title"]}
     def case_dto(self,c):
@@ -855,7 +876,13 @@ def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_
                     check(0<n<=MAX_BODY,413,"request_size")
                     try:body=dec(self.rfile.read(n));check(isinstance(body,dict),400,"invalid_body")
                     except (ValueError,UnicodeError,RecursionError):raise Error(400,"invalid_body") from None
-                token=self.headers.get("Authorization","");bearer=token[7:] if token.startswith("Bearer ") else None
+                # A present-but-malformed Authorization header fails closed;
+                # it must never silently downgrade to an anonymous read.
+                # Duplicate credential/framing headers are rejected too.
+                check(len(self.headers.get_all("Authorization",[]))<=1 and len(self.headers.get_all("Content-Length",[]))<=1,400,"invalid_request")
+                token=self.headers.get("Authorization");bearer=None
+                if token is not None:
+                    check(token.startswith("Bearer ") and re.fullmatch(r"[A-Za-z0-9._-]{1,4096}",token[7:]),401,"invalid_token");bearer=token[7:]
                 idem=self.headers.get("Idempotency-Key")
                 check(parts[0]=="v1",404,"not_found")
                 with app.tx():
@@ -865,16 +892,16 @@ def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_
                     # the daily allowance for every profile/OBS/receipt viewer.
                     source=self.client_address[0]
                     if method=="GET" and len(parts)==3 and parts[1]=="obs":
-                        app.budget("obs:"+app.cipher.digest(["obs",parts[2],source])[:16]);out=app.obs(parts[2])
+                        app.budget("obs:"+app.cipher.digest(["obs",parts[2],source])[:16],public_read=True);out=app.obs(parts[2])
                     elif method=="POST" and len(parts)==4 and parts[1]=="receipts" and parts[3]=="delete":
                         out=app.delete_receipt(parts[2],body,idem)
                     elif method=="GET" and len(parts)==3 and parts[1]=="receipts":
-                        app.budget("receipt:"+app.cipher.digest(["receipt",parts[2],source])[:16]);out=app.receipt(parts[2])
+                        app.budget("receipt:"+app.cipher.digest(["receipt",parts[2],source])[:16],public_read=True);out=app.receipt(parts[2])
                     elif method=="GET" and len(parts)==4 and parts[1]=="profiles" and parts[3]=="answers":
                         viewer="u:"+app.auth(bearer) if bearer else app.guest_reader(self.headers.get("X-Adult-Guest-Proof"))
-                        app.budget(viewer);out=app.profile_answers(parts[2],viewer,cursor,limit)
+                        app.budget(viewer,public_read=viewer.startswith("g:"));out=app.profile_answers(parts[2],viewer,cursor,limit)
                     elif method=="GET" and len(parts)==3 and parts[1]=="profiles":
-                        viewer=app.auth(bearer) if bearer else None;app.budget("u:"+viewer if viewer else "public_profile:"+app.cipher.digest(["public_profile",source])[:16]);out=app.get_profile(parts[2],viewer)
+                        viewer=app.auth(bearer) if bearer else None;app.budget("u:"+viewer if viewer else "public_profile:"+app.cipher.digest(["public_profile",source])[:16],public_read=viewer is None);out=app.get_profile(parts[2],viewer)
                     elif method=="POST" and len(parts)==4 and parts[1]=="guest" and parts[3]=="challenge":
                         keys(body,["adultProof"]);c=app.sign.verify(body["adultProof"],"adult_guest")
                         check(isinstance(c.get("handle"),str),401,"invalid_token");actor="g:"+app.cipher.digest(["guest-abuse",c["handle"]])

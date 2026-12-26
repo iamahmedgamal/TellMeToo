@@ -7,8 +7,9 @@ with it, the handoff wins and the doc is stale.
 
 Policy drafts describe what the code does and mark undecided operator/Ahmed
 decisions as **TODO**. They were first written against `f10e41c` and
-re-checked against `e94a25a` (2026-12-26) for the retention sweep and export
-masking. They must not be published until every TODO is resolved, the
+re-checked against `2fef20d` (2026-12-27, round 5): retention sweep, export
+masking, independent reviewer, delete-scrub, source-digest usage counters
+and the suspension-after-deletion gap. They must not be published until every TODO is resolved, the
 features they describe are wired for real users (auth, age assurance,
 staffed moderation), worker-d1 parity debts in `HANDOFF.md` are closed for
 whichever stack serves real users, and the texts are appropriately reviewed.
@@ -29,7 +30,8 @@ final legal wording are open TODOs, not settled text.
 4. [STAGING-GATES-CHECKLIST.md](STAGING-GATES-CHECKLIST.md) — consolidated
    gate board (Firebase/staging, age proof, human moderation, Cloudflare
    quota, privacy/deletion pages) with Ahmed-vs-Muse owners and zero-cost
-   routes. [visual-proof/](visual-proof/README.md) — 2026-12-27 re-shoot
+   routes, quota/cost guardrails, rollback matrix and evidence template.
+   [visual-proof/](visual-proof/README.md) — 2026-12-27 re-shoot
    attempt: no renderer on the VM, so labelled DOM snapshots only, not
    screenshots; real 320px shots still owed.
 5. User-facing drafts below, then [TELLMETOO-BRAND.md](TELLMETOO-BRAND.md).

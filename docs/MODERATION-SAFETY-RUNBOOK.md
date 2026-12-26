@@ -1,13 +1,13 @@
 # TellMeToo — دليل تشغيل الإشراف والسلامة / Moderation & safety operations runbook
 
 > **Internal operator document — not user-facing, not published.** Describes the
-> moderation system as implemented (written at `f10e41c`, re-checked at `e94a25a`, 2026-12-26): synthetic/local only,
+> moderation system as implemented (written at `f10e41c`, re-checked at `2fef20d`, 2026-12-27): synthetic/local only,
 > no real users, no staffed moderation yet. **TODO (operator/Ahmed decision)** marks
 > everything that must be decided and staffed before any real pilot. Never promise
 > coverage, response times, or escalation paths that are not actually staffed.
 >
 > **وثيقة تشغيل داخلية — ليست للمستخدم ولا منشورة.** تصف نظام الإشراف كما هو مطبق
-> عند `e94a25a`: تجريبي/محلي فقط، بلا مستخدمين حقيقيين وبلا فريق إشراف بعد.
+> عند `2fef20d`: تجريبي/محلي فقط، بلا مستخدمين حقيقيين وبلا فريق إشراف بعد.
 > **TODO** = ما يجب حسمه وتوفيره قبل أي تجربة حقيقية. لا تعد بتغطية أو مهل أو
 > تصعيد غير موجود فعلًا.
 
@@ -129,6 +129,21 @@ Sizing anchor from code caps: ≤20 open review cases, ≤80 public submissions
 and ≤200 guest sends/day globally in the prototype — the pilot must stay small
 enough that every public item is genuinely human-reviewed.
 
+**Minimum viable roster (proposal for Ahmed, not a decision):** at least
+**two named moderators** — the independent-reviewer rule makes a solo
+moderator unable to decide their own/conflicted cases, and `suspend` +
+child-safety need a second person, so one person is below minimum even for
+a tiny pilot. Each coverage window starts and ends by checking
+`priority=high` (oldest age recorded in the handover, §10); no window is
+published that is not staffed. Proposed backlog triggers, to be confirmed
+by Ahmed: ≥10 open review cases = warn + stop inviting; ≥15 =
+`publicationPaused`; 20 is the code cap (new review cases refused 429) —
+intake must be paused by a human before the cap does it silently. Proposed
+first-review targets inside published hours: high priority same window,
+normal within one coverage day; outside published hours the honest state
+is "held until review", never auto-approved. If two moderators cannot be
+staffed, the pilot does not open — shrink caps or pause intake instead.
+
 ## 7. Appeals and user contact / التظلّم والتواصل
 No appeal endpoint, support inbox, or user notification of decisions exists in
 code today. **TODO (blocking before pilot):** published support/safety contact,
@@ -144,9 +159,11 @@ deletion-after-receipt-expiry requests that never expose an anonymous sender.
 - Retention: the reference backend sweeps only idempotency records older
   than 7 days, expired guest receipts/tokens and week-old usage counters.
   Closed cases, the audit log and block/suspension tombstones have **no
-  automatic purge** and no decided retention period yet; the sweep and per-actor safety caps were ported to worker-d1 after
-  e94a25a; independent-reviewer/data-rights parity is still owed
-  (see `HANDOFF.md`).
+  automatic purge** and no decided retention period yet; the sweep,
+  per-actor safety caps, independent-reviewer rule (conflicted reviewer
+  gets 403 `independent_reviewer_required`, case hidden from them),
+  suspended/ineligible export+delete and delete-scrub were ported to
+  worker-d1 in rounds 3–4 (see `HANDOFF.md`).
   **TODO:** retention schedule + purge for cases/audit/tombstones per
   [PRIVACY.md](PRIVACY.md) §7, backup/deletion interaction per
   [ACCOUNT-DELETION.md](ACCOUNT-DELETION.md).

@@ -21,11 +21,12 @@ export function gateHint(input={}){
  return null;
 }
 // Why the send button is still disabled, as a stable key the UI localizes.
-// Order follows the compose flow: identity, message, visibility, consent.
+// Order follows the compose flow: message first (as in guest compose),
+// then identity, visibility, consent.
 export function composeHint(input={}){
  const {text,kind,visibility,consent,anonymous,eventId}=fields(input);
- if(anonymous!==true&&anonymous!==false)return 'identity';
  if(blank(text))return 'text';
+ if(anonymous!==true&&anonymous!==false)return 'identity';
  if(eventId&&visibility!=='public')return 'eventPublic';
  if(kind!=='confession'&&visibility==='public'&&consent!==true)return 'consent';
  return null;

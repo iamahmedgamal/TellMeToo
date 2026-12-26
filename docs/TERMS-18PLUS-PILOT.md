@@ -1,12 +1,12 @@
 # TellMeToo — شروط التجربة المحدودة 18+ (مسودة) / 18+ pilot terms (draft)
 
 > **الحالة: مسودة داخلية، ليست منشورة ولا سارية.** لا توجد خدمة عامة ولا مستخدمون
-> حقيقيون بعد. الشروط تصف قواعد المنتج كما ينفذها الكود (كُتبت عند `f10e41c` ورُوجعت عند `e94a25a`،
-> 2026-12-26)؛ نقاط **TODO** قرارات مشغّل/أحمد، وتحتاج مراجعة قانونية قبل النشر، ولا تقدّم هذه المسودة أي ادعاء قانوني محسوم.
+> حقيقيون بعد. الشروط تصف قواعد المنتج كما ينفذها الكود (كُتبت عند `f10e41c` ورُوجعت عند `2fef20d`،
+> 2026-12-27)؛ نقاط **TODO** قرارات مشغّل/أحمد، وتحتاج مراجعة قانونية قبل النشر، ولا تقدّم هذه المسودة أي ادعاء قانوني محسوم.
 >
 > **Status: internal draft, not published and not in effect.** No public service and
 > no real users yet. These terms describe the product rules as the code enforces
-> them (written at `f10e41c`, re-checked at `e94a25a`, 2026-12-26); **TODO** items are operator/Ahmed decisions,
+> them (written at `f10e41c`, re-checked at `2fef20d`, 2026-12-27); **TODO** items are operator/Ahmed decisions,
 > legal review is required before publication, and this draft makes no settled legal claim.
 
 ---
@@ -50,7 +50,8 @@ TellMeToo للبالغين فقط. لا يجوز إنشاء حساب أو الإ
 يمكنك الإرسال دون إظهار اسمك للمستقبِل، أو باسمك إن اخترت. لا توجد وسيلة —
 مدفوعة أو مجانية — لكشف مرسل مجهول، ولا رسائل وهمية ولا نشاط مصطنع من المنصة.
 لكن المجهول ليس اختفاءً مطلقًا: يوجد معرّف داخلي لمنع الإساءة (انظر
-[PRIVACY.md](PRIVACY.md) §4)، وما تكتبه قد يدل عليك. إساءة استخدام المجهول
+[PRIVACY.md](PRIVACY.md) §4)، وما تكتبه قد يدل عليك، والمستقبِل قد يصوّر
+الشاشة أو ينسخ ما يصله خارج التطبيق — لا نستطيع منع ذلك ولا ندّعيه. إساءة استخدام المجهول
 (تهديد/تحرش/ابتزاز) تعرّضك للحظر والإيقاف والتصعيد القانوني عند الاقتضاء.
 
 ### 6. أدواتك: حظر، بلاغ، كلمات مخفية، إيقاف الاستقبال
@@ -72,7 +73,7 @@ TellMeToo للبالغين فقط. لا يجوز إنشاء حساب أو الإ
 أنت مسؤول عما ترسله وتنشره باسمك، وعن حماية وسيلة دخولك. اسم المستخدم فريد
 وتغيير الملف العام يخضع لمراجعة، والاسم السابق يبقى محجوزًا. يمكنك تصدير
 بياناتك وحذف رسائلك أو حسابك (انظر [ACCOUNT-DELETION.md](ACCOUNT-DELETION.md))؛
-الحذف فوري ولا رجعة فيه ولا يرفع إيقاف إساءة.
+الحذف فوري ولا رجعة فيه؛ وحدود أثره على إيقاف الإساءة موضحة بصدق في صفحة الحذف (منع العودة بحساب جديد غير مضمون بعد).
 
 ### 9. الملكية والترخيص
 محتواك يبقى لك. بإرسال سؤال بموافقة نشر وبرد المستقبِل ونشره، تمنح TellMeToo
@@ -138,7 +139,9 @@ You may send without showing your name to the recipient, or named if you
 choose. There is no way — paid or free — to reveal an anonymous sender, and no
 fake messages or manufactured activity from the platform. But anonymous is not
 absolute disappearance: an internal identifier exists for abuse prevention
-(see [PRIVACY.md](PRIVACY.md) §4), and what you write may identify you.
+(see [PRIVACY.md](PRIVACY.md) §4), what you write may identify you, and a
+recipient can screenshot or copy what they receive outside the app — we
+cannot prevent that and do not claim to.
 Abusing anonymity (threats/harassment/blackmail) exposes you to blocking,
 suspension, and legal escalation where appropriate.
 
@@ -166,8 +169,10 @@ You are responsible for what you send and publish under your name, and for
 protecting your sign-in method. Usernames are unique, public profile changes
 are reviewed, and a former username stays reserved. You can export your data
 and delete your messages or account (see
-[ACCOUNT-DELETION.md](ACCOUNT-DELETION.md)); deletion is immediate,
-irreversible, and does not lift an abuse suspension.
+[ACCOUNT-DELETION.md](ACCOUNT-DELETION.md)); deletion is immediate and
+irreversible; its honest limits regarding abuse suspension are stated on
+the deletion page (preventing return under a new account is not yet
+guaranteed).
 
 ### 9. Ownership and licence
 Your content remains yours. By sending a question with publication consent, and

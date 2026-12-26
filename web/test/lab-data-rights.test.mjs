@@ -66,7 +66,7 @@ test('compose hints fail closed on type-confused confirmations', () => {
   assert.equal(gateHint(null), 'adult');
   assert.equal(gateHint({checked: 'true', needsToken: true, token: 'x'}), 'adult');
   assert.equal(gateHint({checked: true, needsToken: true, token: 123}), 'token');
-  assert.equal(composeHint(null), 'identity');
+  assert.equal(composeHint(null), 'text'); // box-first form order (round-5 visual QA)
   assert.equal(composeHint({text: 123, kind: 'question', visibility: 'private',
     anonymous: true}), 'text');
   assert.equal(composeHint({text: 'x', kind: 'question', visibility: 'private',

@@ -1,13 +1,13 @@
 # TellMeToo — حذف الحساب والبيانات (مسودة) / Account & data deletion (draft)
 
 > **الحالة: مسودة داخلية، ليست منشورة.** لا توجد خدمة عامة ولا حسابات حقيقية بعد؛
-> هذه الصفحة تصف ما يفعله كود الحذف فعلًا (كُتبت عند `f10e41c` ورُوجعت عند `e94a25a`، 2026-12-26) لتصلح أساسًا
+> هذه الصفحة تصف ما يفعله كود الحذف فعلًا (كُتبت عند `f10e41c` ورُوجعت عند `2fef20d`، 2026-12-27) لتصلح أساسًا
 > لصفحة الحذف المنشورة لاحقًا (متطلب متاجر التطبيقات). نقاط **TODO** قرارات
 > مشغّل/أحمد لم تُحسم.
 >
 > **Status: internal draft, not published.** There is no public service and no real
 > accounts yet; this page describes what the deletion code actually does (written at
-> `f10e41c`, re-checked at `e94a25a`, 2026-12-26), as the basis for the later published deletion page
+> `f10e41c`, re-checked at `2fef20d`, 2026-12-27), as the basis for the later published deletion page
 > (an app-store requirement). **TODO** items are undecided operator/Ahmed decisions.
 
 ---
@@ -38,12 +38,15 @@
 - **سجل تدقيق مُجهَّل:** إجراءات إشرافية/حذف سابقة تبقى بلا هويتك
   («حساب محذوف»)، وحالات إشراف مغلقة تبقى كسجل قرار دون محتواك المحذوف.
   **TODO (قرار المشغّل/أحمد):** مدة احتفاظ هذه السجلات ثم حذفها تلقائيًا؛
-  مسح الاحتفاظ الحالي في الخادم المرجعي يغطي فقط سجلات منع التكرار الأقدم
-  من 7 أيام والإيصالات/رموز الضيف المنتهية وعدّادات أقدم من أسبوع، ولا
-  يمس حالات الإشراف أو سجل التدقيق أو علامات الحظر/الإيقاف، ولم يُنقل بعد
-  إلى نسخة Worker/D1.
-- إذا كان حسابك موقوفًا بسبب إساءة، يبقى معرّف منع داخلي حتى لا يعود الإرسال
-  من نفس المصدر؛ حذف الحساب لا يرفع إيقافًا.
+  مسح الاحتفاظ الحالي (في الخادم المرجعي وWorker/D1 معًا) يغطي فقط سجلات
+  منع التكرار الأقدم من 7 أيام والإيصالات/رموز الضيف المنتهية وعدّادات
+  أقدم من أسبوع، ولا يمس حالات الإشراف أو سجل التدقيق أو علامات
+  الحظر/الإيقاف.
+- إذا كان حسابك موقوفًا بسبب إساءة ثم حذفته: يبقى سجل الحساب المعطَّل واسم
+  المستخدم محجوزًا فلا يعمل هذا الحساب مجددًا، لكن صف منع الإرسال نفسه
+  يُحذف مع الحذف في الكود الحالي، ولا توجد هوية مزود دخول بعد تربط حسابًا
+  جديدًا بالشخص نفسه. بصدق: منع الموقوف من العودة بحساب جديد **غير مضمون
+  بعد** وهو بوابة إطلاق موثقة، ولا نعد بعكسه.
 - ما نسخه أو صوّره آخرون خارج TellMeToo (لقطات شاشة، منشور علني نُسخ) لا
   نستطيع استرجاعه.
 
@@ -63,8 +66,9 @@
 - لا نسخ احتياطية إنتاجية في النموذج الحالي؛ عند وجودها يجب تحديد مدة بقاء
   المحذوف فيها. **TODO (قرار المشغّل/أحمد).**
 - نسختا الخادم (المرجعي وWorker/D1) تحذفان بنفس القواعد أعلاه في النموذج
-  الحالي، لكن فارق التكافؤ الموثق (مسح الاحتفاظ وإخفاء التصدير) يجب إغلاقه
-  وإعادة التحقق من هذه الصفحة على النسخة الخادمة قبل النشر.
+  الحالي (تكافؤ مسح الاحتفاظ وإخفاء التصدير والحذف المُجهَّل اكتمل في
+  الجولتين 3–4)، ويجب إعادة التحقق من هذه الصفحة على النسخة الخادمة فعليًا
+  قبل النشر.
 - لا قناة طلب حذف خارج التطبيق منشورة حاليًا (بريد/نموذج ويب)؛ متاجر
   التطبيقات تتطلب صفحة ويب لطلب الحذف دون تثبيت التطبيق.
   **TODO (قرار المشغّل/أحمد):** نشر هذه الصفحة على عنوان ثابت مع قناة طلب
@@ -107,13 +111,18 @@ grace period? And re-authentication before deletion once real sign-in is wired
   without your identity ("deleted account"), and closed moderation cases
   remain as decision records without your deleted content.
   **TODO (operator/Ahmed decision):** how long these records are kept before
-  automatic purge; the reference backend's retention sweep covers only
-  idempotency records older than 7 days, expired receipts/guest tokens and
-  week-old usage counters, does not touch moderation cases, the audit log
-  or block/suspension tombstones, and has not yet been ported to Worker/D1.
-- If your account was suspended for abuse, an internal block identifier remains
-  so sending cannot resume from the same source; deleting the account does not
-  lift a suspension.
+  automatic purge; the current retention sweep (reference backend and
+  Worker/D1 alike) covers only idempotency records older than 7 days,
+  expired receipts/guest tokens and week-old usage counters, and does not
+  touch moderation cases, the audit log or block/suspension tombstones.
+- If your account was suspended for abuse and you then delete it: the
+  deactivated account record and the reserved username remain, so this
+  account cannot operate again, but the sending-block row itself is removed
+  by deletion in the current code, and no sign-in provider identity exists
+  yet to link a new account to the same person. Honestly: preventing a
+  suspended person from returning with a new account is **not yet
+  guaranteed**; it is a documented launch gate, and we do not promise
+  otherwise.
 - Anything others copied or screenshotted outside TellMeToo cannot be recalled.
 
 ### Deleting one message without deleting the account

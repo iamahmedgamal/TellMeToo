@@ -132,3 +132,44 @@ revocation/fresh-auth wiring (worker never calls assertAuthNotRevoked/
 assertFreshAuth yet); staging gates per docs/STAGING-GATES-CHECKLIST.md.
 Ahmed decisions: age assurance, moderation roster/SLA, staging inventory/
 app ID/origin/support email, retention/deletion grace, legal wording.
+
+## Update 2026-12-27 round 5 lane 5/6 — staging gates package (docs only)
+Base 2fef20d. STAGING-GATES-CHECKLIST gained quota/cost guardrails (code
+caps verified: normal 6000/160, safety 1500/500, public 80, guest 200,
+challenges 400, backlog 20), rollback matrix per stage, evidence-record
+template, two-moderator minimum; runbook §6 minimum roster proposal.
+Stale/dangerous docs fixed: launch checklist migrations 0001–0004→0005 and
+e94a25a counts→299/68/78/92 (README, staging setup, docs index too);
+AR privacy/deletion parity text aligned with EN (sweep/masking landed);
+privacy now discloses persisted HMAC source-digest usage counters (raw IP
+not stored); terms §5 screenshot/copy disclosure AR+EN.
+FALSE CLAIM CORRECTED: deletion docs/terms said a suspended block
+identifier remains — code+tests on both stacks delete `blocked_principals`
+for the account; only inactive tombstone + reserved username remain, and
+delete→re-register escape is now an explicit P0 gate (provider-keyed
+suspension tombstone = Ahmed decision) in launch + gates checklists.
+Verified vs code: migration blob IDs 0001–0005 unchanged, 22 tables / 10
+explicit indexes / 1 trigger, TODO counts 11/16/14, worker never calls
+assertAuthNotRevoked/assertFreshAuth. Not verified: anything hosted
+(Firebase, quota, age proof, moderation staffing) — gates remain open.
+Docs only, no code/tests run in this lane; local commit, coordinator pushes.
+## Update 2026-12-27 round 5 — visual QA lane (local commit, integrator pushes)
+Real screenshots finally taken: /opt/meta-chromium still exit 13 (WebGL
+policy, not bypassed); Chrome for Testing 159 headless-shell downloaded to
+VM cache rendered the Vite build (synthetic lab; guest API mocked in the
+shot harness). 320/390, AR RTL + EN LTR, light/dark: gate, feed, inbox,
+discover, safety, profile scroll-end, share modal, compose modal, guest
+verify (18+) + compose + confession lock, focus outline. Evidence:
+docs/visual-proof/round5/ (before/after PNGs + README with measurements).
+Defects fixed: heading-focus scroll clipped theme/lang row under sticky
+sidebar at 320 (scroll-padding-block-start 76→112px; after scrollY=0, row
+y=79 vs sidebar 71); member compose box first like guest (dialog
+1108→993px, textarea y=133; composeHint names empty box before identity —
+3 older assertions updated to the new form order); 2-button .choices pairs
+share the row at ≤350px instead of stacking; RTL gate arrow mirrored;
+read-only lab-link input 14px so the full URL is visible. Share modal above
+dock and dock scroll-end clearance pixel-proven, unchanged.
+Proven: web 70/70 (68+2 new) + Vite build; no horizontal overflow and no
+<44px target on audited screens. Not proven: native/device, real-phone
+fonts, large-font/TalkBack hardware, staging. Note: /tmp filled to 100%
+by parallel lanes mid-task; commit made from an identical copy in VM cache.

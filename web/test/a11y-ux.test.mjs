@@ -156,3 +156,27 @@ test('shell: bilingual noscript, dark theme-color, stored language before paint'
  assert.ok(index.includes("localStorage.getItem('qna-lab-lang')==='en'"));
  assert.ok(theme.includes('.char-count{font-variant-numeric:tabular-nums}'));
 });
+
+test('round-5 visual QA: member compose box first, hint order follows form',()=>{
+ // Real 320px Chromium shots: choices-first made the member compose modal
+ // 1108px tall with the textarea below four stacked choice buttons; guest
+ // compose already puts the box first, member compose now matches.
+ const compose=main.slice(main.indexOf("{m.type==='compose'&&<>"));
+ const box=compose.indexOf('aria-describedby="composeCharCount"');
+ assert.ok(box>0&&box<compose.indexOf("phrase('نوع الرسالة','Message type')"),
+  'message textarea precedes type choices');
+ assert.ok(box<compose.indexOf("phrase('إظهار الاسم (اختيار إجباري)'"),
+  'message textarea precedes identity choices');
+ assert.equal(composeHint({text:'',kind:'question',visibility:'private',anonymous:null}),'text',
+  'empty box is named before identity, matching the new form order');
+});
+
+test('round-5 visual QA: sticky header, 320 choices, RTL arrow, link input',()=>{
+ // Measured on shots: sticky sidebar 71px, theme/lang row at y=46 under it.
+ assert.ok(theme.includes('html{scroll-padding-block-start:112px}'));
+ assert.ok(theme.includes('.choices{flex-wrap:nowrap}'));
+ assert.ok(theme.includes('.choices button{flex:1 1 0;min-width:0;padding-inline:8px}'));
+ assert.ok(theme.includes('[dir=rtl] .icon-arrow{transform:scaleX(-1)}'));
+ assert.ok(main.includes("className={'icon-'+name}"),'icons carry a name class for RTL mirroring');
+ assert.ok(theme.includes('input:not([type=checkbox]):not([type=radio])[readonly]{font-size:14px}'));
+});

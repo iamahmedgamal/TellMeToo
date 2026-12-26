@@ -1,6 +1,8 @@
 # TellMeToo — staging gates checklist (owners + zero-cost routes)
 
-Internal lab, tree `e35bd7c` (`muse/working`), 2026-12-27. This is the
+Internal lab, tree `2fef20d` (`muse/working`), re-verified 2026-12-27
+(round 5: migration blob IDs, schema counts, code caps and TODO counts
+checked against the tree; hosted facts remain unverified). This is the
 consolidated gate board for the five staging blockers. It does not replace
 [STAGING-SETUP.md](STAGING-SETUP.md) (operator sequence),
 `../auth-verifier/STAGING-WIRING-CHECKLIST.md` (auth smoke matrix),
@@ -59,8 +61,16 @@ apps/providers before they arrive.
 4. [ ] **Muse** — Wire clients + serving stack to the tested auth-verifier
    boundary: verify aud/iss/signature/expiry/provider, map provider identity
    → random internal ID, revocation cutoff, terms-version + age state,
-   re-auth before export/deletion. Synthetic-token/fixture paths must be
-   unreachable in staging and fail closed when config is missing.
+   re-auth before export/deletion. Today the worker never calls
+   `assertAuthNotRevoked`/`assertFreshAuth` (verified by grep at `2fef20d`)
+   — wiring them, with tests, is part of this item, not assumed done.
+   Synthetic-token/fixture paths must be unreachable in staging and fail
+   closed when config is missing.
+4b. [ ] **Both** — Suspension-survives-deletion design: current deletion
+   removes the account's `blocked_principals` row on both stacks, so
+   delete→re-register escapes a suspension once real auth exists. Ahmed
+   decides the provider-keyed tombstone (what is kept, how long, privacy
+   wording); Muse implements + tests it before any real identity.
 5. [ ] **Muse** — Run the auth smoke matrix with controlled test accounts
    (wrong aud/iss, expired, non-Google provider, suspended, JWKS outage
    fails closed) and the two-account staging script (STAGING-SETUP.md §7).
@@ -112,7 +122,10 @@ Current state: runbook + queues exist in the lab; nobody is staffed.
 1. [ ] **Ahmed** — Named roster (no shared admin account), coverage hours,
    on-call for public incidents, backlog threshold that triggers
    `publicationPaused`/`intakePaused`. Hours get published in the terms;
-   never promise 24h monitoring that is not staffed.
+   never promise 24h monitoring that is not staffed. Minimum is **two**
+   named moderators (independent-reviewer rule + second-person check make
+   solo operation impossible); proposed triggers/targets are in the runbook
+   §6 for Ahmed to confirm or change.
 2. [ ] **Ahmed** — Child-safety contact + lawful reporting route for the
    operating jurisdiction, crisis resources (AR+EN), imminent-threat
    procedure, staff welfare/rotation, support/appeal channel (or an explicit
@@ -163,7 +176,12 @@ cannot cover the caps, shrink the caps — do not attach billing.
 
 Current state: AR+EN drafts in this folder — `PRIVACY.md`,
 `TERMS-18PLUS-PILOT.md`, `ACCOUNT-DELETION.md` — with 11/16/14 TODO markers
-respectively at `e35bd7c`. They are internal drafts, not published policy.
+respectively, re-counted at `2fef20d` (2026-12-27). They are internal
+drafts, not published policy. Round 5 honesty fixes already in the drafts:
+source-digest usage counters disclosed, screenshot/copy outside the app
+cannot be prevented (privacy §4 + terms §5, AR+EN), no absolute anonymity
+promise, suspension-after-deletion gap stated instead of the previous
+incorrect "block identifier remains".
 
 1. [ ] **Ahmed** — Resolve every TODO: retention periods (cases/audit/
    tombstones, backup window), deletion immediate vs cancellable grace,
@@ -183,6 +201,64 @@ respectively at `e35bd7c`. They are internal drafts, not published policy.
 
 Zero-cost route: static pages on the same free hosting as the web app; no
 paid CMS, analytics or consent tooling that would contradict the policy.
+
+## 6. Quota / cost guardrails (code caps today; hosted limits unmeasured)
+
+In-code daily caps at `2fef20d` (worker `BUDGET`, backend mirrors the safety
+side; UTC day): normal requests 6000 global / 160 per actor, safety 1500
+global / 500 per actor, public submissions 80, guest sends 200, guest
+challenges 400 (10 per principal), review backlog 20 open cases, stored
+questions 5000, cases 10000 (15000 safety). These are product caps, **not**
+Cloudflare/Firebase quota measurements — hosted headroom is still unknown.
+
+Guardrail procedure (owner: Muse measures, Ahmed decides caps):
+1. Before any remote step, record dated dashboard readings: plan (Free /
+   Spark), billing attached? (must be no), current-period Workers requests,
+   D1 rows read/written + storage, Firebase Auth users — including usage by
+   other apps on the shared account, since quota is account-shared.
+2. During staging load test at pilot caps, record the same readings after;
+   headroom % = 1 − (projected pilot day ÷ free allowance). Proposed stop
+   lines for Ahmed to confirm: projected use >50% of any free allowance =
+   shrink pilot caps before inviting; >80% = do not open, pause intake.
+3. Exhaustion must stay explicit: 429/503 with honest copy, safety actions
+   (report/block/delete/export) still working on the safety budget, never
+   fake success or silent drops. Verify by driving one budget to its cap on
+   staging, not by reading code.
+4. Hard prohibitions: no billing attachment, no paid plan/API, no second
+   account to bypass quota, no raising caps to "fix" exhaustion without a
+   new measurement + Ahmed decision. If free headroom cannot cover the
+   pilot, the pilot shrinks — cost stays zero.
+
+## 7. Rollback matrix (per stage; rollback never deletes evidence silently)
+
+| Stage | Trigger | Action (owner) | Data handling | Evidence |
+|---|---|---|---|---|
+| Schema applied, nothing else | verify SQL mismatch / partial migration | Stop; Worker stays deny-all; no blind rerun (0003 not idempotent), no drop/recreate, no hand-edited `d1_migrations` (Muse records, Ahmed decides) | Isolated DB left untouched/unused; no down-migration exists | Exact error + schema state recorded (§8) |
+| Auth provider enabled | smoke matrix failure, wrong project/origin | Disable Google provider; Worker back to deny-all (Both) | Test identities removed per Ahmed; no real users exist yet | Matrix line that failed + disable timestamp |
+| Worker route exposed to testers | abuse, quota burn, privacy defect | Route/preview OFF first, then diagnose (Muse); `publicationPaused`/`guestsPaused`/`intakePaused` for content incidents before full shutdown if safety actions must stay up | Preserve cases/audit for review; do not purge to hide the incident | Pause flags + times in handover record |
+| Pilot live (future) | child-safety, doxxing wave, moderation unstaffed | `publicationPaused` (clears OBS) → `guestsPaused` → `intakePaused`; report/block/delete stay up on safety budget (on-call moderator) | Quarantine, never auto-restore; deletion still honoured except any Ahmed-decided lawful preservation hold | Incident log + post-incident review date |
+| Pages published | wording found false vs code | Correct or unpublish the page same day; in-app copy must not keep promising it (Both) | No user data involved | Diff + republication date; TODO count rechecked |
+
+Rollback of code = previous named commit redeployed only under a fresh
+Ahmed go for that deploy; `main` is never a rollback target from this lane.
+
+## 8. Evidence record template (one per gate step; private, no secrets)
+
+```
+Gate/step:            Date/time (Africa/Cairo):
+Frozen commit:        Operator:
+Ahmed go-ahead (exact wording, private channel ref):
+Resource matched to private inventory? yes/no (never paste IDs/UUIDs)
+Pre-state readings:   (plan/billing/quota/pause flags)
+Actions taken:        (commands redacted; no tokens/UIDs/emails/message text)
+Expected vs observed: (counts, matrix lines, status codes)
+Result: pass / fail / stopped-at:
+Rollback used?        Follow-ups + owner:
+HANDOFF.md updated in same push? yes/no
+```
+A step with no completed record did not happen; a record containing a secret
+is itself an incident — rotate/remove per Ahmed's instruction, do not just
+delete the line and move on.
 
 ## Order of operations (each step separately authorised)
 

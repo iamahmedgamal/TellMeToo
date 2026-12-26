@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createFirebaseVerifier,extractBearer,FirebaseAuthError,assertAuthNotRevoked,assertFreshAuth} from './firebase-id-token.ts';
+import {createFirebaseVerifier,extractBearer,FirebaseAuthError,assertAuthNotRevoked,assertFreshAuth,createRevocationChecker} from './firebase-id-token.ts';
 const projectId='example-qna-staging', start=1700000000000, t=start/1000;
 const encode=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
 const pair=async kid=>{
@@ -181,6 +181,65 @@ test('fresh-auth gate uses auth_time, with an exact boundary',async()=>{
  assert.throws(()=>assertFreshAuth(identity,300,start+3600000),FirebaseAuthError);
  for(const bad of [-1,86401,1.5])
   assert.throws(()=>assertFreshAuth(identity,bad,start),Error);
+});
+
+// --- Revocation check boundary (authoritative lookup, fail closed) ---------
+const identityAt=async()=>{const f=fixture();return f.verifier(await token());};
+const codeIs=code=>e=>e instanceof FirebaseAuthError&&e.code===code;
+test('revocation checker passes active account with no or boundary cutoff',async()=>{
+ const identity=await identityAt();
+ await createRevocationChecker(async()=>({status:'active',tokensValidAfterMs:null}))(identity);
+ await createRevocationChecker(async()=>({status:'active',tokensValidAfterMs:identity.authTime*1000}))(identity);
+});
+test('revocation checker rejects disabled/revoked/suspended/deleted/unknown indistinguishably',async()=>{
+ const identity=await identityAt();
+ for(const state of [{status:'disabled',tokensValidAfterMs:null},{status:'revoked',tokensValidAfterMs:null},
+   {status:'suspended',tokensValidAfterMs:null},{status:'deleted',tokensValidAfterMs:null},null])
+  await assert.rejects(createRevocationChecker(async()=>state)(identity),codeIs('invalid-token'));
+});
+test('revocation checker rejects pre-cutoff token; fresh sign-in after cutoff passes',async()=>{
+ const identity=await identityAt();
+ const cutoff=(identity.authTime+60)*1000; // revoked 60s after sign-in, token unexpired
+ await assert.rejects(createRevocationChecker(async()=>({status:'active',tokensValidAfterMs:cutoff}))(identity),codeIs('invalid-token'));
+ await createRevocationChecker(async()=>({status:'active',tokensValidAfterMs:cutoff}))({...identity,authTime:identity.authTime+61});
+});
+test('revocation checker fails closed 503-style on lookup throw, sync throw and malformed state',async()=>{
+ const identity=await identityAt();
+ const lookups=[async()=>{throw Error('db down')},()=>{throw Error('sync')},
+  async()=>({status:'active'}),async()=>({status:'active',tokensValidAfterMs:1.5}),
+  async()=>({status:'active',tokensValidAfterMs:-1}),async()=>({status:'mystery',tokensValidAfterMs:null}),
+  async()=>({tokensValidAfterMs:null}),async()=>'active',async()=>[],async()=>42];
+ for(const lookup of lookups)
+  await assert.rejects(createRevocationChecker(lookup)(identity),codeIs('revocation-unavailable'));
+});
+test('revocation checker times out, aborts the lookup signal, and never passes',async()=>{
+ const identity=await identityAt();let seenSignal;
+ const check=createRevocationChecker((uid,signal)=>{seenSignal=signal;return new Promise(()=>{});},{timeoutMs:100});
+ await assert.rejects(check(identity),codeIs('revocation-unavailable'));
+ assert.equal(seenSignal.aborted,true);
+});
+test('revocation checker never caches: disabling between calls takes effect at once',async()=>{
+ const identity=await identityAt();let state={status:'active',tokensValidAfterMs:null},calls=0;
+ const check=createRevocationChecker(async()=>{calls++;return state;});
+ await check(identity);
+ state={status:'disabled',tokensValidAfterMs:null};
+ await assert.rejects(check(identity),codeIs('invalid-token'));
+ assert.equal(calls,2);
+});
+test('revocation checker rejects malformed identity without calling the lookup',async()=>{
+ let calls=0;const check=createRevocationChecker(async()=>{calls++;return {status:'active',tokensValidAfterMs:null};});
+ for(const bad of [null,undefined,{},{uid:'',authTime:t},{uid:'a b',authTime:t},{uid:'ok',authTime:1.5},{uid:'ok'}])
+  await assert.rejects(check(bad),codeIs('invalid-token'));
+ assert.equal(calls,0);
+});
+test('revocation checker validates its policy at construction',async()=>{
+ assert.throws(()=>createRevocationChecker(null),Error);
+ for(const timeoutMs of [0,99,10001,1.5,Number.NaN])
+  assert.throws(()=>createRevocationChecker(async()=>null,{timeoutMs}),Error);
+});
+test('revocation cutoff rejects a fractional cutoff instead of rounding it away',async()=>{
+ const identity=await identityAt();
+ assert.throws(()=>assertAuthNotRevoked(identity,identity.authTime*1000+0.5),FirebaseAuthError);
 });
 
 // --- High-risk gaps: header injection, claim shape, JWKS hardening, cache ---

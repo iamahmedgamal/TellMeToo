@@ -15,7 +15,7 @@ Official references:
 ## Worker integration
 
 ```ts
-import { createFirebaseVerifier, extractBearer, FirebaseAuthError, assertAuthNotRevoked, assertFreshAuth } from './auth/firebase-id-token';
+import { createFirebaseVerifier, extractBearer, FirebaseAuthError, assertAuthNotRevoked, assertFreshAuth, createRevocationChecker } from './auth/firebase-id-token';
 // projectId from server configuration only. clockSkewSeconds (0..300, default 0)
 // tolerates issuer-clock lead for iat/auth_time and never extends exp.
 const verify = createFirebaseVerifier({ projectId: 'example-qna-staging', clockSkewSeconds: 60 });
@@ -24,17 +24,52 @@ try {
   const identity = await verify(extractBearer(request.headers));
   if (identity.provider !== 'google.com') return new Response('Unauthorized', {status:401});
   // resolveIdentity(identity.uid) in the authoritative private backend; no client UID.
-  // assertAuthNotRevoked(identity, account.tokensValidAfterMs) on every protected route;
+  // await assertIdentityNotRevoked(identity) on every protected route, where
+  // assertIdentityNotRevoked = createRevocationChecker(async uid => accountState(uid))
+  // and accountState reads ONLY the server-owned row: {status, tokensValidAfterMs}
+  // or null when unmapped. No caching; lookup failure/timeout/malformed state
+  // throws code 'revocation-unavailable' (map to 503, never a silent pass);
+  // disabled/revoked/suspended/deleted/unknown/pre-cutoff are all the same
+  // 'invalid-token' 401, so the response is not an account-state oracle.
   // assertFreshAuth(identity, 300) additionally before deletion/export/admin actions.
   // Enforce active/not-banned/not-deleted, accepted current terms and age policy here.
   // Then route using ONLY the internal account ID and server-side object permissions.
 } catch (e) {
-  const unavailable = e instanceof FirebaseAuthError && e.code === 'keys-unavailable';
+  const unavailable = e instanceof FirebaseAuthError && (e.code === 'keys-unavailable' || e.code === 'revocation-unavailable');
   return Response.json({error: unavailable ? 'auth_unavailable' : 'unauthorized'}, {status: unavailable ? 503 : 401, headers:{'Cache-Control':'no-store'}});
 }
 ```
 
 The verifier checks RS256, matching key ID, RSA modulus >=2048 bits and odd with a canonical odd exponent >=3, exact issuer, scalar matching audience, `sub` (no whitespace/control characters), `user_id` consistency when present, integer `exp/iat/auth_time` and sequence, a bounded token lifetime (`exp-iat` <= `maxTokenLifetimeSeconds`, default 3900, configurable 60..7200), token signature, and timing again after key retrieval. The JOSE header is an allowlist (`alg`/`kid`/`typ` only, `typ` exactly `JWT`): no tenant support, no `jku/jwk/x5*`, `cty` or critical extensions, and no other header parameter is silently ignored. Duplicate JSON keys at any level of header, payload or the JWKS document are rejected (including escaped spellings of the same key), so no claim can mean two things to two parsers. The JWKS body is read with a 64 KiB cap while streaming, not buffered whole first. It does not return email, profile, custom roles or raw claims. Fresh public keys are cached per Worker isolate using max-age minus Age, clipped to one day; concurrent refresh coalesces; expiry/fetch failure fails closed. Unknown kid refresh bounded to one attempt per 30 seconds per isolate (legitimate rotation may retry after short window), cold miss doesn't refetch immediately. Failed retrieval backs off 5 seconds. Add Cloudflare edge rate limit and body/route quotas separately; isolate throttling alone isn't a global production abuse limit. No stale expired key acceptance. Do not send Firebase Google OAuth ID token directly; send Firebase Auth SDK's `getIdToken()` result. Not a revocation check by itself: a verified ID token is a bearer credential replayable until expiration, including after provider disable/revoke. Require authoritative internal active status every protected route; maintain a server-side `tokensValidAfterMs` cutoff and call `assertAuthNotRevoked(identity, account.tokensValidAfterMs)` on every protected route, setting the cutoff on suspension, deletion, incident and forced reauthentication. Call `assertFreshAuth(identity, maxAgeSeconds)` before destructive/privileged actions so a long-lived refreshed session cannot delete or export an account without recent sign-in. Never trust short exp alone for privileged operations; use separate admin authentication and explicit roles, fresh reauthentication policy for destructive account actions, and server-side revocation status checks where supported/required before production. No Admin or service-account credentials in client.
+
+## Revocation readiness (implemented locally, staging still gated)
+
+Signature verification alone never proves a session is still welcome: Firebase
+ID tokens are bearer credentials replayable until `exp`, including after the
+provider account is disabled or its refresh tokens are revoked. The boundary
+is `createRevocationChecker(lookup)` above, called on every protected route
+(including export/delete) after verification and before any account data is
+read or written. The local Worker now enforces the same cutoff: migration
+`worker-d1/migrations/0006-revocation-cutoff.sql` adds
+`tokens_valid_after_ms` to the identity mapping and `Store.auth` rejects a
+pre-cutoff `auth_time` with the same `401 sign_in_required` as any other bad
+credential; a fresh sign-in at/after the cutoff passes, which is how forced
+re-authentication takes effect. Set the cutoff (and the non-active status) on
+suspension, deletion, incident response and forced re-authentication — in the
+same transaction as the status change, never as a later cleanup. What real
+Firebase staging still needs before this means anything live: (1) the
+production identity-mapping table (checklist §4) carrying status +
+`tokens_valid_after_ms`; (2) a decided reconciliation path for provider-side
+disable/`revokeRefreshTokens` — either an operator action that also writes
+the internal cutoff/status, or a server-only Admin SDK lookup
+(`getUser(uid).disabled` / `tokensValidAfterTime`) feeding the same checker,
+which needs its own scoped-credential decision (no service-account key in a
+client or repo, zero-cost check); (3) the §2.8 smoke matrix extended with
+disable-then-replay, revoke-then-replay and fresh-sign-in-after-cutoff cases
+using test accounts only; (4) an operator runbook entry naming who may set a
+cutoff and how a wrongly-cut-off user recovers (fresh sign-in, never cutoff
+removal by client request). Until then this is synthetic-tested readiness,
+not live revocation.
 
 ## Account privacy/age/authorization contract
 
@@ -51,6 +86,6 @@ The verifier checks RS256, matching key ID, RSA modulus >=2048 bits and odd with
 4. Server sending must use HTTP v1 via a tightly scoped secret in Worker environment or a trusted server-side identity, with explicit authorization; no legacy server key, no client secret, no service account JSON committed. Enable required free APIs only after scope approval; no paid Functions/Gateways. No automatic sending until separate synthetic staging verification. Deduplicate event, respect preferences/block, TTL/collapse semantics, cap sends per account and global budget. No question text to FCM. Firebase console test only to a dedicated approved test device/account. Validate token refresh, revocation/logout deletion, cross-account denial, no permission -> inbox, Android background/restart, web service worker closed tab, Arabic/English deep link, and no notification leakage. Real OAuth and FCM, Cloudflare runtime, server-side account routing/authorization are release HOLD until separately tested.
 
 ## Test
-`node --test auth/firebase-id-token.test.mjs` (Node 24, no npm dependencies; 92 tests at this checkpoint, covering expiry/replay bounds, audience/issuer exactness, duplicate-key smuggling, JWKS hardening, revocation cutoff and fresh-auth gate). No actual Google keys/private fixtures stored; keys are generated per run. TypeScript typecheck should be run in receiving Worker project with its pinned compiler/DOM and Worker types; no compiler installed in this standalone runtime, syntactic import and actual execution tested. No claim of live provider handshake, deployment or Firebase Admin token revocation.
+`node --test auth/firebase-id-token.test.mjs` (Node 24, no npm dependencies; 101 tests at this checkpoint, covering expiry/replay bounds, audience/issuer exactness, duplicate-key smuggling, JWKS hardening, revocation cutoff, the async revocation-check boundary (disabled/revoked/suspended/deleted/unknown, lookup failure/timeout/malformed state, no caching) and fresh-auth gate). No actual Google keys/private fixtures stored; keys are generated per run. TypeScript typecheck should be run in receiving Worker project with its pinned compiler/DOM and Worker types; no compiler installed in this standalone runtime, syntactic import and actual execution tested. No claim of live provider handshake, deployment or Firebase Admin token revocation.
 
 Staging wiring, in order, with every value Ahmed/the operator must supply and every cross-lane change still owed: `STAGING-WIRING-CHECKLIST.md` in this directory. Nothing in that checklist has been performed.

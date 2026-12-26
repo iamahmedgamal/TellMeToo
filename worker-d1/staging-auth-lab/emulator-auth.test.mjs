@@ -74,7 +74,7 @@ async function call(token,path='/v1/me',method='GET',body,extra={}){
  return {status:r.status,body:await r.json()};
 }
 async function seed(identity,internalId,username,name,role='user',adult=1,terms=1){
- await db.batch([db.prepare('INSERT INTO accounts VALUES(?,?,?,?,1)').bind(internalId,role,adult,terms),db.prepare("INSERT INTO profiles(uid,username,display_name,avatar) VALUES(?,?,?,'initials')").bind(internalId,username,name),db.prepare('INSERT INTO firebase_fixture_identities VALUES(?,?)').bind(identity.uid,internalId)]);
+ await db.batch([db.prepare('INSERT INTO accounts VALUES(?,?,?,?,1)').bind(internalId,role,adult,terms),db.prepare("INSERT INTO profiles(uid,username,display_name,avatar) VALUES(?,?,?,'initials')").bind(internalId,username,name),db.prepare('INSERT INTO firebase_fixture_identities(firebase_uid,uid) VALUES(?,?)').bind(identity.uid,internalId)]);
 }
 function proof(adult=true){
  const key=createHmac('sha256',Buffer.from(localKey,'hex')).update('qna-d1-cap-v1').digest();
@@ -87,6 +87,8 @@ try{
  await db.prepare(await migration('0002-usage-guard.sql')).run();
  await db.batch(statements(await migration('0003-recipient-safety.sql')));
  await db.prepare(await migration('0004-admin-overview-index.sql')).run();
+ await db.batch(statements(await migration('0005-retention-indexes.sql')));
+ await db.batch(statements(await migration('0006-revocation-cutoff.sql')));
 
  const owner=await signin(client(),'owner'),second=await signin(client(),'owner'),sender=await signin(client(),'sender'),admin=await signin(client(),'moderator'),minor=await signin(client(),'minor'),unknown=await signin(client(),'unmapped');
  const a=await bridge(owner.token),a2=await bridge(second.token),b=await bridge(sender.token),m=await bridge(admin.token),y=await bridge(minor.token),u=await bridge(unknown.token);

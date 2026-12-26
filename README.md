@@ -24,9 +24,12 @@ content; no fake messages or fake activity; no sender reveal, paid or free;
   `auth-verifier/STAGING-WIRING-CHECKLIST.md` §4).
 - `worker-d1/` — local Worker + D1 implementation with migrations
   `0001`–`0005`. Local only: no deployed bindings, no real Firebase, invalid-
-  attempt limits are per-isolate, not distributed edge protection. Parity
-  debts vs the backend are listed in `HANDOFF.md` (export masking, safety
-  caps, retention sweep) and are staging blockers, not cosmetic gaps.
+  attempt limits are per-isolate, not distributed edge protection. Backend
+  parity for export masking, safety caps, retention sweep, independent
+  reviewer, suspended/ineligible data rights and delete-scrub landed in
+  rounds 3–4 (see `HANDOFF.md`); remaining worker debts are HTTP-edge parity
+  checks and real identity mapping/revocation wiring — staging blockers,
+  not cosmetic gaps.
 - `web/` — responsive PWA, creator and moderation dashboards; internal mock
   and local HTTP test harness.
 - `native-android/` — Android prototype (Kotlin). Textual/static checks pass
@@ -40,10 +43,9 @@ content; no fake messages or fake activity; no sender reveal, paid or free;
 
 ## Proven / not proven
 
-Proven on the integrated tree at `e94a25a` (2026-12-26, Muse's VM, synthetic
-data only, per `HANDOFF.md`): backend test groups 43+10+7+29 = 89 OK; web
-43/43 Node tests + Vite build; worker-d1 62/62; auth-verifier Node tests pass
-(43 by the handoff's counting; the lane report counts subtests differently);
+Proven on the integrated tree at `2fef20d` (2026-12-27, Muse's VM, synthetic
+data only, per `HANDOFF.md` round 4): backend full discovery 299/299 OK; web
+68/68 Node tests + Vite build; worker-d1 78/78; auth-verifier 92/92;
 native textual checks pass (brand, entry 15, safety UI 11, UX 11).
 
 Not proven: screenshots of the latest fixes (no Chromium on the VM), APK

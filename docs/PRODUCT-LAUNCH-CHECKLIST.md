@@ -6,15 +6,16 @@ exact tree being launched — proof from an older checkpoint (see the
 historical reviews in `docs/README.md`) never transfers. `HANDOFF.md` holds
 the current proof state; this file holds what still blocks launch.
 
-## Checkpoint `e94a25a`, 2026-12-26 (per HANDOFF.md)
+## Checkpoint `2fef20d`, 2026-12-27 (per HANDOFF.md round 4)
 
-Proven on this tree, synthetic data only: backend 43+10+7+29 = 89 tests OK;
-web 43/43 Node tests + Vite build; worker-d1 62/62; auth-verifier Node tests
-pass; native textual checks pass (brand, entry 15, safety UI 11, UX 11).
+Proven on this tree, synthetic data only: backend full discovery 299/299 OK;
+web 68/68 Node tests + Vite build; worker-d1 78/78; auth-verifier 92/92;
+native textual checks pass (brand, entry 15, safety UI 11, UX 11).
 
-Not proven on this tree: screenshots of the latest fixes (guest compose
-320 dark AR, profile 320 EN, share modal 320 — owed re-shoot), APK compile
-(no Java/Android SDK on the Muse VM), browser suites, anything hosted.
+Not proven on this tree: real screenshots (guest compose 320 dark AR,
+profile 320 EN, share modal 320 — DOM snapshots in `visual-proof/` are not
+screenshots), APK compile (no Java/Android SDK on the Muse VM), browser
+suites, anything hosted.
 Identity is owner-approved: TellMeToo, cobalt `#2748CF`
 ([TELLMETOO-BRAND.md](TELLMETOO-BRAND.md)); approved identity is not a
 launch claim.
@@ -78,12 +79,20 @@ route). If evidence and this checklist disagree, the gate is open.
   intake pause with safety budget intact. Evidence: dated drill record.
 
 ### Data, privacy, parity
-- [ ] Worker-d1 parity debts closed for the serving stack: export masking
-  (held/hidden/rejected/blocked/suspended/reported received content stays
-  masked), safety caps, retention sweep — or the backend is explicitly
-  chosen as the serving stack and worker-d1 stays local. Evidence: shared
-  contract tests passing on the serving stack. **Ahmed decision which stack
-  serves.**
+- [ ] Serving stack chosen and re-verified on the launch tree. Lab parity
+  for export masking, safety caps, retention sweep, independent reviewer,
+  suspended/ineligible export+delete and delete-scrub landed in rounds 3–4
+  on both stacks; that does not prove the hosted stack. Evidence: shared
+  contract tests passing against the actual staging deployment.
+  **Ahmed decision which stack serves.**
+- [ ] Suspension survives deletion + re-registration: today account deletion
+  removes the account's `blocked_principals` row on both stacks (only the
+  inactive account tombstone and reserved username remain) and no provider
+  identity exists yet, so a suspended person re-registering under real auth
+  is **not** prevented by current code. Evidence: design (provider-keyed
+  suspension tombstone vs privacy wording) decided by Ahmed, implemented,
+  and tested delete→re-register→still suspended. Do not publish "deletion
+  does not lift a suspension" until this passes.
 - [ ] Retention periods decided and implemented for moderation cases, audit
   log and block/suspension tombstones (the current sweep covers only
   idempotency records, expired receipts/guest tokens and week-old usage
@@ -101,7 +110,7 @@ route). If evidence and this checklist disagree, the gate is open.
 
 ### Platform, quota, cost
 - [ ] Hosted staging proven isolated: deny-all until authorised, no public
-  route/preview, migrations 0001–0004 applied exactly once and verified by
+  route/preview, migrations 0001–0005 applied exactly once and verified by
   `verify-staging-schema.sql`, rollback = provider disabled + Worker back to
   deny-all, test data deleted. Evidence: staging evidence record
   ([STAGING-SETUP.md](STAGING-SETUP.md) §8), no secrets in it.

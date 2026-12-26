@@ -4,7 +4,7 @@ const ALG = {name:'RSASSA-PKCS1-v1_5', hash:'SHA-256'} as const;
 const KID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_TOKEN = 16384;
 const MAX_JWKS_BYTES = 65536;
-type Failure = 'invalid-token' | 'keys-unavailable';
+type Failure = 'invalid-token' | 'keys-unavailable' | 'revocation-unavailable';
 export class FirebaseAuthError extends Error {
   readonly code: Failure;
   constructor(code: Failure) { super(code); this.code=code; this.name = 'FirebaseAuthError'; }
@@ -31,6 +31,7 @@ export interface FirebaseVerifierOptions {
 }
 function invalid(): never { throw new FirebaseAuthError('invalid-token'); }
 function unavailable(): never { throw new FirebaseAuthError('keys-unavailable'); }
+function revocationUnavailable(): never { throw new FirebaseAuthError('revocation-unavailable'); }
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) invalid();
   return value as Record<string, unknown>;
@@ -148,8 +149,70 @@ export function extractBearer(headers: Headers): string {
  */
 export function assertAuthNotRevoked(identity: FirebaseIdentity, tokensValidAfterMs: number | null | undefined): void {
   if (tokensValidAfterMs === null || tokensValidAfterMs === undefined || tokensValidAfterMs === 0) return;
-  if (!Number.isSafeInteger(identity?.authTime) || !Number.isFinite(tokensValidAfterMs) || tokensValidAfterMs < 0) invalid();
+  if (!Number.isSafeInteger(identity?.authTime) || !Number.isSafeInteger(tokensValidAfterMs) || tokensValidAfterMs < 0) invalid();
   if (identity.authTime * 1000 < tokensValidAfterMs) invalid();
+}
+/**
+ * Authoritative account state for the revocation boundary. The caller owns
+ * this record (internal account row, optionally reconciled with Firebase
+ * Admin `disabled` / `tokensValidAfterTime` in staging); it must never be
+ * derived from the token, the request body, or any client-supplied flag.
+ * `tokensValidAfterMs` is required and explicit: null means no cutoff.
+ */
+export type IdentityStatus = 'active' | 'disabled' | 'revoked' | 'suspended' | 'deleted';
+export interface IdentityRevocationState {
+  status: IdentityStatus;
+  tokensValidAfterMs: number | null;
+}
+export type IdentityRevocationLookup = (
+  uid: string,
+  signal: AbortSignal,
+) => Promise<IdentityRevocationState | null>;
+export interface RevocationCheckerOptions {
+  /** Lookup deadline, integer 100..10000 ms, default 2000. Expiry fails closed. */
+  timeoutMs?: number;
+}
+/**
+ * Revocation check boundary: call on EVERY protected route, after signature
+ * verification and before any account data is read or written. There is
+ * deliberately no caching — a cached "active" answer is exactly the window
+ * in which a disabled/revoked account keeps working. Semantics fail closed:
+ * unknown mapping (null), any non-active status, and a token whose auth_time
+ * predates the cutoff are indistinguishable `invalid-token` (401, no oracle
+ * for whether the account exists or why it was cut off); a lookup that
+ * throws, times out, or returns malformed state is `revocation-unavailable`
+ * (map to 503) and never a silent pass. A fresh sign-in after the cutoff
+ * (auth_time at/after it) passes again, which is how forced re-authentication
+ * and provider-side `revokeRefreshTokens` take effect here.
+ */
+export function createRevocationChecker(lookup: IdentityRevocationLookup, opts: RevocationCheckerOptions = {}) {
+  if (typeof lookup !== 'function') throw new Error('Invalid revocation lookup');
+  const timeoutMs = opts.timeoutMs ?? 2000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 10000) throw new Error('Invalid revocation timeout');
+  return async function assertIdentityNotRevoked(identity: FirebaseIdentity): Promise<void> {
+    if (typeof identity?.uid !== 'string' || identity.uid.length === 0 || identity.uid.length > 128
+      || /[\u0000-\u0020\u007f]/.test(identity.uid) || !Number.isSafeInteger(identity.authTime)) invalid();
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let state: IdentityRevocationState | null;
+    try {
+      state = await Promise.race([
+        // Deferred so a synchronously-throwing lookup is a rejection, not a throw past the boundary.
+        Promise.resolve().then(() => lookup(identity.uid, controller.signal)),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => { controller.abort(); reject(new Error('revocation lookup timeout')); }, timeoutMs);
+        }),
+      ]);
+    } catch { return revocationUnavailable(); }
+    finally { if (timer !== undefined) clearTimeout(timer); }
+    if (state === null) invalid();
+    if (typeof state !== 'object' || Array.isArray(state)) revocationUnavailable();
+    const {status, tokensValidAfterMs} = state as IdentityRevocationState;
+    if (status !== 'active' && status !== 'disabled' && status !== 'revoked' && status !== 'suspended' && status !== 'deleted') revocationUnavailable();
+    if (tokensValidAfterMs !== null && (!Number.isSafeInteger(tokensValidAfterMs) || tokensValidAfterMs < 0)) revocationUnavailable();
+    if (status !== 'active') invalid();
+    assertAuthNotRevoked(identity, tokensValidAfterMs);
+  };
 }
 /**
  * Fresh-authentication gate for destructive/privileged routes (account

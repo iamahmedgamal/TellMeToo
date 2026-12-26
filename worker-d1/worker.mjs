@@ -8,6 +8,22 @@ const uuid=()=>crypto.randomUUID();
 const bad=(status,error)=>{throw Object.assign(new Error('rejected'),{status,error})};
 const check=(c,s,e)=>{if(!c)bad(s,e)};
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}});
+// Body-supplied ids must be bounded strings before they reach a D1 bind;
+// type-confused ids mask exactly like unknown ids (backend string_id parity).
+const stringId=(v,max=128)=>typeof v==='string'&&v.length>=1&&v.length<=max;
+// Unsupported methods are 405 JSON + Allow, never a bare 404/501, and are
+// answered before auth, query or body handling (backend send_error parity).
+// HEAD gets the same headers, including Content-Length, with no body.
+function methodNotAllowed(head){
+ const body=JSON.stringify({error:'method_not_allowed'});
+ return new Response(head?null:body,{status:405,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Allow':'GET, POST, PATCH','Content-Length':String(te.encode(body).length)}});
+}
+// Total body-read deadline, matching the backend's 10s request read
+// deadline: a slow drip inside any per-chunk idle window still times out.
+// The local synthetic binding may only shorten it (tests), never extend it.
+// Request-line/header slow-loris is the edge runtime's layer, not fetch's.
+const BODY_READ_DEADLINE_MS=10000;
+function bodyDeadlineMs(env){let n=Number(env.QNA_LOCAL_BODY_DEADLINE_MS);return Number.isFinite(n)&&n>0?Math.min(n,BODY_READ_DEADLINE_MS):BODY_READ_DEADLINE_MS}
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 const sha=async(s)=>hex(await crypto.subtle.digest('SHA-256',te.encode(s)));
 const stable=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(stable).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}';
@@ -62,7 +78,13 @@ class Store{
  add(s,...p){this.w.push(this.stmt(s,...p))}
  async rev(){return (await this.row('SELECT rev FROM revision WHERE id=1')).rev}
  async auth(req,dataRights=null){const h=req.headers.get('Authorization')||'';let a,credential;
- if(this.verifyFixture&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(h)){let identity;try{identity=await this.verifyFixture(req)}catch(e){bad(e.code==='keys-unavailable'?503:401,e.code==='keys-unavailable'?'identity_keys_unavailable':'sign_in_required')};check(identity.provider==='google.com',401,'sign_in_required');credential=await this.c.digest(['firebase-identity',identity.uid]);a=await this.row(`SELECT a.* FROM accounts a JOIN firebase_fixture_identities fi ON fi.uid=a.id WHERE fi.firebase_uid=?`,identity.uid)}
+ if(this.verifyFixture&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(h)){let identity;try{identity=await this.verifyFixture(req)}catch(e){bad(e.code==='keys-unavailable'?503:401,e.code==='keys-unavailable'?'identity_keys_unavailable':'sign_in_required')};check(identity.provider==='google.com',401,'sign_in_required');credential=await this.c.digest(['firebase-identity',identity.uid]);a=await this.row(`SELECT a.*,fi.tokens_valid_after_ms FROM accounts a JOIN firebase_fixture_identities fi ON fi.uid=a.id WHERE fi.firebase_uid=?`,identity.uid);
+ // Revocation cutoff on EVERY protected route incl. export/delete: a token
+ // issued before suspension/deletion/incident/forced re-auth is dead even
+ // while unexpired (assertAuthNotRevoked parity); only a fresh sign-in
+ // at/after the cutoff passes. Malformed identity/cutoff fails closed.
+ // An unresolved mapping stays a delete-replay candidate only (below).
+ if(a)check(Number.isSafeInteger(identity.authTime)&&Number.isSafeInteger(a.tokens_valid_after_ms)&&a.tokens_valid_after_ms>=0&&identity.authTime*1000>=a.tokens_valid_after_ms,401,'sign_in_required')}
  else{check(/^Bearer [A-Za-z0-9_-]{43}$/.test(h),401,'sign_in_required');credential=await sha(h.slice(7));a=await this.row(`SELECT a.* FROM accounts a JOIN synthetic_tokens t ON t.uid=a.id WHERE t.digest=? AND t.expires>=?`,credential,now())}
  // Export/delete stay reachable when suspension or lost adult/terms
  // eligibility blocks every social route (backend auth data_rights parity).
@@ -118,7 +140,7 @@ class Store{
   this.add('DELETE FROM used_guest_tokens WHERE expires<=?',t);
   this.add('DELETE FROM usage WHERE day<?',Math.floor(t/86400)-7);
  }
- async prof(username){check(typeof username==='string',404,'profile_not_found');const p=await this.row(`SELECT p.* FROM profiles p JOIN accounts a ON a.id=p.uid WHERE username=? AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||p.uid)`,username);check(p,404,'profile_not_found');return p}
+ async prof(username){check(stringId(username,64),404,'profile_not_found');const p=await this.row(`SELECT p.* FROM profiles p JOIN accounts a ON a.id=p.uid WHERE username=? AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||p.uid)`,username);check(p,404,'profile_not_found');return p}
  pd(p){return {id:p.uid,username:p.username,displayName:p.display_name,avatar:p.avatar,bio:p.bio}}
  settings(p){return {allowAnonymous:!!p.allow_anonymous,allowGuest:!!p.allow_guest,acceptQuestions:!!p.accept_questions}}
  async me(id){let p=await this.row('SELECT p.*,a.role FROM profiles p JOIN accounts a ON p.uid=a.id WHERE p.uid=?',id);check(p,404,'profile_not_found');return {profile:this.pd(p),role:p.role,settings:this.settings(p),profilePending:!!await this.row('SELECT uid FROM profile_drafts WHERE uid=?',id)}}
@@ -128,7 +150,7 @@ class Store{
  async unblockToken(id,token,b){keys(b,[]);check(/^[0-9a-f]{64}$/.test(token),404,'block_not_found');let row=await this.row('SELECT dst FROM blocks WHERE src=? AND handle=?','u:'+id,token);check(row,404,'block_not_found');return this.block(id,row.dst,false)}
  async publicProf(id){const p=await this.row('SELECT username,display_name FROM profiles WHERE uid=?',id);return p?{username:p.username,displayName:p.display_name}:null}
  async dto(q,held=q.status==='held',countsOverride=null){let counts=countsOverride||{heart:0,support:0};if(!countsOverride&&q.status==='published'&&Object.hasOwn(q,'hearts'))counts={heart:q.hearts,support:q.supports};else if(!countsOverride&&q.status==='published')for(let r of await this.list('SELECT reaction,count(*) n FROM reactions WHERE qid=? GROUP BY reaction',q.id))counts[r.reaction]=r.n;return {id:q.id,kind:q.kind,text:held?null:await this.c.unbox(q.body,'question:'+q.id),anonymous:!!q.anonymous,sender:held||q.anonymous||!q.sender.startsWith('u:')?null:(Object.hasOwn(q,'sender_username')?(q.sender_username?{username:q.sender_username,displayName:q.sender_name}:null):await this.publicProf(q.sender.slice(2))),recipient:Object.hasOwn(q,'recipient_username')?(q.recipient_username?{username:q.recipient_username,displayName:q.recipient_name}:null):await this.publicProf(q.recipient),visibility:q.visibility,status:q.status,moderation:q.moderation,createdAt:q.created,answer:held||!q.answer?null:await this.c.unbox(q.answer,'answer:'+q.id),reactionCounts:counts,consentToPublic:!!q.public_consent}}
- async q(id){check(typeof id==='string',404,'question_not_found');let q=await this.row('SELECT * FROM questions WHERE id=?',id);check(q,404,'question_not_found');return q}
+ async q(id){check(stringId(id),404,'question_not_found');let q=await this.row('SELECT * FROM questions WHERE id=?',id);check(q,404,'question_not_found');return q}
  async eligible(id){return !!await this.row('SELECT 1 FROM questions q WHERE q.id=? AND '+eligibleSQL,id)}
  async visible(id,viewer){return !!await this.row('SELECT 1 FROM questions q WHERE q.id=? AND '+visibleSQL+' AND '+eligibleSQL+' AND '+viewerSQL,id,viewer,'u:'+viewer,'u:'+viewer)}
  audit(actor,action,target){this.add('INSERT INTO audit(actor,action,target,created) VALUES(?,?,?,?)',actor,action,target,now())}
@@ -138,14 +160,19 @@ class Store{
  async page(url,actor,scope,sql,params,dto){let lim=Number(url.searchParams.get('limit')||20);check(Number.isInteger(lim)&&lim>=1&&lim<=20,400,'invalid_limit');let token=url.searchParams.get('cursor');let before=token?await this.c.readCursor(token,actor,scope):Number.MAX_SAFE_INTEGER;
  if(sql.startsWith('SELECT q.* FROM'))sql=sql.replace('SELECT q.* FROM',`SELECT q.*,(SELECT username FROM profiles WHERE uid=q.recipient) recipient_username,(SELECT display_name FROM profiles WHERE uid=q.recipient) recipient_name,(SELECT username FROM profiles WHERE uid=substr(q.sender,3)) sender_username,(SELECT display_name FROM profiles WHERE uid=substr(q.sender,3)) sender_name,(SELECT count(*) FROM reactions WHERE qid=q.id AND reaction='heart') hearts,(SELECT count(*) FROM reactions WHERE qid=q.id AND reaction='support') supports FROM`);else if(sql.startsWith('SELECT * FROM questions'))sql=sql.replace('SELECT * FROM questions',`SELECT q.*,(SELECT username FROM profiles WHERE uid=q.recipient) recipient_username,(SELECT display_name FROM profiles WHERE uid=q.recipient) recipient_name,(SELECT username FROM profiles WHERE uid=substr(q.sender,3)) sender_username,(SELECT display_name FROM profiles WHERE uid=substr(q.sender,3)) sender_name,(SELECT count(*) FROM reactions WHERE qid=q.id AND reaction='heart') hearts,(SELECT count(*) FROM reactions WHERE qid=q.id AND reaction='support') supports FROM questions q`);let rows=await this.list(sql,...params,before,lim+1);return {items:await Promise.all(rows.slice(0,lim).map(dto)),nextCursor:rows.length>lim?await this.c.cursor({actor,scope,before:rows[lim-1].seq,exp:now()+3600}):null}}
  async submit(id,b,guest=false){keys(b,['recipientUsername','text','kind','visibility','anonymous','consentToPublic'],['eventId']);
+ // Non-string recipient masks like an unknown profile, before intake state.
+ check(stringId(b.recipientUsername,64),404,'profile_not_found');
+ // A present eventId must be a real id: ""/0/null/false used to read as
+ // absent and silently drop the event binding (backend event_present parity).
+ let eventPresent=Object.hasOwn(b,'eventId'),eventId=stringId(b.eventId)?b.eventId:null;
  check(!(await this.cfg()).intake_paused,503,'intake_paused');let p=await this.prof(b.recipientUsername),owner=p.uid,sender=guest?id:'u:'+id;
  check(owner!==id&&p.accept_questions&&!await this.blocked(sender,'u:'+owner)&&!await this.row('SELECT 1 FROM blocked_principals WHERE principal=?',sender),403,'recipient_unavailable');
  check(bool(b.anonymous)&&bool(b.consentToPublic)&&['question','confession'].includes(b.kind)&&['public','private'].includes(b.visibility),400,'invalid_question');
  if(b.anonymous)check(p.allow_anonymous,403,'anonymous_disabled');
  if(guest)check(p.allow_guest&&!(await this.cfg()).guests_paused&&b.anonymous,403,'guest_disabled');
- if(b.kind==='confession')check(b.visibility==='private'&&!b.consentToPublic&&!b.eventId,400,'confession_always_private');
- if(b.visibility==='public')check(b.kind==='question'&&b.consentToPublic,400,'public_consent_required');else check(!b.consentToPublic&&!b.eventId,400,'private_immutable');
- if(b.eventId)check(typeof b.eventId==='string'&&await this.row('SELECT 1 FROM events WHERE id=? AND owner=? AND active=1',b.eventId,owner)&&b.visibility==='public',404,'event_unavailable');
+ if(b.kind==='confession')check(b.visibility==='private'&&!b.consentToPublic&&!eventPresent,400,'confession_always_private');
+ if(b.visibility==='public')check(b.kind==='question'&&b.consentToPublic,400,'public_consent_required');else check(!b.consentToPublic&&!eventPresent,400,'private_immutable');
+ if(eventPresent){check(eventId!==null,404,'event_unavailable');check(await this.row('SELECT 1 FROM events WHERE id=? AND owner=? AND active=1',eventId,owner)&&b.visibility==='public',404,'event_unavailable')}
  check(await this.count('SELECT count(*) FROM questions')<5000,429,'question_capacity');
  check(await this.count("SELECT count(*) FROM questions WHERE recipient=? AND status IN('pending','held','review')",owner)<50,429,'recipient_queue_full');
  await this.use(sender,'submit',guest?3:20);
@@ -154,12 +181,12 @@ class Store{
  if(guest)await this.use('global','guest_submit',BUDGET.guest_submit);
  if(b.visibility==='public'){await this.use('global','public_submit',BUDGET.public_submit);await this.backlog()}
  let body=plain(b.text),[priority,reason]=triage(body),qid=uuid(),filtered=hiddenMatch(await this.hiddenWords(owner),body),status=filtered?'hidden':priority?'held':'pending';
- this.add('INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,event_id,event_state,recipient_filtered) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',qid,owner,sender,await this.c.box(body,'question:'+qid),b.kind,b.visibility,+b.anonymous,+b.consentToPublic,status,filtered?'filtered':priority?'held':'screened',now(),b.eventId||null,filtered?'rejected':'pending',+filtered);
+ this.add('INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,event_id,event_state,recipient_filtered) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',qid,owner,sender,await this.c.box(body,'question:'+qid),b.kind,b.visibility,+b.anonymous,+b.consentToPublic,status,filtered?'filtered':priority?'held':'screened',now(),eventId,filtered?'rejected':'pending',+filtered);
  if(priority)await this.case('screen',qid,reason,priority);this.audit(sender,'submission',qid);let out={id:qid,status:filtered?'pending':status};if(guest){let raw=b64(crypto.getRandomValues(new Uint8Array(32)));this.add('INSERT INTO receipts VALUES(?,?,?)',await sha(raw),qid,now()+604800);out.receiptToken=raw}return out;
  }
  async publish(id,qid,b){keys(b,['answer','confirmPublic']);check(b.confirmPublic===true,400,'explicit_public_confirmation_required');let q=await this.q(qid);check(q.recipient===id,404,'question_not_found');check(q.status==='pending'&&q.kind==='question'&&q.visibility==='public'&&q.public_consent&&await this.eligible(qid),409,'publication_not_allowed');check(!(await this.cfg()).publication_paused,503,'publication_paused');await this.backlog();let a=plain(b.answer),[p,r]=triage(a);this.add("UPDATE questions SET answer=?,status='review',moderation='review' WHERE id=?",await this.c.box(a,'answer:'+qid),qid);let caseId=await this.case('publication',qid,r||'public_review',p||'normal');this.audit('u:'+id,'publish_requested',qid);return {id:qid,status:'review',caseId}}
  hide(qid,status='hidden'){this.add("UPDATE questions SET status=?,moderation='rejected',event_state='rejected' WHERE id=?",status,qid);this.add('UPDATE events SET selected=NULL WHERE selected=?',qid)}
- async report(id,b){keys(b,['targetId','reason']);check(['harassment','hate','threat','doxxing','sexual','child_safety','spam','other'].includes(b.reason),400,'invalid_report_reason');let q=await this.q(b.targetId);check(q.recipient===id||await this.visible(q.id,id),404,'question_not_found');let prior=await this.row('SELECT case_id FROM report_keys WHERE actor=? AND target_id=?',id,q.id);if(prior)return {caseId:prior.case_id,status:'received',hiddenForYou:true};let high=['threat','doxxing','sexual','child_safety'].includes(b.reason);let caseId=await this.case('report',q.id,b.reason,high?'high':'normal',true);this.add('INSERT INTO report_keys VALUES(?,?,?)',id,q.id,caseId);if(high)this.hide(q.id);this.audit('u:'+id,'report',caseId);return {caseId,status:'received',hiddenForYou:true}}
+ async report(id,b){keys(b,['targetId','reason']);check(stringId(b.targetId),404,'question_not_found');check(['harassment','hate','threat','doxxing','sexual','child_safety','spam','other'].includes(b.reason),400,'invalid_report_reason');let q=await this.q(b.targetId);check(q.recipient===id||await this.visible(q.id,id),404,'question_not_found');let prior=await this.row('SELECT case_id FROM report_keys WHERE actor=? AND target_id=?',id,q.id);if(prior)return {caseId:prior.case_id,status:'received',hiddenForYou:true};let high=['threat','doxxing','sexual','child_safety'].includes(b.reason);let caseId=await this.case('report',q.id,b.reason,high?'high':'normal',true);this.add('INSERT INTO report_keys VALUES(?,?,?)',id,q.id,caseId);if(high)this.hide(q.id);this.audit('u:'+id,'report',caseId);return {caseId,status:'received',hiddenForYou:true}}
  async block(id,target,blocked){let a='u:'+id;check(a!==target,400,'invalid_block');if(blocked){this.add('INSERT OR IGNORE INTO blocks(src,dst,handle) VALUES(?,?,?)',a,target,hex(crypto.getRandomValues(new Uint8Array(32))));if(target.startsWith('u:'))this.add('DELETE FROM follows WHERE (src=? AND dst=?) OR (src=? AND dst=?)',id,target.slice(2),target.slice(2),id);this.add("UPDATE questions SET status='hidden',moderation='rejected',event_state='rejected' WHERE (sender=? AND 'u:'||recipient=?) OR (sender=? AND 'u:'||recipient=?)",a,target,target,a);this.add("UPDATE events SET selected=NULL WHERE selected IN(SELECT id FROM questions WHERE status='hidden')")}else this.add('DELETE FROM blocks WHERE src=? AND dst=?',a,target);this.audit(a,blocked?'block':'unblock','principal');return {blocked}}
  async modDto(c){if(c.kind==='profile'){let d=await this.row('SELECT * FROM profile_drafts WHERE case_id=?',c.id);return {id:c.id,kind:c.kind,targetId:c.target_id,reason:c.reason,priority:c.priority,status:c.status,createdAt:c.created,preview:c.status==='open'&&d?{username:d.username,displayName:d.display_name,avatar:d.avatar,bio:d.bio}:null}}let q=await this.row('SELECT * FROM questions WHERE id=?',c.target_id);return {id:c.id,kind:c.kind,targetId:c.target_id,reason:c.reason,priority:c.priority,status:c.status,createdAt:c.created,preview:c.status==='open'&&q?{text:await this.c.unbox(q.body,'question:'+q.id),kind:q.kind,visibility:q.visibility,answer:q.answer&&(c.kind==='publication'||c.kind==='report'&&q.visibility==='public')?await this.c.unbox(q.answer,'answer:'+q.id):null,...(c.kind==='event_publication'?{eventTitle:(await this.row('SELECT title FROM events WHERE id=?',q.event_id))?.title??null}:{})}:null}}
  async modSummary(c){
@@ -279,8 +306,11 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  // This gate has NO production verifier path. Fixture tokens are stored hashed and expire.
  if(env.QNA_LOCAL_SYNTHETIC_ONLY!=='explicit-local-test'||!env.DB||!(/^[0-9a-f]{64}$/.test(env.QNA_LOCAL_KEY||'')))return json({error:'not_available'},404);
  let url=new URL(req.url),m=req.method;
+ // Unsupported methods are 405 before auth/query/body, on any path; the
+ // synthetic-lab gate above still wins when the lab is not enabled.
+ if(!['GET','POST','PATCH'].includes(m))return methodNotAllowed(m==='HEAD');
  // All routes are synthetic-lab only; public capabilities require explicit fixture proof.
- if(!url.pathname.startsWith('/v1/')||!['GET','POST','PATCH'].includes(m))return json({error:'not_available'},404);
+ if(!url.pathname.startsWith('/v1/'))return json({error:'not_available'},404);
  let read=m==='GET';
  try{
  let isSafety=url.pathname.startsWith('/v1/admin/')||/\/(reports|block|block-sender|hide|reject|close|delete|export|safety|blocks|unblock)$/.test(url.pathname);attempt(isSafety);
@@ -292,7 +322,26 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  let guestRoute=url.pathname.match(/^\/v1\/guest\/([^/]+)(\/challenge)?$/),receiptRoute=url.pathname.match(/^\/v1\/receipts\/([^/]+)(\/delete)?$/),profileRoute=url.pathname.match(/^\/v1\/profiles\/([^/]+)(\/answers)?$/);
  if(read){let out,readActor,readSafety=isSafety;if(receiptRoute&&!receiptRoute[2]){readSafety=false;out=await s.receipt(receiptRoute[1]);readActor='receipt:'+(await s.c.digest(['receipt',receiptRoute[1],sourceOf(req)])).slice(0,16)}else if(profileRoute&&!req.headers.has('Authorization')){readSafety=false;if(profileRoute[2]){let principal=await s.guestPrincipal(req.headers.get('X-Adult-Guest-Proof'));let profile=await s.prof(profileRoute[1]);readActor=principal;check(!await s.blocked(principal,'u:'+profile.uid)&&!await s.row('SELECT 1 FROM blocked_principals WHERE principal=?',principal),404,'profile_not_found');out=await s.page(url,principal,'answers:'+profile.uid,`SELECT q.* FROM questions q WHERE q.recipient=? AND ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[profile.uid,'-',principal,principal],q=>s.dto(q))}else {let profile=await s.prof(profileRoute[1]);readActor='public_profile:'+(await s.c.digest(['public_profile',sourceOf(req)])).slice(0,16);out={profile:s.pd(profile),...s.settings(profile),allowGuest:!!profile.allow_guest&&!(await s.cfg()).guests_paused,following:false}}}else {a=await s.auth(req,url.pathname==='/v1/me/export'?'export':null);readActor='u:'+a.id;out=await route(s,a,req,url,b)}return await readCommit(s,revision,readActor,readSafety,out)}
  let key=req.headers.get('Idempotency-Key');
- check((req.headers.get('Content-Type')||'').split(';')[0]==='application/json',415,'json_required');let reader=req.body?.getReader();if(reader){let parts=[],n=0;for(;;){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>8192){await reader.cancel();bad(413,'request_size')}parts.push(value)}let data=new Uint8Array(n),off=0;for(let r of parts){data.set(r,off);off+=r.length}check(n>0,413,'request_size');try{b=JSON.parse(strictTd.decode(data))}catch{bad(400,'invalid_body')}}else bad(413,'request_size');
+ check((req.headers.get('Content-Type')||'').split(';')[0]==='application/json',415,'json_required');let reader=req.body?.getReader();
+ if(reader){
+  // Total deadline across every chunk (408 parity): each read races only
+  // the time left, so dripping a byte inside the window cannot extend it.
+  // A stream that errors/aborts mid-body is a truncated body (400), the
+  // same shape the backend gives a short read; neither path writes.
+  let parts=[],n=0,deadline=Date.now()+bodyDeadlineMs(env);
+  try{
+   for(;;){
+    let remaining=deadline-Date.now();check(remaining>0,408,'request_timeout');
+    let timer,result;
+    try{result=await Promise.race([reader.read(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(new Error('rejected'),{status:408,error:'request_timeout'})),remaining)})])}
+    catch(e){if(e?.status===408)throw e;bad(400,'invalid_body')}
+    finally{clearTimeout(timer)}
+    if(result.done)break;
+    n+=result.value.length;if(n>8192){await reader.cancel().catch(()=>{});bad(413,'request_size')}parts.push(result.value);
+   }
+  }catch(e){if(e?.status===408)reader.cancel().catch(()=>{});throw e}
+  let data=new Uint8Array(n),off=0;for(let r of parts){data.set(r,off);off+=r.length}check(n>0,413,'request_size');try{b=JSON.parse(strictTd.decode(data))}catch{bad(400,'invalid_body')}
+ }else bad(413,'request_size');
  let actor,rpath=m+' '+url.pathname,run,guestCap,budgetSafety=isSafety;
  check(b&&typeof b==='object'&&!Array.isArray(b),400,'invalid_body');
  if(m==='POST'&&guestRoute){budgetSafety=false;let username=guestRoute[1];if(guestRoute[2]){keys(b,['adultProof']);actor=await s.guestPrincipal(b.adultProof);run=()=>s.guestChallenge(username,actor)}else{keys(b,['guestToken','text','kind','visibility','anonymous','consentToPublic'],['eventId']);guestCap=await s.c.verifyCap(b.guestToken,'guest_send');let profile=await s.prof(username);check(guestCap.recipient===profile.uid&&typeof guestCap.principal==='string'&&/^g:[0-9a-f]{64}$/.test(guestCap.principal),401,'guest_scope_mismatch');actor=guestCap.principal;delete b.guestToken;run=()=>s.guestSend(username,guestCap,b)}}
