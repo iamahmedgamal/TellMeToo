@@ -18,7 +18,7 @@ checks={
 "release variant disabled": 'withBuildType("release")' in config and "it.enable = false" in config,
 "no WebView/HTTP import": all(n not in app for n in ["android.webkit","okhttp","HttpURLConnection","https://"]),
 "locale RTL/LTR provided": "LayoutDirection.Rtl else LayoutDirection.Ltr" in app,
-"light/dark colors": "if(dark) Night else Day" in app,
+"light/dark/system colors": "BrandTheme(themeMode)" in app and "BrandThemeMode.SYSTEM" in app and "if(dark) Night else Day" in (root/"app/src/main/java/lab/qnasocial/nativeapp/BrandTheme.kt").read_text(),
 "adult + synthetic marker": "أنا 18 سنة أو أكبر" in app and "نسخة داخلية" in app,
 "wired actual domain calls": all("store."+n+"(" in app for n in ["submit","inbox","requestPublish","review","feed","follow","approveLive","rejectLive","showLive","hideLive","report","blockMessageSender","updateProfile","receiving"]),
 "no sender identity lookup action": "blockMessageSender" in app and "revealSender" not in app,

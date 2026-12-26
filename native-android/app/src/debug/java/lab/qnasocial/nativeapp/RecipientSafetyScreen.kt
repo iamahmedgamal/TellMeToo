@@ -57,7 +57,7 @@ import lab.qnasocial.wire.*
         val normalizedInput=word.trim()
         OutlinedButton(onClick={draft=draft+normalizedInput;word=""},enabled=!busy&&draft.size<MAX_HIDDEN_WORDS&&validHiddenWord(normalizedInput)&&normalizedInput !in draft,
             modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("أضف للقائمة","Add to list"))}
-        Button(onClick={
+        Button(colors=brandActionColors(),onClick={
             val changes=draft.toList()
             request{
                 // Disable edits until authoritative response; on uncertain mutation require fresh GET.

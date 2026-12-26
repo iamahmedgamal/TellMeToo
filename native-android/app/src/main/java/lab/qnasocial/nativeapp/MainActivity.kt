@@ -33,17 +33,6 @@ import lab.qnasocial.core.LabStore
 import java.time.Clock
 import java.util.UUID
 
-private val Paper = Color(0xFFF8F5F0)
-private val Ink = Color(0xFF242721)
-private val Petrol = Color(0xFF225C51)
-private val Line = Color(0xFFD6DAD2)
-private val Day = lightColorScheme(primary=Petrol,onPrimary=Color.White,background=Paper,
-    surface=Color(0xFFFFFCF8),onSurface=Ink,onBackground=Ink,outline=Line,
-    secondary=Color(0xFF70502E),error=Color(0xFF9A2631))
-private val Night = darkColorScheme(primary=Color(0xFF98D6C3),onPrimary=Color(0xFF123A30),
-    background=Color(0xFF151A18),surface=Color(0xFF202923),onSurface=Color(0xFFECEFE7),
-    onBackground=Color(0xFFECEFE7),outline=Color(0xFF59655C),error=Color(0xFFFFA9AA))
-
 class MainActivity : ComponentActivity() {
     // Retained for this Activity only. Deliberately no real identity or private content persisted.
     private val domain = LabStore(Clock.systemUTC())
@@ -76,7 +65,7 @@ private fun Copy.role(role:String)=when(role){
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun LabApp(store:LabStore){
     var arabic by rememberSaveable { mutableStateOf(true) }
-    var dark by rememberSaveable { mutableStateOf(false) }
+    var themeMode by rememberSaveable { mutableStateOf(BrandThemeMode.SYSTEM) }
     var actor by remember { mutableStateOf<String?>(null) }
     var accepted by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(Tab.FEED) }
@@ -89,14 +78,15 @@ private fun Copy.role(role:String)=when(role){
         catch(e:IllegalArgumentException){ error=errorText(c,e.message) }
     }
     CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
-        MaterialTheme(colorScheme=if(dark) Night else Day) {
+        BrandTheme(themeMode) {
             Surface(modifier=Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                 if(actor==null || !accepted){
                     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                            Text("Q&A / LAB",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Black)
+                            BrandLockup(c.t("مختبر داخلي","Internal lab"),modifier=Modifier.weight(1f))
                             TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("English","العربية"))}
                         }
+                        BrandThemeControl(themeMode,arabic,{themeMode=themeMode.next()})
                         Spacer(Modifier.height(12.dp))
                         Text(c.t("اسأل براحتك.","Ask freely."),style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
                         Text(c.t("الأسئلة العامة منفصلة عن المصارحات الخاصة. اللي خاص يفضل خاص.","Public questions and private confessions stay separate."),style=MaterialTheme.typography.bodyLarge)
@@ -116,13 +106,13 @@ private fun Copy.role(role:String)=when(role){
                         containerColor=MaterialTheme.colorScheme.background,
                         topBar={ Column {
                             TopAppBar(title={Column {Text(c.title(tab),fontWeight=FontWeight.Bold);Text(c.role(user),style=MaterialTheme.typography.labelSmall)}},
-                                actions={TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("English","العربية"))}; TextButton(onClick={dark=!dark}){Text(c.t(if(dark)"فاتح" else "داكن",if(dark)"Light" else "Dark"))}},
+                                actions={TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("English","العربية"))}; BrandThemeControl(themeMode,arabic,{themeMode=themeMode.next()})},
                                 colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.background))
                             Text(c.t("نسخة داخلية • بيانات اصطناعية فقط","Internal lab • synthetic data only"),
                                 modifier=Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal=16.dp,vertical=8.dp),
                                 style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSecondaryContainer)
                         }},
-                        bottomBar={NavigationBar {
+                        bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.surface) {
                             tabsFor(user).forEach { item->
                                 NavigationBarItem(selected=tab==item,onClick={tab=item;error=null},
                                     icon={Text(when(item){Tab.FEED->"01";Tab.INBOX->"02";Tab.CREATE->"03";Tab.PROFILE->"04"},fontWeight=FontWeight.SemiBold)},
@@ -176,7 +166,7 @@ private fun errorText(c:Copy,code:String?)=when(code){
     }
 }
 @Composable private fun FullButton(text:String,enabled:Boolean=true,onClick:()->Unit){
-    Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text)}
+    Button(onClick=onClick,enabled=enabled,colors=brandActionColors(),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text)}
 }
 @Composable private fun Secondary(text:String,enabled:Boolean=true,onClick:()->Unit){
     OutlinedButton(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text)}
