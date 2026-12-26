@@ -19,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -81,10 +83,10 @@ private fun Copy.role(role:String)=when(role){
         MaterialTheme(colorScheme=if(dark) Night else Day) {
             Surface(modifier=Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                 if(actor==null || !accepted){
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                             Text("Q&A / LAB",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Black)
-                            TextButton(onClick={arabic=!arabic}){Text(c.t("English","العربية"))}
+                            TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("English","العربية"))}
                         }
                         Spacer(Modifier.height(32.dp))
                         Text(c.t("مساحة تتكلم فيها براحتك","Make room for honest questions"),style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
@@ -106,7 +108,7 @@ private fun Copy.role(role:String)=when(role){
                         containerColor=MaterialTheme.colorScheme.background,
                         topBar={ Column {
                             TopAppBar(title={Column {Text(c.title(tab),fontWeight=FontWeight.Bold);Text(c.role(user),style=MaterialTheme.typography.labelSmall)}},
-                                actions={TextButton(onClick={arabic=!arabic}){Text(c.t("EN","عربي"))}; TextButton(onClick={dark=!dark}){Text(c.t(if(dark)"فاتح" else "داكن",if(dark)"Light" else "Dark"))}},
+                                actions={TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("English","العربية"))}; TextButton(onClick={dark=!dark}){Text(c.t(if(dark)"فاتح" else "داكن",if(dark)"Light" else "Dark"))}},
                                 colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.background))
                             Text(c.t("نسخة داخلية • بيانات اصطناعية فقط","Internal lab • synthetic data only"),
                                 modifier=Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal=16.dp,vertical=8.dp),

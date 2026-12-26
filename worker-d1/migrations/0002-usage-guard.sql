@@ -1,0 +1,2 @@
+CREATE TRIGGER IF NOT EXISTS usage_negative_guard BEFORE UPDATE ON usage WHEN NEW.amount<0
+BEGIN SELECT RAISE(ABORT,'usage_limit'); END;

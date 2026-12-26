@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
@@ -84,11 +86,11 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
     CompositionLocalProvider(LocalLayoutDirection provides if(arabic)LayoutDirection.Rtl else LayoutDirection.Ltr){
         MaterialTheme{
             Surface(Modifier.fillMaxSize()){
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                        Text("Q&A / LOCAL",fontWeight=FontWeight.Bold)
-                        TextButton(onClick={arabic=!arabic;notice=null;error=null},enabled=!busy){Text(tr("EN","عربي"))}
-                        TextButton(onClick=back,enabled=!busy){Text(tr("رجوع","Back"))}
+                        Text("Q&A / LOCAL",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=1)
+                        TextButton(onClick={arabic=!arabic;notice=null;error=null},enabled=!busy,modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=tr("Switch to English","التبديل للعربية") }){Text(tr("English","العربية"))}
+                        TextButton(onClick=back,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("رجوع","Back"))}
                     }
                     Text(tr("مختبر داخلي - الخادم 127.0.0.1:8182 فقط. استخدم رموز الحسابات الاصطناعية، ولا تدخل بيانات حقيقية.","Internal lab - 127.0.0.1:8182 only. Synthetic fixture tokens only; no real data."),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.bodyMedium)
                     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
