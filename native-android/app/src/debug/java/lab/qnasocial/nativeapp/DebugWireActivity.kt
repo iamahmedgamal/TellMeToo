@@ -58,7 +58,7 @@ class DebugWireActivity:ComponentActivity(){
         setContent { WireLabScreen{ finish() } }
     }
 }
-private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
+private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW }
 @Composable private fun WireLabScreen(back:()->Unit){
     var arabic by remember{mutableStateOf(true)}
     var adult by remember{mutableStateOf(false)}
@@ -77,7 +77,12 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
         if(busy)return
         busy=true;error=null;notice=null
         scope.launch{
-            try{task()}catch(e:ApiError){error=tr("الخادم رفض الطلب: ","Server rejected: ")+e.code}
+            try{task()}catch(e:ApiError){error=when(e.code){
+                "duplicate_hidden_word"->tr("في كلمة أو عبارة مكررة بعد التوحيد. حمّل القائمة وحاول بتعديل مختلف.","Duplicate normalized word or phrase. Reload and try a different change.")
+                "invalid_hidden_words","invalid_hidden_word"->tr("راجع الكلمات: 20 عبارة كحد أقصى، كل واحدة 1–40 حرف بدون رموز تحكم.","Check words: up to 20 phrases, 1–40 characters each, no control characters.")
+                "block_not_found"->tr("الحظر ده مش موجود دلوقتي. حدّث القائمة.","This block is no longer available. Refresh the list.")
+                else->tr("الخادم رفض الطلب: ","Server rejected: ")+e.code
+            }}
             catch(e:kotlinx.coroutines.CancellationException){throw e}
             catch(_:Exception){error=tr("تعذر التحقق من النتيجة؛ حدّث الصفحة قبل إعادة أي إرسال.","Result not verified; refresh before repeating a mutation.")}
             finally{busy=false}
@@ -113,12 +118,12 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
                             TextButton(onClick={api=null;session=null;adult=false;tokenInput="";notice=null;error=null;epoch++},enabled=!busy){Text(tr("تبديل/خروج","Switch/sign out"))}
                             TextButton(onClick={request{session=withContext(Dispatchers.IO){client.me()};epoch++}},enabled=!busy){Text(tr("تحديث","Refresh"))}
                         }
-                        val visibleTabs=if(me.role=="admin")listOf(WireTab.PROFILE,WireTab.REVIEW) else listOf(WireTab.PROFILE,WireTab.FEED,WireTab.INBOX,WireTab.SEND,WireTab.EVENTS)
+                        val visibleTabs=if(me.role=="admin")listOf(WireTab.PROFILE,WireTab.REVIEW) else listOf(WireTab.PROFILE,WireTab.FEED,WireTab.INBOX,WireTab.SEND,WireTab.EVENTS,WireTab.SAFETY)
                         // Wrap independent rows for 320dp instead of a horizontal-only tab strip.
                         visibleTabs.chunked(2).forEach{row->Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             row.forEach{t->FilterChip(selected=tab==t,onClick={tab=t;notice=null;error=null},enabled=!busy,label={Text(when(t){
                                 WireTab.PROFILE->tr("حسابي","Profile");WireTab.FEED->tr("متابَعون","Following");WireTab.INBOX->tr("صندوق","Inbox")
-                                WireTab.SEND->tr("إرسال","Send");WireTab.EVENTS->tr("لايف","Events");WireTab.REVIEW->tr("مراجعة","Review")
+                                WireTab.SEND->tr("إرسال","Send");WireTab.EVENTS->tr("لايف","Events");WireTab.SAFETY->tr("الأمان","Safety");WireTab.REVIEW->tr("مراجعة","Review")
                             })},modifier=Modifier.weight(1f))}
                         }}
                         key(me.profile.id,tab){
@@ -182,8 +187,8 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
                                     }
                                     Button(onClick={request{
                                         val draft=QuestionDraft(recipient,text,if(privateMode)Kind.CONFESSION else Kind.QUESTION,if(privateMode)Visibility.PRIVATE else Visibility.PUBLIC,anonymous,!privateMode&&consent,eventId.ifBlank{null})
-                                        val result=withContext(Dispatchers.IO){client.submit(draft,WireApi.key())}
-                                        notice=tr("رد الخادم: ","Server result: ")+result.status;text="";consent=false
+                                        withContext(Dispatchers.IO){client.submit(draft,WireApi.key())}
+                                        notice=tr("الخادم استلم الطلب. وصول الرسالة مش مؤكد.","Server accepted the submission. Delivery is not confirmed.");text="";consent=false
                                     }},enabled=!busy&&recipient.isNotBlank()&&text.isNotBlank()&&(privateMode||consent),modifier=Modifier.fillMaxWidth()){Text(tr("إرسال إلى المختبر المحلي","Send to local lab"))}
                                 }
                                 WireTab.INBOX->{
@@ -248,6 +253,10 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
                                         }
                                         Text(tr("معاينة آخر فحص وليست بث مباشر: ","Last checked preview, not a live broadcast: ")+(overlay?.text?:tr("فارغة أو غير متحققة","Blank or unverified")))
                                     }
+                                }
+                                WireTab.SAFETY->{
+                                    // Only the authenticated member's own /me routes; no target user selector.
+                                    if(me.role!="admin") RecipientSafetyScreen(client,arabic,busy,::request){notice=it}
                                 }
                                 WireTab.REVIEW->{
                                     var cases by remember{mutableStateOf<Page<ReviewCase>?>(null)}

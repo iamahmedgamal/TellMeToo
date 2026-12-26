@@ -8,7 +8,7 @@ const key=randomBytes(32).toString('hex');
 const mf=local({modules:true,scriptPath:'worker.mjs',compatibilityDate:'2025-08-01',d1Databases:{DB:'local-synthetic-qna'},bindings:{QNA_LOCAL_KEY:key,QNA_LOCAL_SYNTHETIC_ONLY:'explicit-local-test'}});
 const db=await mf.getD1Database('DB');
 const schema=(await readFile('migrations/0001-core.sql','utf8')).replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean);
-await db.batch(schema.map(s=>db.prepare(s)));await db.prepare(await readFile("migrations/0002-usage-guard.sql","utf8")).run();
+await db.batch(schema.map(s=>db.prepare(s)));await db.prepare(await readFile("migrations/0002-usage-guard.sql","utf8")).run();await db.batch((await readFile('migrations/0003-recipient-safety.sql','utf8')).replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
 let tokens={},ids={};
 for(let [name,role,adult] of [['alice','user',1],['bob','user',1],['carol','user',1],['david','user',1],['admin','admin',1],['minor','user',0],['evan','user',1],['frank','user',1],['gail','user',1],['helen','user',1],['ian','user',1],['jane','user',1],['kate','user',1]]) {
  let id='fixture-'+name;ids[name]=id;tokens[name]=randomBytes(32).toString('base64url');

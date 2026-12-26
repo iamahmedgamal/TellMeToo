@@ -14,7 +14,7 @@ private fun denied(label:String,code:Int,action:()->Unit){
 }
 /** This transport is HOST TEST ONLY, not Android and not shipped with production code.
  * Refuses non-loopback origin, redirects disabled; no response or fixture token logging. */
-private class LoopbackTransport(port:Int):Transport {
+internal class LoopbackTransport(port:Int):Transport {
     init{require(port in 1024..65535)}
     private val base="http://127.0.0.1:$port"
     private val client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).followRedirects(HttpClient.Redirect.NEVER).build()

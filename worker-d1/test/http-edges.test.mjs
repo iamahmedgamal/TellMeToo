@@ -6,7 +6,7 @@ import {readFile} from 'node:fs/promises';
 let token=randomBytes(32).toString('base64url');
 const mf=new Miniflare(convertV4MiniflareOptions({modules:true,scriptPath:'worker.mjs',compatibilityDate:'2025-08-01',d1Databases:{DB:'http-edge-synthetic'},bindings:{QNA_LOCAL_KEY:randomBytes(32).toString('hex'),QNA_LOCAL_SYNTHETIC_ONLY:'explicit-local-test'}}));
 const db=await mf.getD1Database('DB');
-let schema=(await readFile('migrations/0001-core.sql','utf8')).replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean);await db.batch(schema.map(s=>db.prepare(s)));await db.prepare(await readFile('migrations/0002-usage-guard.sql','utf8')).run();
+let schema=(await readFile('migrations/0001-core.sql','utf8')).replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean);await db.batch(schema.map(s=>db.prepare(s)));await db.prepare(await readFile('migrations/0002-usage-guard.sql','utf8')).run();await db.batch((await readFile('migrations/0003-recipient-safety.sql','utf8')).replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean).map(s=>db.prepare(s)));
 await db.batch([db.prepare("INSERT INTO accounts VALUES('synthetic','user',1,1,1)"),db.prepare("INSERT INTO profiles(uid,username,display_name,avatar) VALUES('synthetic','synthetic','Synthetic','initials')"),db.prepare('INSERT INTO synthetic_tokens VALUES(?,?,?)').bind(createHash('sha256').update(token).digest('hex'),'synthetic',Math.floor(Date.now()/1000)+600)]);
 async function request(path,method='GET',body,contentType='application/json'){
  let headers={Authorization:'Bearer '+token,'Idempotency-Key':'edge-fixture-key'};if(contentType)headers['Content-Type']=contentType;
