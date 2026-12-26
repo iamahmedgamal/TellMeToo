@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- DOM SNAPSHOT - NOT A SCREENSHOT. Structural transcription of web/src at e35bd7c.
+     No browser rendered this. Proves DOM order + annotated CSS values only. -->
+<html lang="en" dir="ltr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dock scroll-end 320 EN — DOM snapshot, NOT a screenshot</title><style>
+body{margin:0;font-family:system-ui,sans-serif;background:#12151C;color:#F7F7F2}
+.banner{background:#F4B942;color:#12151C;padding:10px 12px;font-weight:700;font-size:13px;line-height:1.5}
+.frame{width:320px;max-width:100%;margin:0 auto;padding:14px;box-sizing:border-box}
+.panel{border:1px solid #E4E8F0;border-radius:14px;padding:14px;display:grid;gap:12px}
+button{min-height:48px;border-radius:9px;border:1px solid #E4E8F0;background:transparent;color:inherit;padding:8px 12px}
+.primary{background:#2748CF;color:#fff;border-color:#2748CF;width:100%}
+textarea,input{width:100%;box-sizing:border-box;min-height:48px;border-radius:9px;padding:10px}
+textarea{min-height:112px}
+.note{font-size:12px;opacity:.85;line-height:1.6}
+.anno{font-size:12px;border-inline-start:3px solid #2748CF;padding:6px 10px;line-height:1.7}
+.choices{display:flex;gap:8px}.choices button{flex:1}
+label.check{display:flex;gap:10px;align-items:center;min-height:48px}
+</style></head>
+<body><div class="banner">DOM SNAPSHOT — NOT A SCREENSHOT · لقطة بنية فقط، مش صورة شاشة<br>
+Source: TellMeToo muse/working e35bd7c · No renderer available on VM (see README.md)</div>
+<div class="frame">
+<main class="panel">
+<h1>[Profile / inbox content — last items at scroll end]</h1>
+<p class="note">[final card]</p><p class="note">[final action row]</p>
+<p class="note">— end of .main content —</p>
+</main>
+<nav aria-label="Navigation" class="choices" style="margin-top:12px">
+<button>[feed]</button><button>[inbox]</button><button aria-current="page">[profile]</button>
+</nav>
+<div class="anno">Fixed mobile dock = .sidebar nav (tabs from main.jsx).
+Clearance proven in CSS @≤680px: html{scroll-padding-block-end:104px};
+.main{padding-block-end:calc(116px + env(safe-area-inset-bottom,0px))}.
+So last content can scroll 116px+safe-area clear of the dock.
+Whether it visually clears at 320 EN: NOT proven (no renderer).</div>
+</div></body></html>

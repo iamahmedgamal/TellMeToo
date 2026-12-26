@@ -28,8 +28,7 @@ test('compose hint treats truthy non-boolean consent as missing consent', () => 
   assert.equal(composeHint({text: 'x', kind: 'confession',
     visibility: 'private', anonymous: true, eventId: 'e1'}), 'eventPublic');
   assert.equal(composeHint(), 'identity');
-  // composeHint(null) currently throws (default only covers undefined);
-  // deliberately not locked in here - see lane G remains.
+  assert.equal(composeHint(null), 'identity'); // never throws on null input
 });
 
 test('guest payload cannot be made named or mass-assigned into public state', () => {
@@ -66,11 +65,10 @@ test('guest eligibility flags and usernames reject type confusion', () => {
   assert.equal(canGuestSend(undefined), false);
   assert.equal(validUsername('abc'), true);
   assert.equal(validUsername('a'.repeat(24)), true);
-  // Non-string inputs are deliberately not asserted: RegExp.test coerces
-  // them, so validUsername(null/undefined/123/['creator']) currently
-  // returns true. Known defect for the web lane, not locked in here.
+  // Non-strings never coerce into a username (null->'null', 123->'123',
+  // ['creator']->'creator' all used to pass RegExp.test).
   for (const bad of ['ab', 'a'.repeat(25), 'Upper', 'a-b', 'a b', 'a.b',
-                     '', 42, {}]) {
+                     '', 42, {}, null, undefined, 123, ['creator'], true]) {
     assert.equal(validUsername(bad), false, String(bad));
   }
 });

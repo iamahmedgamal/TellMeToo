@@ -100,3 +100,35 @@ backend 501/slow-loris/non-string id 500s; re-shoot 320 AR/EN; staging gates.
 Ahmed decisions: age assurance, serving stack, moderation roster/SLA,
 child-safety/crisis contacts, retention periods, deletion grace, legal wording,
 pilot limits, staging inventory/app ID/origin/support email (private channel).
+
+## Update 2026-12-27 round 4 — 5 lanes integrated
+Ahmed: max workers, own improvements, identity preserved, push incrementally,
+nothing local only. Base e35bd7c, main 02c1c64 untouched.
+Lanes: A worker-d1 port of independent-reviewer/data-rights/delete-scrub
+(caseConflict hides conflicted cases, 403 independent_reviewer_required;
+export/delete survive suspension/ineligibility; delete scrubs cases to
+deleted_account, actor = account-delete:<digest>, exact replay; deviations:
+replay with another token 401, expired synthetic token may replay inside
+7-day receipt, two-key race may 409 once); B web type-coercion fixes
+(username/payload/consent strict types, truthy consent no longer public) +
+lab export/delete/message-delete parity with masked hidden rows, bounded
+cursor export, exact DELETE_ACCOUNT, UI works in lab mode; C backend HTTP
+hardening (501→405 JSON + Allow, malformed 400/431/414/505, no fingerprint,
+10s total read deadline slow-loris, 128 bounded threads 503, non-string ids
+mask as 404 not 500); D reshoot attempted honestly — only
+/opt/meta-chromium/chrome, headless exit 13 Hatch WebGL policy, no PNG;
+labelled DOM snapshots in docs/visual-proof/ (NOT screenshots) +
+docs/STAGING-GATES-CHECKLIST.md owner-tagged; E auth JWKS cap counts bytes
+not characters + worker fixture re-synced byte-identical by coordinator.
+Proven integrated tree (coordinator rerun): backend FULL discovery
+299 ran / 299 OK (closes owed exact recount; baseline 282); web 68/68 +
+Vite build; worker-d1 78/78; auth 92/92; native textual PASS
+(brand/entry15/safety11/ux11), no APK (no Java/SDK).
+Not proven: real screenshots (renderer blocked), APK/device, staging/prod,
+hosted D1 under load, browser suites.
+Owed next: real 320 AR/EN reshoot where Chromium works; worker 405/408/
+id-masking parity check vs backend; auth production identity mapping +
+revocation/fresh-auth wiring (worker never calls assertAuthNotRevoked/
+assertFreshAuth yet); staging gates per docs/STAGING-GATES-CHECKLIST.md.
+Ahmed decisions: age assurance, moderation roster/SLA, staging inventory/
+app ID/origin/support email, retention/deletion grace, legal wording.

@@ -26,7 +26,13 @@ final legal wording are open TODOs, not settled text.
 3. [MODERATION-SAFETY-RUNBOOK.md](MODERATION-SAFETY-RUNBOOK.md) — queue
    workflow, decision guidance, emergency pauses, child-safety/crisis gaps,
    pre-pilot gate checklist.
-4. User-facing drafts below, then [TELLMETOO-BRAND.md](TELLMETOO-BRAND.md).
+4. [STAGING-GATES-CHECKLIST.md](STAGING-GATES-CHECKLIST.md) — consolidated
+   gate board (Firebase/staging, age proof, human moderation, Cloudflare
+   quota, privacy/deletion pages) with Ahmed-vs-Muse owners and zero-cost
+   routes. [visual-proof/](visual-proof/README.md) — 2026-12-27 re-shoot
+   attempt: no renderer on the VM, so labelled DOM snapshots only, not
+   screenshots; real 320px shots still owed.
+5. User-facing drafts below, then [TELLMETOO-BRAND.md](TELLMETOO-BRAND.md).
 
 ## User-facing drafts (Arabic + English, internal only)
 

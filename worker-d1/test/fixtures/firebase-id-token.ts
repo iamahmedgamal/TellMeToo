@@ -178,7 +178,9 @@ function maxAge(response: Response): number {
 async function readCapped(response: Response): Promise<string> {
   if (!response.body) {
     const raw = await response.text();
-    if (raw.length > MAX_JWKS_BYTES) unavailable();
+    // Byte length, not character count: multibyte text must not slip a
+    // body larger than MAX_JWKS_BYTES past the cap.
+    if (new TextEncoder().encode(raw).length > MAX_JWKS_BYTES) unavailable();
     return raw;
   }
   const reader = response.body.getReader();

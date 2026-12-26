@@ -284,3 +284,11 @@ test('invalid configured project IDs throw at construction',()=>{
   assert.throws(()=>createFirebaseVerifier({projectId:pid}),/Invalid configured project ID/);
  }
 });
+test('JWKS no-body fallback cap counts bytes, not characters',async()=>{
+ // 40000 two-byte characters = 80000 bytes > 64 KiB cap, while the
+ // character count alone is under it; must still fail closed.
+ const verifier=createFirebaseVerifier({projectId,now:()=>start,fetcher:async()=>({
+  ok:true,headers:new Headers({'Cache-Control':'public,max-age=60'}),body:null,
+  text:async()=>'é'.repeat(40000)})});
+ await reject(verifier,await token(),'keys-unavailable');
+});

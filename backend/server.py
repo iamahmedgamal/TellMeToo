@@ -1,6 +1,6 @@
 """Text-only Arabic-first social Q&A laboratory. Local synthetic identities only."""
 import datetime
-import base64, hashlib,hmac,json,os,re,secrets,sqlite3,threading,time,unicodedata,uuid
+import base64, hashlib,hmac,json,os,re,secrets,sqlite3,sys,threading,time,unicodedata,uuid
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs
 from contextlib import contextmanager
@@ -9,6 +9,11 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 MAX_BODY=8192
 MAX_TEXT=500
+MAX_CONNECTIONS=128
+# Total seconds allowed to deliver the request line, headers and body.
+# A per-recv idle timeout alone lets a slow-loris drip one byte just
+# inside each window and hold a handler thread indefinitely.
+REQUEST_READ_DEADLINE=10.0
 MAX_PAGE=20
 MAX_IDEM=20000
 MAX_ACCOUNTS=300
@@ -41,6 +46,10 @@ class Error(Exception):
 def check(c,status,code):
     if not c:raise Error(status,code)
 def boolean(v):return type(v) is bool
+def string_id(v,max_len=128):
+    # Body-supplied ids must be strings before they reach a SQLite bind:
+    # a list/dict bind raises InterfaceError, which used to surface as 500.
+    return isinstance(v,str) and 1<=len(v)<=max_len
 def keys(o,required,optional=()):
     check(isinstance(o,dict) and set(required).issubset(o) and set(o).issubset(set(required)|set(optional)),400,"invalid_body")
 def plain(text,max_len=MAX_TEXT):
@@ -143,7 +152,7 @@ class App:
         """Only trusted fixture can assert adult eligibility. No open age proof signing endpoint."""
         return self.sign.issue("adult_guest",{"handle":handle,"adult":adult,"terms":terms},300)
     def auth(self,token,admin=False,data_rights=None):
-        c=self.sign.verify(token,"account");r=self.row("SELECT * FROM accounts WHERE id=?",c.get("uid"))
+        c=self.sign.verify(token,"account");check(isinstance(c.get("uid"),str),401,"invalid_token");r=self.row("SELECT * FROM accounts WHERE id=?",c.get("uid"))
         check(r is not None,401,"sign_in_required")
         if data_rights:
             # Export/delete stay reachable when suspension or lost eligibility
@@ -222,6 +231,7 @@ class App:
         return result
     def cfg(self):return self.row("SELECT * FROM config WHERE id=1")
     def profile(self,username):
+        check(isinstance(username,str),404,"profile_not_found")
         r=self.row("SELECT p.* FROM profiles p JOIN accounts a ON a.id=p.uid WHERE p.username=? AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1",username)
         check(r is not None and not self.principal_suspended("u:"+r["uid"]),404,"profile_not_found");return r
     def prof_dto(self,r):
@@ -244,7 +254,7 @@ class App:
         u=b["username"];check(isinstance(u,str) and USER_RE.fullmatch(u),400,"invalid_username")
         name=plain(b["displayName"],48);bio=b["bio"];check(isinstance(bio,str),400,"invalid_bio")
         bio=plain(bio,160) if bio.strip() else ""
-        check(b["avatar"] in AVATARS,400,"avatar_placeholder_only")
+        check(isinstance(b["avatar"],str) and b["avatar"] in AVATARS,400,"avatar_placeholder_only")
         check(not self.row("SELECT uid FROM profile_drafts WHERE uid=?",id),409,"profile_review_pending")
         check(not self.row("SELECT uid FROM profiles WHERE username=? AND uid<>?",u,id) and not self.row("SELECT uid FROM profile_drafts WHERE username=?",u) and not self.row("SELECT uid FROM username_history WHERE username=? AND uid<>?",self.cipher.digest(["username",u]),id),409,"username_taken")
         priority,reason=triage(name+" "+bio);case=self.new_case("profile",id,reason or "profile_review",priority or "normal")
@@ -282,6 +292,7 @@ class App:
         else:self.db.execute("DELETE FROM follows WHERE src=? AND dst=?",(id,dst))
         return {"following":b["follow"]}
     def question(self,id):
+        check(isinstance(id,str),404,"question_not_found")
         r=self.row("SELECT * FROM questions WHERE id=?",id);check(r is not None,404,"question_not_found");return r
     def qtext(self,q):return self.cipher.unbox(q["body"],"question:"+q["id"])
     def qanswer(self,q):return self.cipher.unbox(q["answer"],"answer:"+q["id"]) if q["answer"] else None
@@ -351,17 +362,26 @@ class App:
         return self.page(rows,limit,scope,id,self.prof_dto)
     def submit(self,sender,recipient_username,b,guest=False):
         keys(b,["text","kind","visibility","anonymous","consentToPublic"],["eventId"])
+        # Non-string ids resolve like unknown ids (404 masking, the
+        # established contract for type-confused ids), never a 500 from
+        # an unbindable list/dict reaching SQLite.
+        check(string_id(recipient_username,64),404,"profile_not_found")
+        # An eventId that is present must be a real id: ""/[] used to be
+        # treated as absent (falsy) or crash the SQLite bind (500).
+        event_present="eventId" in b
+        event_id=b.get("eventId") if string_id(b.get("eventId")) else None
         cfg=self.cfg();check(not cfg["intake_paused"],503,"intake_paused")
         r=self.profile(recipient_username);recipient=r["uid"]
         check(r["accept_questions"] and self.eligible_pair(sender,recipient) and sender!="u:"+recipient,403,"recipient_unavailable")
         check(boolean(b["anonymous"]) and boolean(b["consentToPublic"]) and b["kind"] in ("question","confession") and b["visibility"] in ("public","private"),400,"invalid_question")
         if b["anonymous"]:check(r["allow_anonymous"],403,"anonymous_disabled")
         if guest:check(r["allow_guest"] and not cfg["guests_paused"] and b["anonymous"],403,"guest_disabled")
-        if b["kind"]=="confession":check(b["visibility"]=="private" and not b["consentToPublic"] and not b.get("eventId"),400,"confession_always_private")
+        if b["kind"]=="confession":check(b["visibility"]=="private" and not b["consentToPublic"] and not event_present,400,"confession_always_private")
         if b["visibility"]=="public":check(b["kind"]=="question" and b["consentToPublic"],400,"public_consent_required")
-        else:check(not b["consentToPublic"] and not b.get("eventId"),400,"private_immutable")
-        if b.get("eventId"):
-            ev=self.row("SELECT * FROM events WHERE id=? AND owner=? AND active=1",b["eventId"],recipient)
+        else:check(not b["consentToPublic"] and not event_present,400,"private_immutable")
+        if event_present:
+            check(event_id is not None,404,"event_unavailable")
+            ev=self.row("SELECT * FROM events WHERE id=? AND owner=? AND active=1",event_id,recipient)
             check(ev is not None and b["visibility"]=="public",404,"event_unavailable")
         check(self.count("SELECT count(*) FROM questions")<MAX_QUESTIONS,429,"question_capacity")
         check(self.count("SELECT count(*) FROM questions WHERE recipient=? AND status IN('pending','held','review')",recipient)<OWNER_PENDING,429,"recipient_queue_full")
@@ -373,7 +393,7 @@ class App:
             self.use("global","public_submit",PUBLIC_DAILY)
             check(self.count("SELECT count(*) FROM cases WHERE status='open' AND kind IN('publication','event_publication','screen')")<PUBLIC_PENDING,429,"moderation_backlog")
         body=plain(b["text"]);priority,reason=triage(body);id=uid();filtered=hidden_match(self.hidden_words(recipient),body);status="hidden" if filtered else ("held" if priority else "pending");mod="filtered" if filtered else ("held" if priority else "screened")
-        self.db.execute("INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,event_id,event_state,recipient_filtered) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(id,recipient,sender,self.cipher.box(body,"question:"+id),b["kind"],b["visibility"],b["anonymous"],b["consentToPublic"],status,mod,now(),b.get("eventId"),"rejected" if filtered else "pending",int(filtered)))
+        self.db.execute("INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,event_id,event_state,recipient_filtered) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(id,recipient,sender,self.cipher.box(body,"question:"+id),b["kind"],b["visibility"],b["anonymous"],b["consentToPublic"],status,mod,now(),event_id,"rejected" if filtered else "pending",int(filtered)))
         if priority:self.new_case("screen",id,reason,priority)
         self.audit(sender,"submission",id)
         out={"id":id,"status":"pending" if filtered else status}
@@ -441,7 +461,8 @@ class App:
         q=self.question(qid);check(q["recipient"]==id,404,"question_not_found")
         return self.block_principal("u:"+id,q["sender"],True)
     def report(self,id,b):
-        keys(b,["targetId","reason"]);check(b["reason"] in REPORTS,400,"invalid_report_reason")
+        keys(b,["targetId","reason"]);check(string_id(b["targetId"]),404,"question_not_found")
+        check(isinstance(b["reason"],str) and b["reason"] in REPORTS,400,"invalid_report_reason")
         q=self.question(b["targetId"])
         check(q["recipient"]==id or self.public_visible(q,id),404,"question_not_found")
         prior=self.row("SELECT case_id FROM report_keys WHERE actor=? AND target_id=?",id,q["id"])
@@ -527,6 +548,7 @@ class App:
         before=self.cursor(cursor,"events",id);rows=self.db.execute("SELECT * FROM events WHERE owner=? AND seq<? ORDER BY seq DESC LIMIT ?",(id,before,limit+1)).fetchall()
         return self.page(rows,limit,"events",id,self.event_dto)
     def event_owner(self,id,event):
+        check(isinstance(event,str),404,"event_not_found")
         ev=self.row("SELECT * FROM events WHERE id=? AND owner=? AND active=1",event,id);check(ev is not None,404,"event_not_found");return ev
     def event_queue(self,id,event,cursor,limit):
         ev=self.event_owner(id,event);scope="event:"+event;before=self.cursor(cursor,scope,id)
@@ -561,6 +583,7 @@ class App:
         self.audit("u:"+id,"event_closed" if close else "event_hidden",event)
         return {"id":event,"selectedId":None,"active":not close}
     def obs(self,slug):
+        check(isinstance(slug,str),404,"obs_not_found")
         ev=self.row("SELECT * FROM events WHERE slug=? AND active=1",slug);check(ev is not None,404,"obs_not_found")
         if not ev["selected"] or not public_safe(ev["title"]):return {"question":None}
         q=self.row("SELECT * FROM questions WHERE id=? AND event_id=?",ev["selected"],ev["id"])
@@ -623,7 +646,7 @@ class App:
         check(d in ("approve","reject","hide","dismiss","suspend"),400,"invalid_decision")
         # Note is optional private operator reasoning; never retain arbitrary raw text in the audit.
         if "note" in b:check(isinstance(b["note"],str) and len(b["note"])<=200,400,"invalid_note")
-        c=self.row("SELECT * FROM cases WHERE id=? AND status='open'",caseid);check(c is not None,404,"case_not_found")
+        check(isinstance(caseid,str),404,"case_not_found");c=self.row("SELECT * FROM cases WHERE id=? AND status='open'",caseid);check(c is not None,404,"case_not_found")
         check(not self.case_conflict(admin,c),403,"independent_reviewer_required")
         kind=c["kind"];target=c["target_id"]
         if kind=="profile":
@@ -707,14 +730,110 @@ class App:
             "schemaVersion":2,"dataMode":"synthetic_local","asOf":snapshot,"utcDay":datetime.datetime.fromtimestamp(day*86400,datetime.timezone.utc).date().isoformat(),
             "queue":{"byKind":kinds,"byPriority":priorities,"oldestOpenCreatedAt":oldest,"closedTotal":closed},"quota":q,"controls":self.config_dto()}
 
-def serve(app,port=0):
+class _DeadlineReader:
+    """Buffered socket reader bounded by one total deadline.
+
+    Every recv re-arms the socket timeout to the time remaining until
+    the deadline, so dripping bytes (slow-loris) cannot extend the
+    total time a handler thread spends reading a request.
+    """
+    def __init__(self,connection,deadline):
+        self.connection=connection;self.deadline=deadline;self.buffer=bytearray();self.closed=False
+    def _fill(self):
+        remaining=self.deadline-time.monotonic()
+        if remaining<=0:raise TimeoutError("request read deadline exceeded")
+        self.connection.settimeout(remaining)
+        chunk=self.connection.recv(4096)
+        if not chunk:return False
+        self.buffer+=chunk;return True
+    def readline(self,size=-1):
+        if size==0:return b""
+        while True:
+            idx=self.buffer.find(b"\n")
+            if idx>=0:end=idx+1;break
+            if size>=0 and len(self.buffer)>=size:end=size;break
+            if not self._fill():end=len(self.buffer);break
+        if size>=0:end=min(end,size)
+        out=bytes(self.buffer[:end]);del self.buffer[:end];return out
+    def read(self,size=-1):
+        if size is None or size<0:
+            while self._fill():pass
+            out=bytes(self.buffer);self.buffer.clear();return out
+        while len(self.buffer)<size:
+            if not self._fill():break
+        out=bytes(self.buffer[:size]);del self.buffer[:size];return out
+    def close(self):self.closed=True
+
+class _BoundedHTTPServer(ThreadingHTTPServer):
+    # Bounded handler threads: excess connections get a JSON 503
+    # instead of spawning unbounded threads for slow clients. A brief
+    # acquire wait absorbs slot-release lag from rapid sequential
+    # legitimate requests so only sustained overload is rejected.
+    daemon_threads=True
+    request_queue_size=128
+    slot_acquire_timeout=1.0
+    def __init__(self,address,handler,max_connections=MAX_CONNECTIONS):
+        check(type(max_connections) is int and max_connections>=1,500,"invalid_max_connections")
+        self._connection_slots=threading.BoundedSemaphore(max_connections)
+        super().__init__(address,handler)
+    def process_request(self,request,client_address):
+        if not self._connection_slots.acquire(timeout=self.slot_acquire_timeout):
+            try:
+                request.settimeout(2);body=enc({"error":"server_busy"})
+                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nContent-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Length: "+str(len(body)).encode()+b"\r\nConnection: close\r\n\r\n"+body)
+            except OSError:pass
+            finally:self.shutdown_request(request)
+            return
+        try:super().process_request(request,client_address)
+        except BaseException:self._connection_slots.release();raise
+    def process_request_thread(self,request,client_address):
+        try:super().process_request_thread(request,client_address)
+        finally:self._connection_slots.release()
+    def handle_error(self,request,client_address):
+        # Client disconnects/timeouts are expected noise, not tracebacks
+        # with client data in the log; real bugs still surface.
+        if isinstance(sys.exc_info()[1],(ConnectionError,TimeoutError)):return
+        super().handle_error(request,client_address)
+
+def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_CONNECTIONS):
+    check(isinstance(request_deadline,(int,float)) and request_deadline>0,500,"invalid_request_deadline")
     class Handler(BaseHTTPRequestHandler):
         server_version="QnASocialLab"
+        sys_version=""
+        timeout=request_deadline
         def log_message(self,*args):pass
-        def respond(self,status,out):
-            data=enc(out);self.send_response(status);self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Cache-Control","no-store");self.send_header("Referrer-Policy","no-referrer");self.send_header("X-Content-Type-Options","nosniff");self.send_header("Content-Length",str(len(data)));self.end_headers()
-            try:self.wfile.write(data)
+        def setup(self):
+            super().setup()
+            raw=self.rfile
+            self.rfile=_DeadlineReader(self.connection,time.monotonic()+request_deadline)
+            raw.close()
+        def respond(self,status,out,extra_headers=()):
+            self.close_connection=True
+            # Malformed/HTTP-0.9 request lines leave request_version at
+            # the 0.9 default, which suppresses the status line and all
+            # headers in send_response_only/send_header. Always answer
+            # with a full HTTP response incl. security headers.
+            if getattr(self,"request_version","HTTP/0.9")=="HTTP/0.9":self.request_version="HTTP/1.0"
+            data=enc(out)
+            try:
+                self.connection.settimeout(request_deadline)
+                # send_response_only: no Server/Date fingerprint headers.
+                self.send_response_only(status)
+                self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Cache-Control","no-store");self.send_header("Referrer-Policy","no-referrer");self.send_header("X-Content-Type-Options","nosniff")
+                for name,value in extra_headers:self.send_header(name,value)
+                self.send_header("Content-Length",str(len(data)));self.send_header("Connection","close");self.end_headers()
+                if getattr(self,"command","")!="HEAD":self.wfile.write(data)
             except OSError:pass
+        def send_error(self,code,message=None,explain=None):
+            # Every protocol-level error (unsupported method, malformed
+            # request line/headers, oversized URI, bad HTTP version) is
+            # the same stable JSON shape as API errors, never the stdlib
+            # HTML page. Unsupported methods are 405, not 501.
+            self.close_connection=True
+            if code==501:
+                self.respond(405,{"error":"method_not_allowed"},[("Allow","GET, POST, PATCH")]);return
+            error={400:"bad_request",408:"request_timeout",414:"uri_too_long",431:"headers_too_large",505:"http_version_not_supported"}.get(code,"request_error" if code<500 else "internal_error")
+            self.respond(code,{"error":error})
         def run(self):
             try:
                 p=urlsplit(self.path);path=p.path;parts=path.strip("/").split("/");method=self.command
@@ -819,10 +938,12 @@ def serve(app,port=0):
                             out=app.mutate(mutate_actor,path,idem,body,action,safety)
                 self.respond(200,out)
             except Error as ex:self.respond(ex.status,{"error":ex.code})
-            except (TypeError,ValueError,KeyError,sqlite3.IntegrityError):self.respond(400,{"error":"invalid_request"})
+            except TimeoutError:self.respond(408,{"error":"request_timeout"})
+            except (TypeError,ValueError,KeyError,sqlite3.IntegrityError,sqlite3.InterfaceError):self.respond(400,{"error":"invalid_request"})
+            except OSError:self.close_connection=True
             except Exception:self.respond(500,{"error":"internal_error"})
         do_GET=do_POST=do_PATCH=run
-    return ThreadingHTTPServer(("127.0.0.1",port),Handler)
+    return _BoundedHTTPServer(("127.0.0.1",port),Handler,max_connections)
 if __name__=="__main__":
     import argparse
     p=argparse.ArgumentParser();p.add_argument("--port",type=int,default=8182);p.add_argument("--db",default=":memory:");p.add_argument("--fixtures",action="store_true");a=p.parse_args()

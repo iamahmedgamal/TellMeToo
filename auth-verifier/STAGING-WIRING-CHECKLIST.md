@@ -1,7 +1,7 @@
 # TellMeToo — auth staging wiring checklist (readiness only, nothing performed)
 
 Status at this checkpoint: the verifier in `auth/firebase-id-token.ts` is
-source-only and synthetic-tested (91/91, `node --test
+source-only and synthetic-tested (92/92, `node --test
 auth/firebase-id-token.test.mjs`, Node 24, no dependencies). No Firebase
 project has been registered, no provider enabled, no Worker deployed, no real
 account created. This checklist is the exact sequence for wiring it to a
