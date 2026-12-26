@@ -1,5 +1,5 @@
 /** Local-only D1 port. No external network, real identity, seed endpoint or deployment config. */
-const te=new TextEncoder(), td=new TextDecoder();
+const te=new TextEncoder(), td=new TextDecoder(), strictTd=new TextDecoder('utf-8',{fatal:true});
 const now=()=>Math.floor(Date.now()/1000);
 const bool=x=>typeof x==='boolean';
 const uuid=()=>crypto.randomUUID();
@@ -170,47 +170,55 @@ async function route(s,a,req,url,b){
  if(m==='GET'&&path==='/v1/admin/config')return s.configDto(await s.cfg());
  if(m==='PATCH'&&path==='/v1/admin/config'){keys(b,[],['intakePaused','publicationPaused','guestsPaused']);check(Object.keys(b).length&&Object.values(b).every(bool),400,'invalid_config');let cfg=s.configDto(await s.cfg()),map={intakePaused:'intake_paused',publicationPaused:'publication_paused',guestsPaused:'guests_paused'};for(let k of Object.keys(b))s.add('UPDATE config SET '+map[k]+'=? WHERE id=1',+b[k]);if(b.publicationPaused){s.add("UPDATE questions SET event_state='approved' WHERE event_state='published' AND id IN (SELECT selected FROM events WHERE selected IS NOT NULL)");s.add('UPDATE events SET selected=NULL')}s.audit(p,'config_update','policy');return {...cfg,...b}}
  if(m==='GET'&&path==='/v1/admin/audit')return s.page(url,id,'mod_audit',"SELECT * FROM audit WHERE (action LIKE 'moderation_%' OR action='config_update') AND seq<? ORDER BY seq DESC LIMIT ?",[],r=>({action:r.action,targetId:r.target,reviewerId:r.actor.slice(2),createdAt:r.created}));
- bad(501,'not_ported');
+ bad(404,'not_found');
 }
 let attemptSlot=-1,attemptNormal=0,attemptSafety=0;
 function attempt(safety){let slot=Math.floor(now()/60);if(slot!==attemptSlot){attemptSlot=slot;attemptNormal=0;attemptSafety=0}if(safety){check(attemptSafety<500,429,'request_attempt_capacity');attemptSafety++}else{check(attemptNormal<2000,429,'request_attempt_capacity');attemptNormal++}}
 async function readCommit(s,revision,actor,safety,out){await s.use('global',safety?'safety':'normal',safety?1500:6000);if(!safety)await s.use(actor,'ops',160);try{await s.db.batch([s.stmt('UPDATE revision SET rev=CASE WHEN rev=? THEN rev ELSE -1 END WHERE id=1',revision),...s.w])}catch(e){if(await s.rev()!==revision)bad(409,'retry_conflict');if(String(e?.message||'').includes('usage_limit'))bad(429,'quota_exhausted');bad(503,'storage_unavailable')}return json(out)}
-export async function fetchHandler(req,env,verifyFixture){
+export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  // This gate has NO production verifier path. Fixture tokens are stored hashed and expire.
  if(env.QNA_LOCAL_SYNTHETIC_ONLY!=='explicit-local-test'||!env.DB||!(/^[0-9a-f]{64}$/.test(env.QNA_LOCAL_KEY||'')))return json({error:'not_available'},404);
  let url=new URL(req.url),m=req.method;
- // Explicitly refuse public routes, guests and OBS until complete.
+ // All routes are synthetic-lab only; public capabilities require explicit fixture proof.
  if(!url.pathname.startsWith('/v1/')||!['GET','POST','PATCH'].includes(m))return json({error:'not_available'},404);
  let read=m==='GET';
  try{
- check(url.pathname.length<=400&&url.search.length<=4096,400,'invalid_path');let qs=[...url.searchParams.keys()];check(qs.length<=6&&new Set(qs).size===qs.length,400,'invalid_query');let isSafety=url.pathname.startsWith('/v1/admin/')||/\/(reports|block|block-sender|hide|reject|close|delete|export)$/.test(url.pathname);attempt(isSafety);
+ check(url.pathname.length<=400&&url.search.length<=4096,400,'invalid_path');let qs=[...url.searchParams.keys()];check(qs.length<=6&&new Set(qs).size===qs.length,400,'invalid_query');let requestedLimit=url.searchParams.get('limit');if(requestedLimit)check(/^[+-]?\d+$/.test(requestedLimit.trim())&&Number(requestedLimit)>=1&&Number(requestedLimit)<=20,400,'invalid_limit');let isSafety=url.pathname.startsWith('/v1/admin/')||/\/(reports|block|block-sender|hide|reject|close|delete|export)$/.test(url.pathname);attempt(isSafety);
  let s=new Store(env.DB,await crypt(env.QNA_LOCAL_KEY),verifyFixture);
  let revision=await s.rev(),b={};
  let obs=url.pathname.match(/^\/v1\/obs\/([A-Za-z0-9_-]+)$/);if(read&&obs){let out=await s.obs(obs[1]);return await readCommit(s,revision,'obs:'+await s.c.digest(obs[1]),false,out)}
  let a=null;
  let guestRoute=url.pathname.match(/^\/v1\/guest\/([a-z0-9_]{3,24})(\/challenge)?$/),receiptRoute=url.pathname.match(/^\/v1\/receipts\/([A-Za-z0-9_-]{43})(\/delete)?$/),profileRoute=url.pathname.match(/^\/v1\/profiles\/([a-z0-9_]{3,24})(\/answers)?$/);
  if(read){let out,readActor;if(receiptRoute&&!receiptRoute[2]){out=await s.receipt(receiptRoute[1]);readActor='receipt:'+await s.c.digest(receiptRoute[1])}else if(profileRoute&&!req.headers.has('Authorization')){let profile=await s.prof(profileRoute[1]);if(profileRoute[2]){let principal=await s.guestPrincipal(req.headers.get('X-Adult-Guest-Proof'));readActor=principal;check(!await s.blocked(principal,'u:'+profile.uid),404,'profile_not_found');out=await s.page(url,principal,'answers:'+profile.uid,`SELECT q.* FROM questions q WHERE q.recipient=? AND ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[profile.uid,'-',principal,principal],q=>s.dto(q))}else {readActor='public_profile';out={profile:s.pd(profile),...s.settings(profile),allowGuest:!!profile.allow_guest&&!(await s.cfg()).guests_paused,following:false}}}else {a=await s.auth(req);readActor='u:'+a.id;out=await route(s,a,req,url,b)}return await readCommit(s,revision,readActor,isSafety,out)}
- let key=req.headers.get('Idempotency-Key');check(key&&/^[A-Za-z0-9_-]{8,80}$/.test(key),400,'idempotency_key_required');
- check((req.headers.get('Content-Type')||'').split(';')[0]==='application/json',415,'json_required');let reader=req.body?.getReader();if(reader){let parts=[],n=0;for(;;){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>8192){await reader.cancel();bad(413,'body_too_large')}parts.push(value)}let data=new Uint8Array(n),off=0;for(let r of parts){data.set(r,off);off+=r.length}try{b=n?JSON.parse(td.decode(data)):{} }catch{bad(400,'invalid_body')}}
+ let key=req.headers.get('Idempotency-Key');
+ check((req.headers.get('Content-Type')||'').split(';')[0]==='application/json',415,'json_required');let reader=req.body?.getReader();if(reader){let parts=[],n=0;for(;;){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>8192){await reader.cancel();bad(413,'request_size')}parts.push(value)}let data=new Uint8Array(n),off=0;for(let r of parts){data.set(r,off);off+=r.length}check(n>0,413,'request_size');try{b=JSON.parse(strictTd.decode(data))}catch{bad(400,'invalid_body')}}else bad(413,'request_size');
  let actor,rpath=m+' '+url.pathname,run,guestCap;
  check(b&&typeof b==='object'&&!Array.isArray(b),400,'invalid_body');
  if(m==='POST'&&guestRoute){let username=guestRoute[1];if(guestRoute[2]){keys(b,['adultProof']);actor=await s.guestPrincipal(b.adultProof);run=()=>s.guestChallenge(username,actor)}else{keys(b,['guestToken','text','kind','visibility','anonymous','consentToPublic'],['eventId']);guestCap=await s.c.verifyCap(b.guestToken,'guest_send');let profile=await s.prof(username);check(guestCap.recipient===profile.uid&&typeof guestCap.principal==='string'&&/^g:[0-9a-f]{64}$/.test(guestCap.principal),401,'guest_scope_mismatch');actor=guestCap.principal;delete b.guestToken;run=()=>s.guestSend(username,guestCap,b)}}
  else if(m==='POST'&&receiptRoute&&receiptRoute[2]){actor='receipt:'+await s.c.digest(receiptRoute[1]);rpath='POST /v1/receipt-delete';run=()=>s.receiptDelete(receiptRoute[1],b)}
  else{a=await s.auth(req);actor='u:'+a.id;run=()=>route(s,a,req,url,b)}
+ check(key&&/^[A-Za-z0-9_-]{8,80}$/.test(key),400,'idempotency_key_required');
  let digest=await s.c.digest(b),aad='idem:'+actor+':'+rpath+':'+key;
+ async function replayCommitted(){
+   // Handle an exact winner on another isolate only; reauthorize and re-read a stable revision.
+   const replayRev=await s.rev();if(a)await s.auth(req);
+   if(guestCap)check(guestCap.exp>=now(),401,'expired_or_wrong_token');
+   const winner=await s.row('SELECT digest,response FROM idem WHERE actor=? AND route=? AND key=?',actor,rpath,key);
+   check(winner,409,'retry_conflict');check(winner.digest===digest,409,'idempotency_key_reused');
+   const replay=await s.c.unbox(winner.response,aad);check(await s.rev()===replayRev,409,'retry_conflict');return json(replay)
+ }
  let prior=await s.row('SELECT * FROM idem WHERE actor=? AND route=? AND key=?',actor,rpath,key);
- if(prior){check(prior.digest===digest,409,'idempotency_key_reused');let out=await s.c.unbox(prior.response,aad);check(revision===await s.rev(),409,'retry_conflict');return json(out)}
+ if(prior){check(prior.digest===digest,409,'idempotency_key_reused');let out=await s.c.unbox(prior.response,aad);if(revision!==await s.rev())return await replayCommitted();return json(out)}
  let safety=!!receiptRoute||url.pathname.endsWith('/reject')||url.pathname.endsWith('/hide')||url.pathname.endsWith('/close')||url.pathname.endsWith('/delete')||url.pathname==='/v1/reports'||url.pathname.endsWith('/block')||url.pathname.endsWith('/block-sender')||url.pathname.startsWith('/v1/admin/');
- check(await s.count('SELECT count(*) FROM idem')<(safety?30000:20000),429,'receipt_capacity');
+ try{check(await s.count('SELECT count(*) FROM idem')<(safety?30000:20000),429,'receipt_capacity');
  await s.use('global',safety?'safety':'normal',safety?1500:6000);if(!safety)await s.use(actor,'ops',160);
  let out=await run();
  s.add('INSERT INTO idem VALUES(?,?,?,?,?,?)',actor,rpath,key,digest,await s.c.box(out,aad),now());
  // D1 batch is transactional; negative revision violates CHECK and rolls back every statement.
  // No partial writes, orphan cases, double charge, stale approvals. All writes use this guard.
- try{await s.db.batch([s.stmt('UPDATE revision SET rev=CASE WHEN rev=? THEN rev+1 ELSE -1 END WHERE id=1',revision),...s.w])}
- catch(e){if(await s.rev()!==revision)bad(409,'retry_conflict');if(String(e?.message||'').includes('usage_limit'))bad(429,'quota_exhausted');bad(503,'storage_unavailable')}
- return json(out);
- }catch(e){return json({error:e.status?e.error:'storage_unavailable'},e.status||503)}
+ await s.db.batch([s.stmt('UPDATE revision SET rev=CASE WHEN rev=? THEN rev+1 ELSE -1 END WHERE id=1',revision),...s.w]);return json(out)}
+ catch(e){if(await s.rev()!==revision)return await replayCommitted();if(e.status)throw e;if(String(e?.message||'').includes('usage_limit'))bad(429,'quota_exhausted');bad(503,'storage_unavailable')}
+ }catch(e){if(read&&e.error==='retry_conflict'&&!readRetried)return fetchHandler(req,env,verifyFixture,true);return json({error:e.status?e.error:'storage_unavailable'},e.status||503)}
 }
 // Default Worker receives no injected verifier and cannot verify Firebase JWTs.
 export default {fetch(req,env){return fetchHandler(req,env)}};
