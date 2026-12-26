@@ -97,13 +97,13 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
                     error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
                     notice?.let{Text(it)}
                     if(session==null){
-                        Row(verticalAlignment=Alignment.CenterVertically){ Checkbox(adult,{adult=it},enabled=!busy);Text(tr("18+ وموافق على اختبار اصطناعي","18+ and agree to synthetic testing")) }
+                        ConsentRow(adult,{adult=it},tr("18+ وموافق على اختبار اصطناعي","18+ and agree to synthetic testing"),!busy)
                         OutlinedTextField(tokenInput,{if(it.length<=2048)tokenInput=it},label={Text(tr("رمز حساب الاختبار","Synthetic bearer token"))},modifier=Modifier.fillMaxWidth(),visualTransformation=PasswordVisualTransformation(),singleLine=true,enabled=!busy)
                         Button(onClick={
                             // Capture token in a local immutable closure before clearing input.
                             val bearer=tokenInput.trim()
                             val candidateApi=WireApi(AndroidLoopbackTransport()){bearer}
-                            request{val serverSession=withContext(Dispatchers.IO){candidateApi.me()};api=candidateApi;session=serverSession;tokenInput="";tab=WireTab.PROFILE;epoch++}
+                            request{val serverSession=withContext(Dispatchers.IO){candidateApi.me()};api=candidateApi;session=serverSession;tokenInput="";tab=if(serverSession.role=="admin")WireTab.REVIEW else WireTab.INBOX;epoch++}
                         },enabled=adult&&tokenInput.isNotBlank()&&!busy,modifier=Modifier.fillMaxWidth()){Text(tr("تحقق من الحساب الاصطناعي","Verify fixture account"))}
                     }else{
                         val client=api!!; val me=session!!
@@ -167,14 +167,17 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
                                     var anonymous by remember{mutableStateOf(true)}
                                     var eventId by remember{mutableStateOf("")}
                                     OutlinedTextField(recipient,{if(it.length<=24)recipient=it},label={Text(tr("حساب المستلم","Recipient username"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        FilterChip(!privateMode,{privateMode=false;consent=false},label={Text(tr("سؤال عام","Public question"))},enabled=!busy)
-                                        FilterChip(privateMode,{privateMode=true;consent=false;eventId=""},label={Text(tr("مصارحة خاصة","Private confession"))},enabled=!busy)
+                                    Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                        FilterChip(!privateMode,{privateMode=false;consent=false},label={Text(tr("سؤال ممكن يتنشر","Question · may be published"))},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp))
+                                        FilterChip(privateMode,{privateMode=true;consent=false;eventId=""},label={Text(tr("مصارحة خاصة","Private confession"))},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp))
                                     }
+                                    Text(if(privateMode)tr("مش للنشر أو للبث؛ قد تمر بمراجعة أمان.","Never public or on a stream; safety review may apply.") else tr("النشر مش تلقائي، ومحتاج اختيار ومراجعة.","Publication is not automatic and requires selection and review."))
                                     OutlinedTextField(text,{if(it.length<=1000)text=it},label={Text(tr("نص اصطناعي فقط","Synthetic text only"))},minLines=3,modifier=Modifier.fillMaxWidth(),enabled=!busy)
-                                    Row(verticalAlignment=Alignment.CenterVertically){Checkbox(anonymous,{anonymous=it},enabled=!busy);Text(tr("بدون اسم","Anonymous"))}
+                                    Text("${text.length}/1000",style=MaterialTheme.typography.labelSmall)
+                                    if(text.isBlank()) TextButton(onClick={text=if(privateMode)tr("حبيت أقولك حاجة كويسة.","I wanted to tell you something kind.") else tr("إيه أكتر حاجة اتعلمتها السنة دي؟","What did you learn most this year?")},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("استخدم اقتراح قابل للتعديل","Use an editable suggestion"))}
+                                    ConsentRow(anonymous,{anonymous=it},tr("اسمي مش هيظهر لصاحب الصفحة","Hide my name from the recipient"),!busy)
                                     if(!privateMode){
-                                        Row(verticalAlignment=Alignment.CenterVertically){Checkbox(consent,{consent=it},enabled=!busy);Text(tr("أوافق على إمكانية النشر بعد المراجعة","Consent to possible reviewed publication"))}
+                                        ConsentRow(consent,{consent=it},tr("أوافق على إمكانية النشر بعد المراجعة","Consent to possible reviewed publication"),!busy)
                                         OutlinedTextField(eventId,{if(it.length<=100)eventId=it},label={Text(tr("رقم جلسة اختياري","Optional session ID"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
                                     }
                                     Button(onClick={request{
@@ -187,10 +190,11 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
                                     var items by remember{mutableStateOf<Page<InboxItem>?>(null)}
                                     var privateOnly by remember{mutableStateOf(false)}
                                     OutlinedButton(onClick={request{items=withContext(Dispatchers.IO){client.inbox()}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("حمّل الصندوق","Load inbox"))}
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        FilterChip(!privateOnly,{privateOnly=false},label={Text(tr("أسئلة عامة","Public questions"))})
-                                        FilterChip(privateOnly,{privateOnly=true},label={Text(tr("خاص","Private"))})
+                                    Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+                                        FilterChip(!privateOnly,{privateOnly=false},label={Text(tr("أسئلة ممكن تتنشر","Questions · may be published"))},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp))
+                                        FilterChip(privateOnly,{privateOnly=true},label={Text(tr("مصارحات خاصة • مش للنشر","Private confessions"))},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp))
                                     }
+                                    Text(if(privateOnly)tr("مش بتظهر في البروفايل أو البث.","Never appears on profiles or broadcasts.") else tr("النشر محتاج طلب منك ومراجعة المنصة.","Publication requires your request and moderation."))
                                     val shown=items?.items?.filter{(it.visibility=="private")==privateOnly}
                                     if(shown==null)Text(tr("لم يتم التحميل","Not loaded"))else if(shown.isEmpty())Text(tr("لا توجد رسائل في الصفحة المحمّلة","No messages in loaded page"))
                                     shown?.forEach{m->key(m.id){
@@ -201,11 +205,20 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, REVIEW }
                                         Text(m.text?:tr("محجوز للمراجعة","Held for review"));Text(m.status)
                                         if(m.visibility=="public"&&m.kind=="question"&&m.consentToPublic&&m.status=="pending"&&m.text!=null){
                                             OutlinedTextField(answer,{if(it.length<=1000)answer=it},label={Text(tr("إجابة للنشر","Public answer"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-                                            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(confirm,{confirm=it},enabled=!busy);Text(tr("تأكيد مراجعة النشر","Confirm review request"))}
+                                            if(answer.isNotBlank()){
+                                                Text(tr("معاينة محلية قبل طلب النشر","Local preview before review"),style=MaterialTheme.typography.labelMedium)
+                                                Text(m.text.orEmpty(),fontWeight=FontWeight.SemiBold);Text(answer)
+                                            }
+                                            ConsentRow(confirm,{confirm=it},tr("أطلب نشر السؤال وإجابتي بعد المراجعة","Request publication of this question and answer after review"),!busy)
                                             Button(onClick={request{val result=withContext(Dispatchers.IO){client.publish(m.id,answer,confirm,WireApi.key())};notice=result.status;items=withContext(Dispatchers.IO){client.inbox()}}},enabled=!busy&&confirm&&answer.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(tr("اطلب مراجعة","Request review"))}
                                         }
                                         OutlinedButton(onClick={request{withContext(Dispatchers.IO){client.reject(m.id,WireApi.key())};items=withContext(Dispatchers.IO){client.inbox()}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("رفض","Decline"))}
-                                        OutlinedButton(onClick={request{withContext(Dispatchers.IO){client.blockSender(m.id,WireApi.key())};items=withContext(Dispatchers.IO){client.inbox()}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("حظر المرسل التجريبي","Block fixture sender"))}
+                                        var blockConfirm by remember{mutableStateOf(false)}
+                                        OutlinedButton(onClick={blockConfirm=true},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("حظر المرسل التجريبي","Block fixture sender"))}
+                                        if(blockConfirm)AlertDialog(onDismissRequest={blockConfirm=false},title={Text(tr("حظر المرسل؟","Block sender?"))},
+                                            text={Text(tr("مش هنكشف اسمه؛ الحظر بيتأكد من الخادم.","The sender is not revealed; the server confirms the block."))},
+                                            confirmButton={TextButton(onClick={blockConfirm=false;request{withContext(Dispatchers.IO){client.blockSender(m.id,WireApi.key())};items=withContext(Dispatchers.IO){client.inbox()}}}){Text(tr("حظر","Block"))}},
+                                            dismissButton={TextButton(onClick={blockConfirm=false}){Text(tr("إلغاء","Cancel"))}})
                                     }}
                                     items?.nextCursor?.let{cursor->OutlinedButton(onClick={request{val more=withContext(Dispatchers.IO){client.inbox(cursor)};items=Page(items!!.items+more.items,more.nextCursor)}},enabled=!busy){Text(tr("المزيد","More"))}}
                                 }
