@@ -23,7 +23,7 @@ content; no fake messages or fake activity; no sender reveal, paid or free;
   staging traffic is an open decision (see
   `auth-verifier/STAGING-WIRING-CHECKLIST.md` §4).
 - `worker-d1/` — local Worker + D1 implementation with migrations
-  `0001`–`0005`. Local only: no deployed bindings, no real Firebase, invalid-
+  `0001`–`0006`. Local only: no deployed bindings, no real Firebase, invalid-
   attempt limits are per-isolate, not distributed edge protection. Backend
   parity for export masking, safety caps, retention sweep, independent
   reviewer, suspended/ineligible data rights and delete-scrub landed in
@@ -43,9 +43,9 @@ content; no fake messages or fake activity; no sender reveal, paid or free;
 
 ## Proven / not proven
 
-Proven on the integrated tree at `2fef20d` (2026-12-27, Muse's VM, synthetic
-data only, per `HANDOFF.md` round 4): backend full discovery 299/299 OK; web
-68/68 Node tests + Vite build; worker-d1 78/78; auth-verifier 92/92;
+Proven on the integrated tree (2026-12-27, Muse's VM, synthetic
+data only, per `HANDOFF.md` round 5 final): backend full discovery 321/321 OK; web
+83/83 Node tests + Vite build; worker-d1 104/104; auth-verifier 102/102;
 native textual checks pass (brand, entry 15, safety UI 11, UX 11).
 
 Not proven: screenshots of the latest fixes (no Chromium on the VM), APK

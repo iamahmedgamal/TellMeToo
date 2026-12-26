@@ -185,7 +185,7 @@ class Store{
  if(guest)check(p.allow_guest&&!(await this.cfg()).guests_paused&&b.anonymous,403,'guest_disabled');
  if(b.kind==='confession')check(b.visibility==='private'&&!b.consentToPublic&&!eventPresent,400,'confession_always_private');
  if(b.visibility==='public')check(b.kind==='question'&&b.consentToPublic,400,'public_consent_required');else check(!b.consentToPublic&&!eventPresent,400,'private_immutable');
- if(eventPresent){check(eventId!==null,404,'event_unavailable');check(await this.row('SELECT 1 FROM events WHERE id=? AND owner=? AND active=1',eventId,owner)&&b.visibility==='public',404,'event_unavailable')}
+ if(eventPresent){check(eventId!==null,404,'event_unavailable');let ev=await this.row('SELECT * FROM events WHERE id=? AND owner=? AND active=1',eventId,owner);check(ev&&b.visibility==='public'&&this.eventWindowOpen(ev),404,'event_unavailable')}
  check(await this.count('SELECT count(*) FROM questions')<5000,429,'question_capacity');
  check(await this.count("SELECT count(*) FROM questions WHERE recipient=? AND status IN('pending','held','review')",owner)<50,429,'recipient_queue_full');
  await this.use(sender,'submit',guest?3:20);
@@ -237,24 +237,105 @@ class Store{
  async patchProfile(id,b){keys(b,['username','displayName','avatar','bio']);check(typeof b.username==='string'&&/^[a-z0-9_]{3,24}$/.test(b.username),400,'invalid_username');let name=plain(b.displayName,48);check(typeof b.bio==='string',400,'invalid_bio');let bio=b.bio.trim()?plain(b.bio,160):'';check(['initials','teal','sand','olive','slate','coral'].includes(b.avatar),400,'avatar_placeholder_only');check(!await this.row('SELECT uid FROM profile_drafts WHERE uid=?',id),409,'profile_review_pending');check(!await this.row('SELECT uid FROM profiles WHERE username=? AND uid<>?',b.username,id)&&!await this.row('SELECT uid FROM profile_drafts WHERE username=?',b.username)&&!await this.row('SELECT uid FROM username_history WHERE username=? AND uid<>?',await this.c.digest(['username',b.username]),id),409,'username_taken');let [p,r]=triage(name+' '+bio),cid=await this.case('profile',id,r||'profile_review',p||'normal');this.add('INSERT INTO profile_drafts VALUES(?,?,?,?,?,?)',id,b.username,name,b.avatar,bio,cid);this.audit('u:'+id,'profile_review',cid);return {status:'review',profile:(await this.me(id)).profile}}
  async react(id,qid,b){keys(b,['reaction']);check(['heart','support','none'].includes(b.reaction),400,'invalid_reaction');check(await this.visible(qid,id),404,'question_not_found');let counts={heart:0,support:0};for(let r of await this.list('SELECT reaction,count(*) n FROM reactions WHERE qid=? GROUP BY reaction',qid))counts[r.reaction]=r.n;let prior=await this.row('SELECT reaction FROM reactions WHERE qid=? AND actor=?',qid,id);if(prior)counts[prior.reaction]--;if(b.reaction==='none')this.add('DELETE FROM reactions WHERE qid=? AND actor=?',qid,id);else{counts[b.reaction]++;this.add('INSERT INTO reactions VALUES(?,?,?) ON CONFLICT(qid,actor) DO UPDATE SET reaction=excluded.reaction',qid,id,b.reaction)}return {id:qid,reactionCounts:counts}}
  async deleteMessage(id,qid,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_MESSAGE',400,'explicit_delete_required');let q=await this.q(qid);check(q.recipient===id||q.sender==='u:'+id,404,'question_not_found');this.purge('id=?',[qid]);this.audit('u:'+id,'delete_message',qid);return {deleted:true}}
- async deleteAccount(id,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_ACCOUNT',400,'explicit_delete_required');let a=await this.row('SELECT role FROM accounts WHERE id=?',id);check(a?.role==='user',409,'admin_account_separate_deletion');check(await this.row('SELECT uid FROM profiles WHERE uid=?',id),401,'sign_in_required');let p='u:'+id,n=await this.count('SELECT count(*) FROM questions WHERE recipient=? OR sender=?',id,p);this.add('UPDATE accounts SET active=0 WHERE id=?',id);this.purge('recipient=? OR sender=?',[id,p]);this.add('DELETE FROM reactions WHERE actor=?',id);this.add('DELETE FROM follows WHERE src=? OR dst=?',id,id);this.add('DELETE FROM blocks WHERE src=? OR dst=?',p,p);this.add('DELETE FROM report_keys WHERE actor=?',id);this.add('DELETE FROM blocked_principals WHERE principal=?',p);this.add("UPDATE cases SET status='closed',decision='target_removed',target_id='deleted_account' WHERE kind='profile' AND target_id=?",id);this.add('DELETE FROM profile_drafts WHERE uid=?',id);this.add('DELETE FROM recipient_safety WHERE uid=?',id);this.add('DELETE FROM profiles WHERE uid=?',id);this.add("UPDATE username_history SET uid='deleted_account' WHERE uid=?",id);this.add('DELETE FROM events WHERE owner=?',id);this.add('DELETE FROM idem WHERE actor=?',p);this.add('DELETE FROM usage WHERE actor=?',p);this.add("UPDATE audit SET actor='deleted_account' WHERE actor=?",p);this.add("UPDATE audit SET target='deleted_account' WHERE target=?",id);this.add('DELETE FROM synthetic_tokens WHERE uid=?',id);this.add('DELETE FROM firebase_fixture_identities WHERE uid=?',id);this.audit('deleted_account','account_deleted','deleted_account');return {deleted:true,messagesDeleted:n}}
+ async deleteAccount(id,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_ACCOUNT',400,'explicit_delete_required');let a=await this.row('SELECT role FROM accounts WHERE id=?',id);check(a?.role==='user',409,'admin_account_separate_deletion');check(await this.row('SELECT uid FROM profiles WHERE uid=?',id),401,'sign_in_required');let p='u:'+id,n=await this.count('SELECT count(*) FROM questions WHERE recipient=? OR sender=?',id,p);this.add('UPDATE accounts SET active=0 WHERE id=?',id);this.purge('recipient=? OR sender=?',[id,p]);this.add('DELETE FROM reactions WHERE actor=?',id);this.add('DELETE FROM follows WHERE src=? OR dst=?',id,id);this.add('DELETE FROM blocks WHERE src=? OR dst=?',p,p);this.add('DELETE FROM report_keys WHERE actor=?',id);this.add('DELETE FROM blocked_principals WHERE principal=?',p);this.add("UPDATE cases SET status='closed',decision='target_removed',target_id='deleted_account' WHERE kind='profile' AND target_id=?",id);this.add('DELETE FROM profile_drafts WHERE uid=?',id);this.add('DELETE FROM recipient_safety WHERE uid=?',id);this.add('DELETE FROM profiles WHERE uid=?',id);this.add("UPDATE username_history SET uid='deleted_account' WHERE uid=?",id);if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='polls'")){this.add('DELETE FROM poll_votes WHERE voter=? OR poll_id IN (SELECT id FROM polls WHERE owner=?)',id,id);this.add('DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE owner=?)',id);this.add('DELETE FROM polls WHERE owner=?',id)}this.add('DELETE FROM events WHERE owner=?',id);this.add('DELETE FROM idem WHERE actor=?',p);this.add('DELETE FROM usage WHERE actor=?',p);this.add("UPDATE audit SET actor='deleted_account' WHERE actor=?",p);this.add("UPDATE audit SET target='deleted_account' WHERE target=?",id);this.add('DELETE FROM synthetic_tokens WHERE uid=?',id);this.add('DELETE FROM firebase_fixture_identities WHERE uid=?',id);this.audit('deleted_account','account_deleted','deleted_account');return {deleted:true,messagesDeleted:n}}
  async guestPrincipal(proof){let c=await this.c.verifyCap(proof,'adult_guest');check(c.adult===true&&c.terms===true&&typeof c.handle==='string'&&c.handle.length>=16&&c.handle.length<=128,403,'adult_and_rules_required');return 'g:'+await this.c.digest(['guest-abuse',c.handle])}
  async guestChallenge(username,principal){let p=await this.prof(username),cfg=await this.cfg();check(p.allow_guest&&p.allow_anonymous&&p.accept_questions&&!cfg.guests_paused&&!cfg.intake_paused,403,'guest_disabled');check(!await this.blocked(principal,'u:'+p.uid)&&!await this.row('SELECT 1 FROM blocked_principals WHERE principal=?',principal),403,'recipient_unavailable');await this.use(principal,'guest_challenge',10);await this.use('global','guest_challenge',BUDGET.guest_challenge);return {guestToken:await this.c.cap('guest_send',{principal,recipient:p.uid},180)}}
  async guestSend(username,c,b){let p=await this.prof(username);check(c.recipient===p.uid&&typeof c.principal==='string'&&/^g:[0-9a-f]{64}$/.test(c.principal),401,'guest_scope_mismatch');check(!await this.row('SELECT 1 FROM used_guest_tokens WHERE jti=?',c.jti),409,'guest_token_used');this.add('INSERT INTO used_guest_tokens VALUES(?,?)',c.jti,c.exp);return this.submit(c.principal,{...b,recipientUsername:username},true)}
  async receipt(raw){check(/^[A-Za-z0-9_-]{43}$/.test(raw),404,'receipt_not_found');let q=await this.row('SELECT q.* FROM receipts r JOIN questions q ON q.id=r.qid WHERE r.token_hash=? AND r.expires>?',await sha(raw),now());check(q,404,'receipt_not_found');let pub=await this.row('SELECT 1 FROM questions q WHERE q.id=? AND '+visibleSQL+' AND '+eligibleSQL,q.id);return {status:q.recipient_filtered?'pending':q.status,published:pub?await this.dto(q):null}}
  purge(where,params){check(['id=?','recipient=? OR sender=?'].includes(where),500,'invalid_purge');let sub='SELECT id FROM questions WHERE '+where;this.add('UPDATE events SET selected=NULL WHERE selected IN ('+sub+')',...params);this.add('DELETE FROM reactions WHERE qid IN ('+sub+')',...params);this.add('DELETE FROM receipts WHERE qid IN ('+sub+')',...params);this.add('DELETE FROM report_keys WHERE target_id IN ('+sub+')',...params);this.add("UPDATE cases SET status='closed',decision='target_removed' WHERE status='open' AND kind<>'profile' AND target_id IN ("+sub+')',...params);this.add('DELETE FROM questions WHERE '+where,...params)}
  async receiptDelete(raw,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_MESSAGE',400,'explicit_delete_required');let r=await this.row('SELECT qid FROM receipts WHERE token_hash=? AND expires>?',await sha(raw),now());check(r,404,'receipt_not_found');this.purge('id=?',[r.qid]);this.audit('guest_receipt','delete_message',r.qid);return {deleted:true}}
- eventDto(e){return {id:e.id,title:e.title,publicSlug:e.slug,active:!!e.active,selectedId:e.selected,createdAt:e.created}}
+ // Event window [opens_at, closes_at) in epoch seconds; NULL = unbounded
+ // on that side, so pre-0007 events (and rows read before the migration is
+ // applied, where the columns are simply absent) stay always open.
+ eventWindowOpen(e){let t=now();return (e.opens_at==null||t>=e.opens_at)&&(e.closes_at==null||t<e.closes_at)}
+ eventDto(e){let t=now(),opens=e.opens_at??null,closes=e.closes_at??null;return {id:e.id,title:e.title,publicSlug:e.slug,active:!!e.active,selectedId:e.selected,createdAt:e.created,opensAt:opens,closesAt:closes,startsAt:opens,endsAt:closes,windowState:opens!==null&&t<opens?'scheduled':closes!==null&&t>=closes?'closed':'open'}}
  async eventOwner(id,eid){let e=await this.row('SELECT * FROM events WHERE owner=? AND id=? AND active=1',id,eid);check(e,404,'event_not_found');return e}
- async createEvent(id,b){keys(b,['title']);let title=plain(b.title,80);check(!triage(title)[0],400,'unsafe_event_title');check(await this.count('SELECT count(*) FROM events WHERE owner=? AND active=1',id)<5&&await this.count('SELECT count(*) FROM events')<1000,429,'event_capacity');let e={id:uuid(),owner:id,title,slug:b64(crypto.getRandomValues(new Uint8Array(32))),active:1,selected:null,created:now()};this.add('INSERT INTO events(id,owner,title,slug,created) VALUES(?,?,?,?,?)',e.id,id,title,e.slug,e.created);this.audit('u:'+id,'event_created',e.id);return this.eventDto(e)}
- async eventDecision(id,eid,qid,b){keys(b,['decision'],['confirmPublic']);await this.eventOwner(id,eid);let q=await this.q(qid);check(q.recipient===id&&q.event_id===eid&&q.kind==='question'&&q.visibility==='public'&&q.public_consent&&!['held','rejected','hidden'].includes(q.status)&&await this.eligible(qid),404,'event_question_not_found');let result;
+ async createEvent(id,b){keys(b,['title'],['opensAt','closesAt','startsAt','endsAt']);let title=plain(b.title,80);check(!triage(title)[0],400,'unsafe_event_title');let opens=b.opensAt??b.startsAt??null,closes=b.closesAt??b.endsAt??null,t=now(),bound=t+366*86400;check(opens===null||Number.isSafeInteger(opens)&&opens>=0&&opens<=bound,400,'invalid_event_window');check(closes===null||Number.isSafeInteger(closes)&&closes>t&&closes<=bound,400,'invalid_event_window');check(opens===null||closes===null||closes>opens,400,'invalid_event_window');check(await this.count('SELECT count(*) FROM events WHERE owner=? AND active=1',id)<5&&await this.count('SELECT count(*) FROM events')<1000,429,'event_capacity');let e={id:uuid(),owner:id,title,slug:b64(crypto.getRandomValues(new Uint8Array(32))),active:1,selected:null,created:t,opens_at:opens,closes_at:closes};if(opens===null&&closes===null)this.add('INSERT INTO events(id,owner,title,slug,created) VALUES(?,?,?,?,?)',e.id,id,title,e.slug,e.created);else this.add('INSERT INTO events(id,owner,title,slug,created,opens_at,closes_at) VALUES(?,?,?,?,?,?,?)',e.id,id,title,e.slug,e.created,opens,closes);this.audit('u:'+id,'event_created',e.id);return this.eventDto(e)}
+ async eventDecision(id,eid,qid,b){keys(b,['decision'],['confirmPublic']);let ev=await this.eventOwner(id,eid);let q=await this.q(qid);check(q.recipient===id&&q.event_id===eid&&q.kind==='question'&&q.visibility==='public'&&q.public_consent&&!['held','rejected','hidden'].includes(q.status)&&await this.eligible(qid),404,'event_question_not_found');let result;
  if(b.decision==='reject'){result='rejected';this.add('UPDATE events SET selected=NULL WHERE id=? AND selected=?',eid,qid)}
  else if(b.decision==='approve'){check(q.event_state==='pending',409,'event_transition_invalid');result='approved'}
- else if(b.decision==='publish'){check(b.confirmPublic===true,400,'explicit_public_confirmation_required');check(q.event_state==='approved',409,'creator_approval_required');check(!(await this.cfg()).publication_paused,503,'publication_paused');await this.backlog();await this.case('event_publication',qid,'event_public_review','normal');result='review'}
+ else if(b.decision==='publish'){check(b.confirmPublic===true,400,'explicit_public_confirmation_required');check(this.eventWindowOpen(ev),409,'event_not_open');check(q.event_state==='approved',409,'creator_approval_required');check(!(await this.cfg()).publication_paused,503,'publication_paused');await this.backlog();await this.case('event_publication',qid,'event_public_review','normal');result='review'}
  else bad(400,'invalid_decision');this.add('UPDATE questions SET event_state=? WHERE id=?',result,qid);this.audit('u:'+id,'creator_'+result,qid);return {id:qid,eventState:result}}
  async eventHide(id,eid,close){let e=await this.eventOwner(id,eid);if(e.selected)this.add("UPDATE questions SET event_state='approved' WHERE id=? AND event_state='published'",e.selected);this.add('UPDATE events SET selected=NULL,active=? WHERE id=?',close?0:1,eid);this.audit('u:'+id,close?'event_closed':'event_hidden',eid);return {id:eid,selectedId:null,active:!close}}
- async obs(slug){check(/^[A-Za-z0-9_-]{43}$/.test(slug),404,'obs_not_found');let e=await this.row('SELECT * FROM events WHERE slug=? AND active=1',slug);check(e,404,'obs_not_found');if(!e.selected||triage(e.title)[0]||(await this.cfg()).publication_paused)return {question:null};let q=await this.row(`SELECT q.* FROM questions q WHERE q.id=? AND q.event_id=? AND q.event_state='published' AND q.kind='question' AND q.visibility='public' AND q.public_consent=1 AND q.recipient_filtered=0 AND q.status NOT IN ('held','rejected','hidden') AND ${eligibleSQL}`,e.selected,e.id);if(!q)return {question:null};let text=await this.c.unbox(q.body,'question:'+q.id);return triage(text)[0]?{question:null}:{question:{text},eventTitle:e.title}}
-
+ async obs(slug){check(/^[A-Za-z0-9_-]{43}$/.test(slug),404,'obs_not_found');let e=await this.row('SELECT * FROM events WHERE slug=? AND active=1',slug);check(e,404,'obs_not_found');if(!e.selected||!this.eventWindowOpen(e)||triage(e.title)[0]||(await this.cfg()).publication_paused)return {question:null};let q=await this.row(`SELECT q.* FROM questions q WHERE q.id=? AND q.event_id=? AND q.event_state='published' AND q.kind='question' AND q.visibility='public' AND q.public_consent=1 AND q.recipient_filtered=0 AND q.status NOT IN ('held','rejected','hidden') AND ${eligibleSQL}`,e.selected,e.id);if(!q)return {question:null};let text=await this.c.unbox(q.body,'question:'+q.id);return triage(text)[0]?{question:null}:{question:{text},eventTitle:e.title}}
+ // --- Competitor round 6: creator polls + creator stats (migration 0007).
+ // One vote per account, changeable while open; the voter id is never
+ // projected. Aggregate counts (per-option and total) are suppressed for
+ // everyone, creator included, until the poll has >=5 votes or is closed,
+ // so a small sample cannot deanonymise a voter. Account deletion purges
+ // owned polls/options and cast votes (guarded by a sqlite_master probe in
+ // deleteAccount so pre-0007 local harnesses keep working).
+ pollDto(p,creator,options,myVote){
+  let total=options.reduce((a,o)=>a+o.n,0),visible=p.status==='closed'||total>=5;
+  return {id:p.id,question:p.question,title:p.question,creator,status:p.status,createdAt:p.created,closedAt:p.closed_at??null,
+   options:options.map(o=>({id:String(o.idx),index:o.idx,label:o.label,text:o.label,votes:visible?o.n:null,percent:visible?(total?Math.round(100*o.n/total):0):null})),
+   totalVotes:visible?total:null,resultsVisible:visible,myVote:myVote??null,myOptionId:myVote==null?null:String(myVote),myVoteOptionId:myVote==null?null:String(myVote)};
+ }
+ async pollOptions(pollId){return this.list('SELECT o.idx,o.label,count(v.voter) AS n FROM poll_options o LEFT JOIN poll_votes v ON v.poll_id=o.poll_id AND v.option_idx=o.idx WHERE o.poll_id=? GROUP BY o.idx,o.label ORDER BY o.idx',pollId)}
+ async pollView(viewerId,p){
+  let mine=await this.row('SELECT option_idx FROM poll_votes WHERE poll_id=? AND voter=?',p.id,viewerId);
+  return this.pollDto(p,await this.publicProf(p.owner),await this.pollOptions(p.id),mine?mine.option_idx:null);
+ }
+ async pollForViewer(id,pollId){
+  check(stringId(pollId),404,'poll_not_found');
+  let p=await this.row('SELECT * FROM polls WHERE id=?',pollId);check(p,404,'poll_not_found');
+  // Mask exactly like an unknown poll when the creator is no longer
+  // eligible or a block exists in either direction.
+  check(await this.row(`SELECT 1 FROM accounts a WHERE a.id=? AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocked_principals bp WHERE bp.principal='u:'||a.id)`,p.owner),404,'poll_not_found');
+  if(p.owner!==id)check(!await this.blocked('u:'+id,'u:'+p.owner),404,'poll_not_found');
+  return p;
+ }
+ async createPoll(id,b){
+  keys(b,['options'],['question','title']);check(('question' in b)^('title' in b),400,'invalid_poll_title');
+  check(Array.isArray(b.options)&&b.options.length>=2&&b.options.length<=4,400,'invalid_poll_options');
+  let question=plain(b.question??b.title,200),labels=b.options.map(o=>plain(o,80)),seen=new Set();
+  for(let label of labels){let norm=hiddenNormalized(label);check(norm.length>0,400,'invalid_poll_options');check(!seen.has(norm),400,'duplicate_poll_option');seen.add(norm)}
+  // Safety screen: same deterministic triage as event titles; any flag
+  // (contact/link, safety, abuse, markup) rejects the whole poll.
+  check(!triage(question+' '+labels.join(' '))[0],400,'unsafe_poll_content');
+  check(!(await this.cfg()).publication_paused,503,'publication_paused');
+  check(await this.count("SELECT count(*) FROM polls WHERE owner=? AND status='open'",id)<5&&await this.count('SELECT count(*) FROM polls')<1000,429,'poll_capacity');
+  let p={id:uuid(),owner:id,question,status:'open',created:now(),closed_at:null};
+  this.add('INSERT INTO polls(id,owner,question,status,created,closed_at) VALUES(?,?,?,?,?,NULL)',p.id,id,question,'open',p.created);
+  labels.forEach((label,idx)=>this.add('INSERT INTO poll_options(poll_id,idx,label) VALUES(?,?,?)',p.id,idx,label));
+  this.audit('u:'+id,'poll_created',p.id);
+  return this.pollDto(p,await this.publicProf(id),labels.map((label,idx)=>({idx,label,n:0})),null);
+ }
+ async closePoll(id,pollId,b){
+  keys(b,[]);check(stringId(pollId),404,'poll_not_found');
+  let p=await this.row('SELECT * FROM polls WHERE id=? AND owner=?',pollId,id);check(p,404,'poll_not_found');
+  // Idempotent: closing an already-closed poll returns it unchanged
+  // (original closedAt preserved); results become visible on first close.
+  if(p.status!=='closed'){p={...p,status:'closed',closed_at:now()};this.add("UPDATE polls SET status='closed',closed_at=? WHERE id=? AND status='open'",p.closed_at,p.id);this.audit('u:'+id,'poll_closed',p.id)}
+  return this.pollView(id,p);
+ }
+ async getPoll(id,pollId){return this.pollView(id,await this.pollForViewer(id,pollId))}
+ async votePoll(id,pollId,b){
+  keys(b,[],['optionIndex','optionId']);check(('optionIndex' in b)^('optionId' in b),400,'invalid_option');if('optionId' in b){check(typeof b.optionId==='string'&&/^\d+$/.test(b.optionId),400,'invalid_option');b={optionIndex:Number(b.optionId)}}
+  let p=await this.pollForViewer(id,pollId);
+  check(p.owner!==id,403,'poll_owner_cannot_vote');
+  check(p.status==='open',409,'poll_closed');
+  let options=await this.pollOptions(p.id);
+  check(Number.isInteger(b.optionIndex)&&options.some(o=>o.idx===b.optionIndex),400,'invalid_option');
+  let prior=await this.row('SELECT option_idx FROM poll_votes WHERE poll_id=? AND voter=?',p.id,id);
+  if(prior)options[prior.option_idx].n--;
+  options[b.optionIndex].n++;
+  // No audit row for votes: it would link a voter to a poll for no gain.
+  this.add('INSERT INTO poll_votes(poll_id,voter,option_idx,created,updated) VALUES(?,?,?,?,?) ON CONFLICT(poll_id,voter) DO UPDATE SET option_idx=excluded.option_idx,updated=excluded.updated',p.id,id,b.optionIndex,now(),now());
+  return this.pollDto(p,await this.publicProf(p.owner),options,b.optionIndex);
+ }
+ // Creator stats: counts only. No ids, usernames, text or voter data, and
+ // poll votes are summed only over polls whose results are already visible
+ // (closed or >=5 votes) so stats cannot bypass small-cell suppression.
+ async creatorStats(id){
+  let ev=await this.row('SELECT count(*) total,sum(active=1) active FROM events WHERE owner=?',id);
+  let po=await this.row("SELECT count(*) total,sum(status='open') open,sum(status='closed') closed FROM polls WHERE owner=?",id);
+  let visibleVotes=await this.count('SELECT count(*) FROM poll_votes v JOIN polls p ON p.id=v.poll_id WHERE p.owner=? AND (p.status=\'closed\' OR (SELECT count(*) FROM poll_votes v2 WHERE v2.poll_id=p.id)>=5)',id);
+  let q=await this.row("SELECT sum(recipient_filtered=0 AND status NOT IN('hidden','rejected')) received,sum(recipient_filtered=0 AND status='pending') pending,sum(status='published') published FROM questions WHERE recipient=?",id);
+  let followers=await this.count('SELECT count(*) FROM follows WHERE dst=?',id);
+  const n=v=>Number(v||0);
+  return {events:{total:n(ev.total),active:n(ev.active)},polls:{total:n(po.total),open:n(po.open),closed:n(po.closed),visibleVotes},questions:{received:n(q.received),pending:n(q.pending),published:n(q.published)},followers,messagesWithYou:n(q.received),publishableQuestions:n(q.pending),publishedAnswers:n(q.published),heartsReceived:await this.count("SELECT count(*) FROM reactions r JOIN questions qq ON qq.id=r.qid WHERE qq.recipient=? AND qq.recipient_filtered=0 AND qq.status='published' AND r.reaction='heart'",id),sessionsCreated:n(ev.total),pollsCreated:n(po.total),openPolls:n(po.open),pollVotes:visibleVotes};
+ }
 }
 async function route(s,a,req,url,b){
  let id=a.id,path=url.pathname,m=req.method,p='u:'+id,x;
@@ -298,6 +379,13 @@ async function route(s,a,req,url,b){
  if(m==='GET'&&(x=path.match(/^\/v1\/creator\/events\/([^/]+)\/queue$/))){let e=await s.eventOwner(id,x[1]);return {event:s.eventDto(e),...await s.page(url,id,'event:'+e.id,`SELECT q.* FROM questions q WHERE q.event_id=? AND q.recipient=? AND q.visibility='public' AND q.kind='question' AND q.public_consent=1 AND q.recipient_filtered=0 AND q.status NOT IN('hidden','rejected','held') AND ${eligibleSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[e.id,id],async q=>({...await s.dto(q),eventState:q.event_state}))}}
  if(m==='POST'&&(x=path.match(/^\/v1\/creator\/events\/([^/]+)\/questions\/([^/]+)\/decision$/)))return s.eventDecision(id,x[1],x[2],b);
  if(m==='POST'&&(x=path.match(/^\/v1\/creator\/events\/([^/]+)\/(hide|close)$/))){keys(b,[]);return s.eventHide(id,x[1],x[2]==='close')}
+ if(m==='POST'&&path==='/v1/creator/polls')return s.createPoll(id,b);
+ if(m==='GET'&&path==='/v1/creator/polls')return s.page(url,id,'creator-polls','SELECT * FROM polls WHERE owner=? AND seq<? ORDER BY seq DESC LIMIT ?',[id],poll=>s.pollView(id,poll));
+ if(m==='POST'&&(x=path.match(/^\/v1\/creator\/polls\/([^/]+)\/close$/)))return s.closePoll(id,x[1],b);
+ if(m==='GET'&&path==='/v1/creator/stats')return s.creatorStats(id);
+ if(m==='GET'&&(x=path.match(/^\/v1\/polls\/([^/]+)$/)))return s.getPoll(id,x[1]);
+ if(m==='POST'&&(x=path.match(/^\/v1\/polls\/([^/]+)\/vote$/)))return s.votePoll(id,x[1],b);
+ if(m==='GET'&&(x=path.match(/^\/v1\/profiles\/([^/]+)\/polls$/))){let q=await s.prof(x[1]);check(!await s.blocked(p,'u:'+q.uid),404,'profile_not_found');return s.page(url,id,'profile-polls:'+q.uid,'SELECT * FROM polls WHERE owner=? AND seq<? ORDER BY seq DESC LIMIT ?',[q.uid],poll=>s.pollView(id,poll))}
  if(m==='GET'&&path==='/v1/admin/reports'){let pr=url.searchParams.get('priority'),summary=url.searchParams.get('summary');check(!pr||['normal','high'].includes(pr),400,'invalid_priority');check(summary===null||summary==='1',400,'invalid_summary');let mode=summary==='1';return s.page(url,id,(mode?'mod-summary:':'mod:')+(pr||'all'),"SELECT c.* FROM cases c LEFT JOIN questions q ON q.id=c.target_id AND c.kind<>'profile' WHERE c.status='open'"+(pr?' AND c.priority=?':'')+" AND NOT (c.kind='profile' AND c.target_id=?) AND (q.id IS NULL OR (q.recipient<>? AND q.sender<>?)) AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.case_id=c.id AND r.actor=?) AND c.seq<? ORDER BY c.seq DESC LIMIT ?",[...(pr?[pr]:[]),id,id,p,id],c=>mode?s.modSummary(c):s.modDto(c))}
  if(m==='POST'&&(x=path.match(/^\/v1\/admin\/reports\/([^/]+)\/decision$/)))return s.decide(id,x[1],b);
  if(m==='GET'&&path==='/v1/admin/config')return s.configDto(await s.cfg());

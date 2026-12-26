@@ -1,5 +1,6 @@
 import React,{useState,useEffect,useRef} from 'react';
 import './admin.css';
+import {formatDateTime} from './i18n.mjs';
 export const adminPublicPreview=r=>r?.previewMode==='consented_public'&&r?.preview&&r.preview.visibility==='public'&&r.preview.kind==='question'&&['publication','event_publication'].includes(r.kind);
 export function adminSafeCase(r){
  // Do not retain private messages, identity data or raw report evidence in dashboard state.
@@ -8,7 +9,7 @@ export function adminSafeCase(r){
 }
 const validSummary=r=>Array.isArray(r?.items)&&r.items.every(x=>!Object.hasOwn(x,'targetId')&&['metadata_only','consented_public'].includes(x.previewMode));
 const count=n=>Number.isFinite(n)&&n>=0?String(n):'—';
-function date(n,lang){if(!Number.isFinite(n)||n<=0)return '—';return new Intl.DateTimeFormat(lang==='ar'?'ar-EG-u-nu-latn':'en-GB',{dateStyle:'short',timeStyle:'short',timeZone:'UTC'}).format(new Date(n*1000))+' UTC'}
+function date(n,lang){if(!Number.isFinite(n)||n<=0)return '—';return formatDateTime(lang,n*1000)}
 function QuotaBar({label,used,limit,phrase}){
  const ok=Number.isFinite(used)&&Number.isFinite(limit)&&limit>0;
  return <div className="quota-row"><div><strong>{label}</strong><bdi>{ok?count(used)+' / '+count(limit):'—'}</bdi></div>{ok?<><progress value={Math.min(used,limit)} max={limit} aria-label={label}/><small>{phrase('متبقي','Remaining')}: <bdi>{count(Math.max(0,limit-used))}</bdi></small></>:<small>{phrase('القياس مش متاح','Measurement unavailable')}</small>}</div>

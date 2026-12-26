@@ -1,14 +1,34 @@
 import {BRAND_NAME,BRAND_PALETTE,drawBrandMark} from './brand.mjs';
+import {PROMPT_PACKS} from './prompts.mjs';
 // Local canvas composition. Exported PNG contains only the displayed prompt/approved Q&A.
 // URLs are copied separately; this canvas intentionally never sends content or calls a service.
 export const CARD_SIZES = {
   story: [1080,1920],
   portrait: [1080,1350],
+  square: [1080,1080],
 };
+// Kept for compatibility; the UI now offers the labelled prompt packs.
 export const INVITATION_IDEAS = {
-  ar:['إيه حاجة نفسك تسألني عنها؟','احكي لي عن حاجة حلوة حصلت لك النهارده.','إيه موضوع تحب نتكلم فيه المرة الجاية؟'],
-  en:['What have you always wanted to ask me?','Tell me about something good that happened today.','What should we talk about next?'],
+  ar:PROMPT_PACKS[0].prompts.ar.slice(0,3),
+  en:PROMPT_PACKS[0].prompts.en.slice(0,3),
 };
+// Share through the OS sheet when available (PNG file first, link-only
+// second). Returns 'shared', 'cancelled' (the person backed out — never
+// punish that with a surprise download), or 'fallback' so the caller can
+// download the PNG and leave the link to copy.
+export async function shareCard(nav,{file=null,link='',title='TellMeToo',text=''}={}){
+  if(!nav||typeof nav.share!=='function')return 'fallback';
+  try{
+    if(file&&typeof nav.canShare==='function'&&nav.canShare({files:[file]})){
+      await nav.share({files:[file],title,text:text||link});
+    }else if(link){
+      await nav.share({title,text,url:link});
+    }else return 'fallback';
+    return 'shared';
+  }catch(e){
+    return e&&e.name==='AbortError'?'cancelled':'fallback';
+  }
+}
 export function canExportAnswer(q) {
   return q?.kind === 'question' && q.visibility === 'public' && q.consentToPublic === true &&
     q.status === 'published' && q.moderation === 'approved' && typeof q.text === 'string' &&
@@ -64,7 +84,7 @@ export function renderCard(canvas,{type,format='story',lang,brand,handle,prompt,
   const paper=BRAND_PALETTE.warm,ink=BRAND_PALETTE.ink,muted='#4B5263',accent=BRAND_PALETTE.cobalt;
   ctx.fillStyle=paper;ctx.fillRect(0,0,w,h);
   ctx.fillStyle=accent;ctx.fillRect(0,0,w,22);
-  const y0=format==='story'?246:140;
+  const y0=format==='story'?246:format==='square'?168:140;
   const bottom=format==='story'?h-310:h-142;
   drawBrandMark(ctx,w/2-36,y0-118,72);
   textLines(ctx,[BRAND_NAME],w/2,y0,44,ink,700);

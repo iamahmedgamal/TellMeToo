@@ -1,14 +1,32 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {INVITATION_IDEAS,canExportAnswer,renderCard} from './share.mjs';
+import {INVITATION_IDEAS,canExportAnswer,renderCard,shareCard} from './share.mjs';
+import {PROMPT_PACKS,promptPackLabel,promptPackPrompts} from './prompts.mjs';
+
+// Labelled for what it is: a suggestion from TellMeToo, not a message
+// from a person. Picking one only fills the draft to edit.
+export function PromptSuggestions({lang,phrase,onPick,disabled=false}){
+  const [packId,setPackId]=useState(PROMPT_PACKS[0].id);
+  const pack=PROMPT_PACKS.find(p=>p.id===packId)||PROMPT_PACKS[0];
+  return <details className="prompt-packs">
+    <summary>{phrase('اقتراح من TellMeToo','A suggestion from TellMeToo')}</summary>
+    <div className="prompt-pack-tabs" role="group" aria-label={phrase('مجموعات الاقتراحات','Suggestion packs')}>
+      {PROMPT_PACKS.map(p=><button type="button" key={p.id} className={p.id===pack.id?'selected':''} aria-pressed={p.id===pack.id} disabled={disabled} onClick={()=>setPackId(p.id)}>{promptPackLabel(p,lang)}</button>)}
+    </div>
+    <ul className="prompt-list">
+      {promptPackPrompts(pack,lang).map(prompt=><li key={prompt}><button type="button" dir="auto" disabled={disabled} onClick={()=>onPick(prompt)}>{prompt}</button></li>)}
+    </ul>
+    <p className="small">{phrase('اختار واحدة وعدّلها براحتك قبل ما تبعت.','Pick one and make it yours before sending.')}</p>
+  </details>;
+}
 
 export function ShareStudio({t,phrase,lang,profile,question,link,allowAnonymous=true}){
   const invitation=!question, safe=invitation||canExportAnswer(question);
   const [format,setFormat]=useState('story');
   const [prompt,setPrompt]=useState(INVITATION_IDEAS[lang][0]);
-  const [idea,setIdea]=useState(0);
   const [preview,setPreview]=useState('');
   const [error,setError]=useState('');
   const [copyStatus,setCopyStatus]=useState('');
+  const [shareStatus,setShareStatus]=useState('');
   const canvas=useRef(null);
   const profileHandle=(profile||question?.recipient)?.username;
   useEffect(()=>{
@@ -28,14 +46,27 @@ export function ShareStudio({t,phrase,lang,profile,question,link,allowAnonymous=
     if(!preview)return;
     const a=document.createElement('a');a.download='local-'+(invitation?'invitation':'answer')+'-'+format+'.png';a.href=preview;a.click();
   }
+  async function share(){
+    if(!preview)return;
+    let file=null;
+    try{
+      const blob=await new Promise(resolve=>canvas.current?.toBlob(resolve,'image/png'));
+      if(blob&&typeof File==='function')file=new File([blob],'tellmetoo-'+format+'.png',{type:'image/png'});
+    }catch{file=null;}
+    const outcome=await shareCard(navigator,{file,link,title:t.brand,text:invitation?prompt.trim():''});
+    if(outcome==='shared')setShareStatus(phrase('اتفتحت قائمة المشاركة.','The share sheet is open.'));
+    else if(outcome==='cancelled')setShareStatus('');
+    else{download();setShareStatus(phrase('المشاركة المباشرة مش متاحة هنا، فنزّلنا الكارت. انسخ الرابط وابعت الاتنين بنفسك.','Direct sharing is not available here, so we downloaded the card. Copy the link and send both yourself.'));}
+  }
   return <div className="share-studio">
     <p className="small">{invitation?phrase('النص ده للكارت بس؛ مش هيغيّر حسابك ولا يبعت حاجة.','This text is only for the card — it won\'t change your profile or send anything.'):phrase('الصورة اللي تنزّلها بتفضل معاك حتى لو حذفت الرد بعدين.','Once downloaded, the image is yours to keep — deleting the answer later won\'t pull it back.')}</p>
-    {invitation&&<><label>{phrase('نص الدعوة','Invitation text')}<textarea dir="auto" rows="2" maxLength={120} aria-describedby="invitationCharCount" value={prompt} onChange={e=>setPrompt(e.target.value)}/><small className="char-count" id="invitationCharCount"><bdi>{[...prompt].length}/120</bdi></small></label><button type="button" className="idea" onClick={()=>{let n=(idea+1)%INVITATION_IDEAS[lang].length;setIdea(n);setPrompt(INVITATION_IDEAS[lang][n])}}>{phrase('فكرة تانية','Another idea')}</button></>}
-    <fieldset><legend>{phrase('مقاس الصورة','Card format')}</legend><div className="choices"><button type="button" className={format==='story'?'selected':''} aria-pressed={format==='story'} onClick={()=>setFormat('story')}>{phrase('ستوري','Story')} <bdi>9:16</bdi></button><button type="button" className={format==='portrait'?'selected':''} aria-pressed={format==='portrait'} onClick={()=>setFormat('portrait')}>{phrase('بوست','Portrait')} <bdi>4:5</bdi></button></div></fieldset>
+    {invitation&&<><label>{phrase('نص الدعوة','Invitation text')}<textarea dir="auto" rows="2" maxLength={120} aria-describedby="invitationCharCount" value={prompt} onChange={e=>setPrompt(e.target.value)}/><small className="char-count" id="invitationCharCount"><bdi>{[...prompt].length}/120</bdi></small></label><PromptSuggestions lang={lang} phrase={phrase} onPick={setPrompt}/></>}
+    <fieldset><legend>{phrase('مقاس الصورة','Card format')}</legend><div className="choices"><button type="button" className={format==='story'?'selected':''} aria-pressed={format==='story'} onClick={()=>setFormat('story')}>{phrase('ستوري','Story')} <bdi>9:16</bdi></button><button type="button" className={format==='portrait'?'selected':''} aria-pressed={format==='portrait'} onClick={()=>setFormat('portrait')}>{phrase('بوست','Portrait')} <bdi>4:5</bdi></button><button type="button" className={format==='square'?'selected':''} aria-pressed={format==='square'} onClick={()=>setFormat('square')}>{phrase('مربع','Square')} <bdi>1:1</bdi></button></div></fieldset>
     <figure className="export-preview">
       {preview?<img alt={invitation?phrase('معاينة كارت الدعوة','Invitation card image preview'):phrase('معاينة كارت السؤال والرد','Question and answer card image preview')} src={preview}/>:<p role="status">{error||phrase('اكتب دعوة علشان تظهر المعاينة.','Write an invitation to see the preview.')}</p>}
     </figure>
-    <button type="button" className="primary wide" onClick={download} disabled={!preview}>{phrase('تنزيل الكارت PNG','Download PNG')}</button>
+    <div className="share-actions"><button type="button" className="primary" onClick={share} disabled={!preview}>{phrase('شارك الكارت','Share card')}</button><button type="button" onClick={download} disabled={!preview}>{phrase('تنزيل PNG','Download PNG')}</button></div>
+    {shareStatus&&<p className="small" role="status">{shareStatus}</p>}
     <div className="link-block"><label>{phrase('الرابط (للتجربة بس)','Link (test only)')}<input dir="ltr" readOnly value={link} onFocus={e=>e.target.select()}/></label><button type="button" onClick={copyLink}>{t.copy}</button><small role="status">{copyStatus}</small></div>
     <p className="small">{phrase('للستوري حط ملصق الرابط بنفسك؛ الصورة نفسها مفيهاش رابط، ومش هننشر حاجة مكانك.','For Stories, add the link sticker yourself — the image has no clickable link, and we won\'t post anything for you.')}</p>
   </div>;

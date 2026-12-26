@@ -40,3 +40,40 @@ Tests: Vite build; 24 prior Node unit cases; new `test/admin-browser.mjs` run wi
 
 ### TellMeToo identity
 Approved brand name and deterministic vector assets, core palette and semantic light/dark tokens are documented in `../docs/TELLMETOO-BRAND.md`. All visible product identity and manifest names are TellMeToo. The local preview share card uses the same motif and palette; its existing dimensions, consent restrictions and offline/guest behavior remain unchanged. No package ID, URL, production configuration, or service deployment changes.
+
+### Round 6 — creator polls, stats, clean OBS, scheduling, prompts, square share
+- Creator room gains polls and an honest stats panel. Lab contract (a real
+  backend must match): `POST/GET /v1/creator/polls` (question + 2–4 distinct
+  options), `POST /v1/creator/polls/{id}/close`, `POST /v1/polls/{id}/vote`
+  `{optionId}` (one vote per account; same choice repeats as a no-op, a
+  different choice is `already_voted`), `GET /v1/creator/stats`. Poll DTO
+  options carry `votes`/`percent` as `null` until results are visible —
+  at 5 votes or on close — so the breakdown never leaves the API early.
+  Stats are counts derived from the account's actual state (messages with
+  you now, publishable questions, published answers, hearts, sessions,
+  poll votes); no reach/follower estimates are invented.
+- Clean OBS source: `/obs/{slug}?obs=1` renders only the approved question
+  on a transparent page — no lab label, no buttons, no sign-in gate (the
+  slug is the capability and the API only returns reviewed questions). It
+  refreshes itself every 5s, doubling to a 60s cap on failure. The creator
+  page and the normal preview both copy this URL.
+- Sessions may be scheduled: optional `startsAt`/`endsAt` on
+  `POST /v1/creator/events` (datetime fields in the new-session dialog).
+  Before `startsAt` the session is `scheduled` — queue empty, OBS shows
+  "questions open …", no decisions; after `endsAt` it is ended. No schedule
+  still opens immediately. `GET /v1/obs/{slug}` reports
+  `{active, status, startsAt, endsAt, item}`.
+- Prompt packs (`src/prompts.mjs`): three packs of original kind prompts
+  in Arabic and English, offered in member compose, guest compose, and the
+  invitation card, always labelled "اقتراح من TellMeToo / A suggestion
+  from TellMeToo". Picking one only fills the editable draft.
+- Share cards gain a square 1080×1080 (1:1) format beside Story 9:16 and
+  Portrait 4:5, plus a Share action using `navigator.share` (PNG file when
+  `canShare` allows, link otherwise); cancelling the sheet does nothing,
+  and unsupported browsers fall back to downloading the PNG with the link
+  left to copy.
+- Verification: `node --test test/competitor-round6.test.mjs` (11 tests),
+  full web suite 94/94, Vite production build succeeds. No browser
+  screenshot proof was taken for this round.
+### Global i18n foundation
+TellMeToo targets everyone globally. Sixteen locales are registered (`ar`/`en` full; `es fr de pt tr id hi ja ko zh-Hans ru ur fa he` core) with BCP 47 negotiation, RTL for ar/he/fa/ur, Intl date/number/plural/time-zone formatting, no default currency, and a registry-driven language picker. Core/gate/guest strings are complete (134/134 keys) in all sixteen; app/admin/safety/share remain ar/en and fall back as a whole screen to English with a visible notice — never a half-mixed screen. Contract, exact coverage matrix, and moderation-language plan: `../docs/I18N-GLOBAL.md`. Guard tests: `node --test test/i18n-global.test.mjs`.

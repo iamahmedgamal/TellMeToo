@@ -4,26 +4,29 @@ import {readFileSync} from 'node:fs';
 
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
 const main=read('src/main.jsx'),guest=read('src/guest.jsx'),ux=read('src/ux.jsx'),
- safety=read('src/safety.jsx'),admin=read('src/admin.jsx');
+ safety=read('src/safety.jsx'),admin=read('src/admin.jsx'),catalog=read('src/i18n-catalog.mjs');
 const face=[main,guest,ux,safety,admin].join('\n');
 
 test('identity stays: tagline in both languages',()=>{
- assert.ok(main.includes("sub:'اسأل. صارح. اتواصل.'"));
- assert.ok(main.includes("sub:'Ask. Tell. Connect.'"));
+ assert.ok(catalog.includes("'اسأل. صارح. اتواصل.'"));
+ assert.ok(catalog.includes("'Ask. Tell. Connect.'"));
+ assert.ok(main.includes('t.sub'));
 });
 
 test('safety promises stay honest: private never public, screenshot, no absolute anonymity, 18+',()=>{
  // compose (member) and guest compose both disclose screenshots
  assert.ok(main.includes('الخاص يفضل خاص ومش بيتنشر أبدًا، بس اللي يستلم يقدر ياخد سكرين شوت'));
  assert.ok(main.includes('Private stays private and is never published — but the recipient can screenshot it'));
- assert.ok(guest.includes('يقدر ياخد سكرين شوت من رسالتك'));
- assert.ok(guest.includes('they can screenshot your message'));
+ assert.ok(catalog.includes('يقدر ياخد سكرين شوت من رسالتك'));
+ assert.ok(catalog.includes('they can screenshot your message'));
+ assert.ok(guest.includes('t.guestPrivacy'));
  // anonymity is never promised absolutely
  assert.ok(main.includes('مش ضمان إنه مستحيل يتتبع لو حصلت إساءة'));
  assert.ok(main.includes('a guarantee against tracing if'));
  // 18+ gate wording in both flows
- assert.ok(main.includes("phrase('عمري 18 سنة أو أكتر.','I am 18 or older.')"));
- assert.ok(guest.includes("phrase('عمري 18 سنة أو أكتر.','I am 18 or older.')"));
+ assert.ok(catalog.includes("'عمري 18 سنة أو أكتر.'"));
+ assert.ok(catalog.includes("'I am 18 or older.'"));
+ assert.ok(main.includes('t.adultConfirm')&&guest.includes('t.adultConfirm'));
 });
 
 test('no lab/internal jargon on the user face',()=>{

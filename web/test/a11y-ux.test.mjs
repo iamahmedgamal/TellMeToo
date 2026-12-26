@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {composeHint,guestVerifyHint,gateHint} from '../src/compose.mjs';
 
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-const main=read('src/main.jsx'),guest=read('src/guest.jsx'),theme=read('src/theme.css'),style=read('src/style.css'),ux=read('src/ux.jsx'),index=read('index.html');
+const main=read('src/main.jsx'),guest=read('src/guest.jsx'),theme=read('src/theme.css'),style=read('src/style.css'),ux=read('src/ux.jsx'),index=read('index.html'),catalog=read('src/i18n-catalog.mjs'),picker=read('src/language-picker.jsx');
 
 test('compose hint names the first missing requirement; confession never needs consent',()=>{
  assert.equal(composeHint({text:'x',kind:'question',visibility:'private',anonymous:null}),'identity');
@@ -81,11 +81,12 @@ test('focus management: skip link, current page, heading focus, modal trap survi
 });
 
 test('private vs publishable is explained beside the choice in member and guest compose',()=>{
- for(const src of [main,guest]){
-  assert.ok(src.includes('Only the recipient sees it. It will never be published.'));
-  assert.ok(src.includes('Confessions are always private, so the publishable option is locked off.'));
-  assert.ok(src.includes('aria-describedby'));
- }
+ assert.ok(main.includes('Only the recipient sees it. It will never be published.'));
+ assert.ok(main.includes('Confessions are always private, so the publishable option is locked off.'));
+ assert.ok(catalog.includes('Only the recipient sees it. It will never be published.'));
+ assert.ok(catalog.includes('Confessions are always private, so the publishable option is locked off.'));
+ for(const src of [main,guest])assert.ok(src.includes('aria-describedby'));
+ assert.ok(guest.includes('t.privateDesc')&&guest.includes('t.confessionLocked'));
 });
 
 test('empty and error states exist where lists can be empty or loading can fail',()=>{
@@ -93,7 +94,7 @@ test('empty and error states exist where lists can be empty or loading can fail'
  assert.ok(main.includes("data.length?data.map(card):<Empty t={t}/>"),'detail empty state');
  assert.ok(main.includes('No questions in this session queue yet.'));
  assert.ok(main.includes('loadFailed&&<button onClick={()=>load()}>'),'load failure retry');
- assert.ok(guest.includes("phrase('حاول تاني','Try again')"),'guest profile load retry');
+ assert.ok(guest.includes('t.tryAgain')&&catalog.includes("'Try again'"),'guest profile load retry');
 });
 
 test('320px and keyboard CSS guards: wrapping nav labels, summary focus, no clipped bio',()=>{
@@ -122,11 +123,11 @@ test('guest verify and lab gate name the first missing requirement',()=>{
  }
 });
 
-test('language toggle accessible name contains its visible label in both directions',()=>{
- for(const src of [main,guest]){
-  assert.ok(src.includes("aria-label={ar?'EN · التبديل للإنجليزية':'عربي · Switch to Arabic'}"));
- }
- assert.ok(main.includes("aria-label={ar?'English · التبديل للإنجليزية':'العربية · Switch to Arabic'}"));
+test('language picker is labelled in the screen locale, options are native names',()=>{
+ for(const src of [main,guest])assert.ok(src.includes('<LanguagePicker'));
+ assert.ok(main.includes('label={t.language}')&&guest.includes('label={t.language}'));
+ assert.ok(picker.includes('aria-label={label}'));
+ assert.ok(picker.includes('l.nativeName')&&picker.includes('lang={l.id}')&&picker.includes('dir={l.dir}'));
 });
 
 test('guest compose: skip link, counter is described, no wrong-voice suggestion filler',()=>{
@@ -153,7 +154,8 @@ test('shell: bilingual noscript, dark theme-color, stored language before paint'
  assert.ok(index.includes('<p lang="en" dir="ltr">Turn on JavaScript'));
  assert.ok(index.includes('<p lang="ar" dir="rtl">'));
  assert.ok(index.includes('media="(prefers-color-scheme: dark)" content="#12151C"'));
- assert.ok(index.includes("localStorage.getItem('qna-lab-lang')==='en'"));
+ assert.ok(index.includes("localStorage.getItem('qna-lab-lang')||navigator.language"));
+ assert.ok(index.includes("['ar','he','fa','ur']"));
  assert.ok(theme.includes('.char-count{font-variant-numeric:tabular-nums}'));
 });
 
@@ -189,10 +191,11 @@ test('flows audit: no duplicated or dead controls, safety gates intact',()=>{
  // No not-available filler sections.
  assert.ok(!safety.includes('Advanced filtering')&&!ux.includes('Advanced filtering'));
  // Confession private lock + consent + report/block + 18+ gate remain.
- for(const src of [main,guest])assert.ok(src.includes('Confessions are always private, so the publishable option is locked off.'));
+ assert.ok(main.includes('Confessions are always private, so the publishable option is locked off.'));
+ assert.ok(guest.includes('t.confessionLocked')&&catalog.includes('Confessions are always private, so the publishable option is locked off.'));
  assert.ok(main.includes('consentToPublic:visibility===\'public\'&&consent'));
  assert.ok(main.includes("type:'report'")&&main.includes("type:'blockSender'"));
- assert.ok(main.includes('I am 18 or older.')&&guest.includes('I am 18 or older.'));
+ assert.ok(main.includes('t.adultConfirm')&&guest.includes('t.adultConfirm')&&catalog.includes("'I am 18 or older.'"));
  // Event compose starts publishable instead of forcing a switch step.
  assert.ok(main.includes("useState(m.eventId?'public':'private')"));
  // Account deletion still requires typed confirmation; message deletion is one explicit confirm.

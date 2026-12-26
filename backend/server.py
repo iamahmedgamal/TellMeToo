@@ -39,6 +39,10 @@ PUBLIC_DAILY=80
 GUEST_DAILY=200
 PUBLIC_PENDING=20
 OWNER_PENDING=50
+# Poll aggregates stay hidden until this many votes, or the poll closes:
+# below it a per-option count can identify how a known voter voted.
+POLL_RESULTS_MIN_VOTES=5
+POLL_MAX_OPTIONS=6
 IDEM_RE=re.compile(r"^[A-Za-z0-9_-]{8,80}$")
 USER_RE=re.compile(r"^[a-z0-9_]{3,24}$")
 AVATARS={"initials","teal","sand","olive","slate","coral"}
@@ -139,6 +143,9 @@ class App:
             self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS blocks_handle_idx ON blocks(handle)")
             if not any(r[1]=="recipient_filtered" for r in self.db.execute("PRAGMA table_info(questions)")):
                 self.db.execute("ALTER TABLE questions ADD COLUMN recipient_filtered INTEGER NOT NULL DEFAULT 0 CHECK(recipient_filtered IN (0,1))")
+            event_cols={r[1] for r in self.db.execute("PRAGMA table_info(events)")}
+            for col in ("opens_at","closes_at"):
+                if col not in event_cols:self.db.execute(f"ALTER TABLE events ADD COLUMN {col} INTEGER")
             for stmt in ("CREATE INDEX IF NOT EXISTS idem_created_idx ON idem(created)",
                          "CREATE INDEX IF NOT EXISTS receipts_expires_idx ON receipts(expires)",
                          "CREATE INDEX IF NOT EXISTS used_guest_tokens_expires_idx ON used_guest_tokens(expires)"):
@@ -409,6 +416,11 @@ class App:
             check(event_id is not None,404,"event_unavailable")
             ev=self.row("SELECT * FROM events WHERE id=? AND owner=? AND active=1",event_id,recipient)
             check(ev is not None and b["visibility"]=="public",404,"event_unavailable")
+            # Scheduled window [opens_at, closes_at); either bound may be
+            # absent. Applies to account and guest submissions alike, since
+            # both funnel through submit().
+            check(ev["opens_at"] is None or now()>=ev["opens_at"],409,"event_not_yet_open")
+            check(ev["closes_at"] is None or now()<ev["closes_at"],409,"event_closed")
         check(self.count("SELECT count(*) FROM questions")<MAX_QUESTIONS,429,"question_capacity")
         check(self.count("SELECT count(*) FROM questions WHERE recipient=? AND status IN('pending','held','review')",recipient)<OWNER_PENDING,429,"recipient_queue_full")
         self.use(sender,"submit",3 if guest else 20)
@@ -563,6 +575,11 @@ class App:
         self.db.execute("DELETE FROM recipient_safety WHERE uid=?",(id,))
         self.db.execute("DELETE FROM profiles WHERE uid=?",(id,))
         self.db.execute("UPDATE username_history SET uid='deleted_account' WHERE uid=?",(id,))
+        # Votes cast elsewhere and polls owned here (with their options and
+        # other accounts' votes on them) go with the account.
+        self.db.execute("DELETE FROM poll_votes WHERE voter=? OR poll_id IN (SELECT id FROM polls WHERE owner=?)",(id,id))
+        self.db.execute("DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE owner=?)",(id,))
+        self.db.execute("DELETE FROM polls WHERE owner=?",(id,))
         self.db.execute("DELETE FROM events WHERE owner=?",(id,))
         self.db.execute("DELETE FROM idem WHERE actor=?",("u:"+id,))
         self.db.execute("DELETE FROM usage WHERE actor=?",("u:"+id,))
@@ -571,12 +588,16 @@ class App:
         self.audit("deleted_account","account_deleted","deleted_account")
         return {"deleted":True,"messagesDeleted":deleted}
     def event_dto(self,r):
-        return {"id":r["id"],"title":r["title"],"publicSlug":r["slug"],"active":bool(r["active"]),"selectedId":r["selected"],"createdAt":r["created"]}
+        return {"id":r["id"],"title":r["title"],"question":r["title"],"publicSlug":r["slug"],"active":bool(r["active"]),"selectedId":r["selected"],"createdAt":r["created"],"opensAt":r["opens_at"],"closesAt":r["closes_at"],"startsAt":r["opens_at"],"endsAt":r["closes_at"],"windowState":"scheduled" if r["opens_at"] is not None and now()<r["opens_at"] else "closed" if r["closes_at"] is not None and now()>=r["closes_at"] else "open"}
     def create_event(self,id,b):
-        keys(b,["title"]);title=plain(b["title"],80);check(public_safe(title),400,"unsafe_event_title")
+        keys(b,["title"],["opensAt","closesAt","startsAt","endsAt"]);title=plain(b["title"],80);check(public_safe(title),400,"unsafe_event_title")
+        opens=b.get("opensAt",b.get("startsAt"));closes=b.get("closesAt",b.get("endsAt"))
+        for v in (opens,closes):check(v is None or (type(v) is int and v>=0),400,"invalid_event_window")
+        check(opens is None or closes is None or opens<closes,400,"invalid_event_window")
+        check(closes is None or closes>now(),400,"invalid_event_window")
         check(self.count("SELECT count(*) FROM events WHERE owner=? AND active=1",id)<5,429,"event_capacity")
         check(self.count("SELECT count(*) FROM events")<1000,429,"event_capacity")
-        ev=uid();self.db.execute("INSERT INTO events(id,owner,title,slug,created) VALUES(?,?,?,?,?)",(ev,id,title,opaque(),now()))
+        ev=uid();self.db.execute("INSERT INTO events(id,owner,title,slug,created,opens_at,closes_at) VALUES(?,?,?,?,?,?,?)",(ev,id,title,opaque(),now(),opens,closes))
         self.audit("u:"+id,"event_created",ev);return self.event_dto(self.row("SELECT * FROM events WHERE id=?",ev))
     def events(self,id,cursor,limit):
         before=self.cursor(cursor,"events",id);rows=self.db.execute("SELECT * FROM events WHERE owner=? AND seq<? ORDER BY seq DESC LIMIT ?",(id,before,limit+1)).fetchall()
@@ -617,9 +638,89 @@ class App:
         else:self.db.execute("UPDATE events SET selected=NULL WHERE id=?",(event,))
         self.audit("u:"+id,"event_closed" if close else "event_hidden",event)
         return {"id":event,"selectedId":None,"active":not close}
+    def poll_dto(self,r,viewer):
+        rows=self.db.execute("""SELECT o.id,o.text,count(v.voter) AS n FROM poll_options o
+          LEFT JOIN poll_votes v ON v.option_id=o.id WHERE o.poll_id=? GROUP BY o.id ORDER BY o.position""",(r["id"],)).fetchall()
+        total=sum(x["n"] for x in rows);closed=r["closed_at"] is not None
+        visible=closed or total>=POLL_RESULTS_MIN_VOTES
+        mine=self.row("SELECT option_id FROM poll_votes WHERE poll_id=? AND voter=?",r["id"],viewer)
+        return {"id":r["id"],"title":r["title"],"question":r["title"],"creator":self.public_prof(r["owner"]),
+          "status":"closed" if closed else "open","createdAt":r["created"],"closedAt":r["closed_at"],
+          "myOptionId":mine["option_id"] if mine else None,"myVoteOptionId":mine["option_id"] if mine else None,"myVote":mine["option_id"] if mine else None,"resultsVisible":visible,
+          "totalVotes":total if visible else None,
+          "options":[{"id":x["id"],"text":x["text"],"label":x["text"],"votes":x["n"] if visible else None,"percent":round(100*x["n"]/total) if visible and total else (0 if visible else None)} for x in rows]}
+    def create_poll(self,id,b):
+        keys(b,["options"],["title","question"]);check(("title" in b) ^ ("question" in b),400,"invalid_poll_title");title=plain(b.get("title",b.get("question")),80);check(public_safe(title),400,"unsafe_poll_title")
+        check(isinstance(b["options"],list) and 2<=len(b["options"])<=POLL_MAX_OPTIONS,400,"invalid_poll_options")
+        options=[plain(o,60) for o in b["options"]]
+        check(all(public_safe(o) for o in options),400,"unsafe_poll_option")
+        check(len({normalized(o) for o in options})==len(options),400,"duplicate_poll_option")
+        check(self.count("SELECT count(*) FROM polls WHERE owner=? AND closed_at IS NULL",id)<5,429,"poll_capacity")
+        check(self.count("SELECT count(*) FROM polls")<1000,429,"poll_capacity")
+        poll=uid();self.db.execute("INSERT INTO polls(id,owner,title,created) VALUES(?,?,?,?)",(poll,id,title,now()))
+        for pos,text in enumerate(options):self.db.execute("INSERT INTO poll_options(id,poll_id,text,position) VALUES(?,?,?,?)",(uid(),poll,text,pos))
+        self.audit("u:"+id,"poll_created",poll);return self.poll_dto(self.row("SELECT * FROM polls WHERE id=?",poll),id)
+    def polls(self,id,cursor,limit):
+        before=self.cursor(cursor,"polls",id);rows=self.db.execute("SELECT * FROM polls WHERE owner=? AND seq<? ORDER BY seq DESC LIMIT ?",(id,before,limit+1)).fetchall()
+        return self.page(rows,limit,"polls",id,lambda r:self.poll_dto(r,id))
+    def poll_row(self,viewer,poll):
+        check(isinstance(poll,str),404,"poll_not_found")
+        r=self.row("SELECT * FROM polls WHERE id=?",poll)
+        check(r is not None and not self.principal_suspended("u:"+r["owner"]) and not self.blocked("u:"+viewer,"u:"+r["owner"]),404,"poll_not_found");return r
+    def get_poll(self,id,poll):return self.poll_dto(self.poll_row(id,poll),id)
+    def close_poll(self,id,poll):
+        check(isinstance(poll,str),404,"poll_not_found")
+        r=self.row("SELECT * FROM polls WHERE id=? AND owner=?",poll,id);check(r is not None,404,"poll_not_found")
+        if r["closed_at"] is None:
+            self.db.execute("UPDATE polls SET closed_at=? WHERE id=?",(now(),poll));self.audit("u:"+id,"poll_closed",poll)
+            r=self.row("SELECT * FROM polls WHERE id=?",poll)
+        return self.poll_dto(r,id)
+    def vote_poll(self,id,poll,b):
+        keys(b,[],["optionId","optionIndex"]);check(("optionId" in b) ^ ("optionIndex" in b),400,"invalid_option");r=self.poll_row(id,poll)
+        check(r["owner"]!=id,403,"poll_owner_cannot_vote")
+        check(r["closed_at"] is None,409,"poll_closed")
+        if "optionIndex" in b:
+            check(type(b["optionIndex"]) is int,404,"poll_option_not_found")
+            opt=self.row("SELECT id FROM poll_options WHERE position=? AND poll_id=?",b["optionIndex"],poll)
+        else:
+            check(string_id(b["optionId"]),404,"poll_option_not_found")
+            opt=self.row("SELECT id FROM poll_options WHERE id=? AND poll_id=?",b["optionId"],poll)
+        check(opt is not None,404,"poll_option_not_found")
+        # One vote per account, changeable until close: PK(poll_id,voter).
+        self.db.execute("""INSERT INTO poll_votes(poll_id,voter,option_id,created,updated) VALUES(?,?,?,?,?)
+          ON CONFLICT(poll_id,voter) DO UPDATE SET option_id=excluded.option_id,updated=excluded.updated""",(poll,id,opt["id"],now(),now()))
+        return self.poll_dto(r,id)
+    def creator_stats(self,id):
+        # Counts only: no content, ids, or per-person rows. Recipient-
+        # filtered questions are excluded from every count and breakdown,
+        # so no subtraction can reveal how many were filtered. Poll vote
+        # totals are deliberately absent: with one open poll they would
+        # defeat the >=5 results threshold.
+        q=lambda sql,*p:self.count(sql,*p)
+        received=q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0",id)
+        return {
+          "followers":q("SELECT count(*) FROM follows WHERE dst=?",id),
+          "following":q("SELECT count(*) FROM follows WHERE src=?",id),
+          "questions":{"received":received,
+            "questions":q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0 AND kind='question'",id),
+            "confessions":q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0 AND kind='confession'",id),
+            "pending":q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0 AND status='pending'",id),
+            "published":q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0 AND status='published'",id),
+            "sent":q("SELECT count(*) FROM questions WHERE sender=?", "u:"+id)},
+          "events":{"active":q("SELECT count(*) FROM events WHERE owner=? AND active=1",id),
+            "total":q("SELECT count(*) FROM events WHERE owner=?",id)},
+          "messagesWithYou":received,"publishableQuestions":q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0 AND kind='question' AND visibility='public'",id),"publishedAnswers":q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0 AND status='published'",id),"heartsReceived":q("SELECT count(*) FROM reactions r JOIN questions q ON q.id=r.qid WHERE q.recipient=? AND q.recipient_filtered=0 AND q.status='published' AND r.reaction='heart'",id),"sessionsCreated":q("SELECT count(*) FROM events WHERE owner=?",id),"pollsCreated":q("SELECT count(*) FROM polls WHERE owner=?",id),"openPolls":q("SELECT count(*) FROM polls WHERE owner=? AND closed_at IS NULL",id),"pollVotes":q("SELECT count(*) FROM poll_votes v JOIN polls p ON p.id=v.poll_id WHERE p.owner=? AND (p.closed_at IS NOT NULL OR (SELECT count(*) FROM poll_votes v2 WHERE v2.poll_id=p.id)>=5)",id),
+          "polls":{"open":q("SELECT count(*) FROM polls WHERE owner=? AND closed_at IS NULL",id),
+            "closed":q("SELECT count(*) FROM polls WHERE owner=? AND closed_at IS NOT NULL",id)},
+          "reactions":{"heart":q("""SELECT count(*) FROM reactions r JOIN questions q ON q.id=r.qid
+              WHERE q.recipient=? AND q.recipient_filtered=0 AND q.status='published' AND r.reaction='heart'""",id),
+            "support":q("""SELECT count(*) FROM reactions r JOIN questions q ON q.id=r.qid
+              WHERE q.recipient=? AND q.recipient_filtered=0 AND q.status='published' AND r.reaction='support'""",id)}}
     def obs(self,slug):
         check(isinstance(slug,str),404,"obs_not_found")
         ev=self.row("SELECT * FROM events WHERE slug=? AND active=1",slug);check(ev is not None,404,"obs_not_found")
+        # Outside the scheduled window OBS shows nothing, title included.
+        if (ev["opens_at"] is not None and now()<ev["opens_at"]) or (ev["closes_at"] is not None and now()>=ev["closes_at"]):return {"question":None}
         if not ev["selected"] or not public_safe(ev["title"]):return {"question":None}
         q=self.row("SELECT * FROM questions WHERE id=? AND event_id=?",ev["selected"],ev["id"])
         if not q or q["recipient_filtered"] or q["event_state"]!="published" or q["kind"]!="question" or q["visibility"]!="public" or not q["public_consent"] or q["status"] in ("held","rejected","hidden") or not self.eligible_pair(q["sender"],ev["owner"]) or self.row("SELECT 1 FROM report_keys WHERE actor=? AND target_id=?",ev["owner"],q["id"]) or not public_safe(self.qtext(q)):return {"question":None}
@@ -938,6 +1039,9 @@ def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_
                             elif path=="/v1/inbox":out=app.inbox(id,cursor,limit)
                             elif path=="/v1/creator/events":out=app.events(id,cursor,limit)
                             elif len(parts)==5 and parts[1:3]==["creator","events"] and parts[4]=="queue":out=app.event_queue(id,parts[3],cursor,limit)
+                            elif path=="/v1/creator/polls":out=app.polls(id,cursor,limit)
+                            elif path=="/v1/creator/stats":out=app.creator_stats(id)
+                            elif len(parts)==3 and parts[1]=="polls":out=app.get_poll(id,parts[2])
                             elif path=="/v1/admin/reports":
                                 summary=q_raw.get("summary",[None])[0];check(summary in (None,"1"),400,"invalid_summary");out=app.mod_cases(id,cursor,limit,q.get("priority",[None])[0],summary=="1")
                             elif path=="/v1/admin/config":out=app.config_dto()
@@ -958,6 +1062,9 @@ def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_
                                 if path=="/v1/me/delete":return app.delete_account(id,body)
                                 if len(parts)==5 and parts[1:3]==["me","blocks"] and parts[4]=="unblock":return app.unblock_token(id,parts[3],body)
                                 if path=="/v1/creator/events":return app.create_event(id,body)
+                                if path=="/v1/creator/polls":return app.create_poll(id,body)
+                                if len(parts)==5 and parts[1:3]==["creator","polls"] and parts[4]=="close":keys(body,[]);return app.close_poll(id,parts[3])
+                                if len(parts)==4 and parts[1]=="polls" and parts[3]=="vote":return app.vote_poll(id,parts[2],body)
                                 if len(parts)==4 and parts[1]=="profiles":
                                     if parts[3]=="follow":return app.follow(id,parts[2],body)
                                     if parts[3]=="block":return app.block_profile(id,parts[2],body)

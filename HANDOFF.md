@@ -265,3 +265,30 @@ private-to-provider opt-in, worker ports of hardening (uid projection,
 reported exclusion publish/event/OBS, public_read bucket, filtered screen
 cases, malformed Authorization), native APK/device proof, real-phone
 fonts/TalkBack, mod-approval-after-report lifecycle decision.
+
+## Round 6 competitor + global (2026-12-27, Ahmed blanket approval, one batch)
+Research: 6 parallel lanes (NGL/Sendit/YOLO, Ask.fm/Sarahah, Arab صارحني
+variants, Tellonym/CuriousCat/Monkey/Whisper/Gas/Poparazzi, safety/regulation,
+repo gap audit) + 5 implementation lanes. Matrix: docs/COMPETITOR-MATRIX.md.
+Implemented original: creator polls (2-4 options web, safety-screened, one
+changeable account vote, owner cannot vote, aggregate results hidden until
+>=5 votes or closed incl. creator/stats), scheduled event window
+opensAt/closesAt (=startsAt/endsAt aliases) enforced submit/OBS/publish,
+creator stats counts-only (filtered excluded, visible poll votes only),
+clean OBS ?obs=1 transparent auto-refresh + copy link, Arabic/English prompt
+packs labelled TellMeToo suggestion, square share + navigator.share.
+Global: 16-locale i18n registry/catalog (ar en es fr de pt tr id hi ja ko
+zh-Hans ru ur fa he), RTL ar/he/fa/ur, BCP47 negotiation, Intl date/number/
+plural/timezone, no default currency, whole-screen fallback with notice,
+no mixed screens; gate+guest full all 16, app/admin/safety/share ar/en only
+(fallback whole-screen English + notice). Docs: docs/I18N-GLOBAL.md.
+Rejected unsafe: fake messages, paid/free sender hints/reveal, teen/school
+targeting, stranger discovery/random video, public confession feed, paid
+coins/gifts/leaderboards, contact upload, anonymous image/voice before
+media safety gates, punitive streaks, absolute anonymity claims.
+Proof integrated: web 108/108 + Vite build; worker 115/115; backend full
+discovery 328 ran with 1 alias-assertion failure, fixed and targeted
+competitor suite 7/7 (full rerun owed for exact claim); auth unchanged 102.
+Not proven: screenshots round6, native APK, staging, native-speaker review
+of 14 core locales, moderation staffing per language. Still lab, not launch.
+Ahmed decisions remain staging/age/moderation/AI key/cron/crisis contacts.
