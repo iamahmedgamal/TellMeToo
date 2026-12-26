@@ -2,7 +2,7 @@
 .safety-subsection{border-block-end:1px solid var(--line);padding-block:16px;min-width:0}
 .safety-subsection h4{font-size:16px;margin:0 0 7px;color:var(--green)}
 .safety-subsection .small{margin-bottom:8px}
-.safety-empty{color:var(--muted);border:1px dashed var(--field-line);padding:14px;margin-block:12px;border-radius:6px}
+.safety-empty{color:var(--muted);border:1px dashed var(--field-line);padding:14px;margin-block:12px;border-radius:var(--radius-control)}
 .hidden-word-list,.blocked-list{list-style:none;padding:0;margin:12px 0;display:grid;gap:6px}
 .hidden-word-list li,.blocked-list li{min-width:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-block-end:1px solid var(--line)}
 .hidden-word-list bdi{min-width:0;overflow-wrap:anywhere;color:var(--ink)}
@@ -10,6 +10,6 @@
 .blocked-list strong{color:var(--ink)}
 .safety-add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin:12px 0 6px}
 .safety-add label{min-width:0}
-.unblock-confirm{flex-basis:100%;padding:12px;background:var(--message-bg);color:var(--ink);border-inline-start:3px solid var(--stripe)}
+.unblock-confirm{border-radius:var(--radius-control);flex-basis:100%;padding:12px;background:var(--message-bg);color:var(--ink);border-inline-start:3px solid var(--stripe)}
 .unblock-confirm button{margin-inline-end:6px;margin-block-start:6px}
 @media(max-width:350px){.safety-add{grid-template-columns:minmax(0,1fr)}.safety-subsection .actions button{flex:1 1 100%}.hidden-word-list li{gap:6px}}

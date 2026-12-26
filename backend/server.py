@@ -142,9 +142,18 @@ class App:
     def guest_fixture(self,handle,adult=True,terms=True):
         """Only trusted fixture can assert adult eligibility. No open age proof signing endpoint."""
         return self.sign.issue("adult_guest",{"handle":handle,"adult":adult,"terms":terms},300)
-    def auth(self,token,admin=False):
+    def auth(self,token,admin=False,data_rights=None):
         c=self.sign.verify(token,"account");r=self.row("SELECT * FROM accounts WHERE id=?",c.get("uid"))
-        check(r is not None and r["active"],401,"sign_in_required")
+        check(r is not None,401,"sign_in_required")
+        if data_rights:
+            # Export/delete stay reachable when suspension or lost eligibility
+            # blocks every social route; a deleted profile is gone for export,
+            # while delete still resolves so an exact idempotent replay can
+            # return its original receipt instead of a misleading 401.
+            if data_rights=="export":
+                check(self.row("SELECT uid FROM profiles WHERE uid=?",r["id"]) is not None,401,"sign_in_required")
+            return r["id"]
+        check(r["active"],401,"sign_in_required")
         check(r["adult_verified"] and r["terms_accepted"],403,"adult_and_rules_required")
         check(not self.principal_suspended("u:"+r["id"]),403,"account_suspended")
         if admin:check(r["role"]=="admin",403,"admin_required")
@@ -483,6 +492,7 @@ class App:
     def delete_account(self,id,b):
         keys(b,["confirmation"]);check(b["confirmation"]=="DELETE_ACCOUNT",400,"explicit_delete_required")
         acct=self.row("SELECT role FROM accounts WHERE id=?",id);check(acct and acct["role"]=="user",409,"admin_account_separate_deletion")
+        check(self.row("SELECT uid FROM profiles WHERE uid=?",id) is not None,401,"sign_in_required")
         # Synthetic reference only: production must reauthenticate and obey lawful
         # safety retention/reporting and backup deletion procedure.
         self.db.execute("UPDATE accounts SET active=0 WHERE id=?",(id,))
@@ -491,7 +501,9 @@ class App:
         self.db.execute("DELETE FROM follows WHERE src=? OR dst=?",(id,id))
         self.db.execute("DELETE FROM blocks WHERE src=? OR dst=?",("u:"+id,"u:"+id))
         self.db.execute("DELETE FROM report_keys WHERE actor=?",(id,))
-        self.db.execute("UPDATE cases SET status='closed',decision='target_removed' WHERE kind='profile' AND target_id=? AND status='open'",(id,))
+        self.db.execute("DELETE FROM blocked_principals WHERE principal=?",("u:"+id,))
+        # Closed profile cases keep only the tombstone, never the deleted uid.
+        self.db.execute("UPDATE cases SET status='closed',decision='target_removed',target_id='deleted_account' WHERE kind='profile' AND target_id=?",(id,))
         self.db.execute("DELETE FROM profile_drafts WHERE uid=?",(id,))
         self.db.execute("DELETE FROM recipient_safety WHERE uid=?",(id,))
         self.db.execute("DELETE FROM profiles WHERE uid=?",(id,))
@@ -587,11 +599,24 @@ class App:
             if not ev or not public_safe(ev["title"]):return out
             preview["eventTitle"]=ev["title"]
         out["preview"]=preview;out["previewMode"]="consented_public";return out
+    def case_conflict(self,admin,c):
+        # Independent review: a moderator who is the profile owner, question
+        # sender/recipient (incl. event creator) or reporter is a party to
+        # the case and must neither see its preview nor decide it.
+        if c["kind"]=="profile":return c["target_id"]==admin
+        q=self.row("SELECT sender,recipient FROM questions WHERE id=?",c["target_id"])
+        if q and (q["recipient"]==admin or q["sender"]=="u:"+admin):return True
+        return self.row("SELECT 1 FROM report_keys WHERE case_id=? AND actor=?",c["id"],admin) is not None
     def mod_cases(self,id,cursor,limit,priority=None,summary=False):
         scope=("mod-summary:" if summary else "mod:")+(priority or "all");before=self.cursor(cursor,scope,id)
         if priority:check(priority in ("high","normal"),400,"invalid_priority")
-        if priority:rows=self.db.execute("SELECT * FROM cases WHERE status='open' AND priority=? AND seq<? ORDER BY seq DESC LIMIT ?",(priority,before,limit+1)).fetchall()
-        else:rows=self.db.execute("SELECT * FROM cases WHERE status='open' AND seq<? ORDER BY seq DESC LIMIT ?",(before,limit+1)).fetchall()
+        rows=self.db.execute("""SELECT c.* FROM cases c
+          LEFT JOIN questions q ON q.id=c.target_id AND c.kind<>'profile'
+          WHERE c.status='open' AND c.seq<? AND (? IS NULL OR c.priority=?)
+            AND NOT (c.kind='profile' AND c.target_id=?)
+            AND (q.id IS NULL OR (q.recipient<>? AND q.sender<>?))
+            AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.case_id=c.id AND r.actor=?)
+          ORDER BY c.seq DESC LIMIT ?""",(before,priority,priority,id,id,"u:"+id,id,limit+1)).fetchall()
         return self.page(rows,limit,scope,id,self.case_summary if summary else self.case_dto)
     def mod_decide(self,admin,caseid,b):
         keys(b,["decision"],["note"]);d=b["decision"]
@@ -599,6 +624,7 @@ class App:
         # Note is optional private operator reasoning; never retain arbitrary raw text in the audit.
         if "note" in b:check(isinstance(b["note"],str) and len(b["note"])<=200,400,"invalid_note")
         c=self.row("SELECT * FROM cases WHERE id=? AND status='open'",caseid);check(c is not None,404,"case_not_found")
+        check(not self.case_conflict(admin,c),403,"independent_reviewer_required")
         kind=c["kind"];target=c["target_id"]
         if kind=="profile":
             draft=self.row("SELECT * FROM profile_drafts WHERE case_id=?",caseid);check(draft is not None,409,"profile_draft_missing")
@@ -737,7 +763,9 @@ def serve(app,port=0):
                     elif method=="POST" and len(parts)==3 and parts[1]=="guest":
                         out=app.guest_send(parts[2],body,idem)
                     else:
-                        isadmin=len(parts)>1 and parts[1]=="admin";id=app.auth(bearer,isadmin);actor="u:"+id
+                        isadmin=len(parts)>1 and parts[1]=="admin"
+                        data_rights="export" if method=="GET" and path=="/v1/me/export" else "delete" if method=="POST" and path=="/v1/me/delete" else None
+                        id=app.auth(bearer,isadmin,data_rights);actor="u:"+id
                         safety=isadmin or (parts[-1] in ("report","reports","block","block-sender","hide","reject","close","delete","export","safety","blocks","unblock"))
                         if method=="GET":
                             if path!="/v1/admin/overview":app.budget(actor,safety)
@@ -784,7 +812,11 @@ def serve(app,port=0):
                                 if len(parts)==5 and parts[1:3]==["creator","events"] and parts[4] in ("hide","close"):keys(body,[]);return app.event_hide(id,parts[3],parts[4]=="close")
                                 if len(parts)==5 and parts[1:3]==["admin","reports"] and parts[4]=="decision":return app.mod_decide(id,parts[3],body)
                                 raise Error(404,"not_found")
-                            out=app.mutate(actor,path,idem,body,action,safety)
+                            # Account-delete receipt/budget rows key on a keyed
+                            # digest, never the raw uid being erased; exact
+                            # replay still returns the original result.
+                            mutate_actor="account-delete:"+app.cipher.digest(["account-delete",id]) if data_rights=="delete" else actor
+                            out=app.mutate(mutate_actor,path,idem,body,action,safety)
                 self.respond(200,out)
             except Error as ex:self.respond(ex.status,{"error":ex.code})
             except (TypeError,ValueError,KeyError,sqlite3.IntegrityError):self.respond(400,{"error":"invalid_request"})

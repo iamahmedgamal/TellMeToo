@@ -207,9 +207,12 @@ test('missing kid rejected before key fetch',async()=>{
  const sig=await crypto.subtle.sign('RSASSA-PKCS1-v1_5',a.privateKey,new TextEncoder().encode(s));
  await reject(f.verifier,s+'.'+Buffer.from(sig).toString('base64url'));assert.equal(f.calls,0);
 });
-test('provider is null, never invented, when claim missing or malformed',async()=>{
- for(const opts of [{payload:{firebase:{}}},{payload:{firebase:{sign_in_provider:42}}},{drop:['firebase']}]){
+test('provider is null, never invented, when claim missing; malformed provider rejected',async()=>{
+ for(const opts of [{payload:{firebase:{}}},{drop:['firebase']}]){
   const f=fixture();assert.equal((await f.verifier(await token(opts))).provider,null);
+ }
+ for(const sign_in_provider of [42,'','google com','x'.repeat(129)]){
+  const f=fixture();await reject(f.verifier,await token({payload:{firebase:{sign_in_provider}}}));
  }
 });
 test('JWKS hardening: wrong kty/alg/use, oversize, malformed and small modulus fail closed',async()=>{
@@ -257,9 +260,11 @@ test('token expiring during key fetch is rejected after retrieval',async()=>{
 });
 test('max-age is clipped to one day',async()=>{
  const f=fixture();f.cache('public,max-age=999999');
- const long=await token({payload:{exp:t+200000}});
- await f.verifier(long);f.advance(86399_000);await f.verifier(long);
- assert.equal(f.calls,1);f.advance(2000);await f.verifier(long);assert.equal(f.calls,2);
+ // Fresh short-lived token per step: the lifetime cap rightly rejects one
+ // token spanning the whole day, so cache age is probed with new tokens.
+ const at=offset=>token({payload:{iat:t+offset,auth_time:t+offset-30,exp:t+offset+3600}});
+ await f.verifier(await at(0));f.advance(86399_000);await f.verifier(await at(86399));
+ assert.equal(f.calls,1);f.advance(2000);await f.verifier(await at(86401));assert.equal(f.calls,2);
 });
 test('invalid Age, Age beyond max-age and no-cache never reuse keys',async()=>{
  const x=await token();

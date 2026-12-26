@@ -76,3 +76,27 @@ Not proven: screenshots (no Chromium), APK compile (no Java/SDK), browser suites
 Owed next: port backend export-masking/safety-cap/retention to worker-d1 for
 parity; re-sync worker auth fixture copy; re-shoot screens; staging gates in
 auth-verifier/STAGING-WIRING-CHECKLIST.md (Ahmed/operator inputs listed there).
+
+## Update 2026-12-26 late night round 3 — 8 lanes integrated
+Ahmed: max workers, own improvements, push incrementally, nothing local.
+Lanes: A worker parity, B auth resync, C backend, D web a11y/i18n, E native,
+F docs/staging, G cross-cutting tests, H visual tokens. Integrated sequentially,
+theme.css D+H appends merged, G tests updated to C data-rights contract.
+Key: worker export-masking/safety-cap 500/day/retention sweep + migration 0005
+(10 indexes)/per-source unauth budgets; auth fixture byte-identical + drift
+guard; backend independent-reviewer (no self-review), suspended/ineligible
+export+delete data rights, delete scrubs raw uid; web disabled-reason hints,
+focus, dir=auto, inbox SR headings, bilingual noscript; native zero `!!`,
+private draft state keyed by event; docs launch gates/staging/privacy honesty
+(0005 counts fixed); visual control-line contrast 3.27/5.69, 48px targets.
+Proven integrated tree: backend discovery 282 ran, 2 G-vs-C contract failures
+fixed then cross+high-risk 50/50 OK (full rerun owed for exact count);
+web 57/57 + Vite build; worker 70/70; auth 91/91; native textual PASS
+(brand/entry15/safety11/ux11), zero `!!`.
+Not proven: screenshots/browser suites (no Chromium), APK (no Java/SDK).
+Owed: port C independent-reviewer/data-rights/delete-scrub to worker-d1;
+web validUsername/guestPayload type coercion + lab deletion/export parity;
+backend 501/slow-loris/non-string id 500s; re-shoot 320 AR/EN; staging gates.
+Ahmed decisions: age assurance, serving stack, moderation roster/SLA,
+child-safety/crisis contacts, retention periods, deletion grace, legal wording,
+pilot limits, staging inventory/app ID/origin/support email (private channel).

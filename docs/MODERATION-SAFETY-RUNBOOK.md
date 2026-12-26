@@ -1,13 +1,13 @@
 # TellMeToo — دليل تشغيل الإشراف والسلامة / Moderation & safety operations runbook
 
 > **Internal operator document — not user-facing, not published.** Describes the
-> moderation system as implemented at `f10e41c` (2026-12-26): synthetic/local only,
+> moderation system as implemented (written at `f10e41c`, re-checked at `e94a25a`, 2026-12-26): synthetic/local only,
 > no real users, no staffed moderation yet. **TODO (operator/Ahmed decision)** marks
 > everything that must be decided and staffed before any real pilot. Never promise
 > coverage, response times, or escalation paths that are not actually staffed.
 >
 > **وثيقة تشغيل داخلية — ليست للمستخدم ولا منشورة.** تصف نظام الإشراف كما هو مطبق
-> عند `f10e41c`: تجريبي/محلي فقط، بلا مستخدمين حقيقيين وبلا فريق إشراف بعد.
+> عند `e94a25a`: تجريبي/محلي فقط، بلا مستخدمين حقيقيين وبلا فريق إشراف بعد.
 > **TODO** = ما يجب حسمه وتوفيره قبل أي تجربة حقيقية. لا تعد بتغطية أو مهل أو
 > تصعيد غير موجود فعلًا.
 
@@ -141,10 +141,15 @@ deletion-after-receipt-expiry requests that never expose an anonymous sender.
   screenshots/exports of private content to personal devices or chats.
 - Never put message text, receipt/OBS tokens, or identifiers in logs, tickets,
   or analytics. Push (when built) carries no content or sender identity.
-- Retention: code has **no automatic purge** (closed cases, audit, counters,
-  idempotency records persist; guest receipts expire in 7 days).
-  **TODO:** retention schedule + purge job per [PRIVACY.md](PRIVACY.md) §7,
-  backup/deletion interaction per [ACCOUNT-DELETION.md](ACCOUNT-DELETION.md).
+- Retention: the reference backend sweeps only idempotency records older
+  than 7 days, expired guest receipts/tokens and week-old usage counters.
+  Closed cases, the audit log and block/suspension tombstones have **no
+  automatic purge** and no decided retention period yet; the sweep and per-actor safety caps were ported to worker-d1 after
+  e94a25a; independent-reviewer/data-rights parity is still owed
+  (see `HANDOFF.md`).
+  **TODO:** retention schedule + purge for cases/audit/tombstones per
+  [PRIVACY.md](PRIVACY.md) §7, backup/deletion interaction per
+  [ACCOUNT-DELETION.md](ACCOUNT-DELETION.md).
 - Any legal/law-enforcement request: **TODO** designated handler and process;
   moderators do not disclose identities ad hoc.
 
@@ -159,3 +164,22 @@ deletion-after-receipt-expiry requests that never expose an anonymous sender.
 - [ ] Quota/load measured on the real free-tier deployment; pause drills done
 - [ ] This runbook rehearsed on synthetic cases end-to-end (report → quarantine
       → decision → audit; publication pause → OBS cleared)
+
+## 10. Shift handover and drill record / تسليم الوردية وسجل التدريب
+No shift exists yet; when staffing starts, every handover records (privately,
+never in the repo, never with message text or identifiers): date/time
+(Africa/Cairo), outgoing/incoming moderator, open cases by kind/priority and
+oldest-case age from the admin overview, pause flags currently on and why,
+any high-priority or child-safety case awaiting second-person check, quota
+headroom, and incidents since last handover. A handover with an unrecorded
+pause flag or an unowned high-priority case is incomplete — the incoming
+moderator does not accept it silently.
+Pre-pilot drill (synthetic cases only, dated record kept with §9 evidence):
+report → quarantine → decision → audit entry checked; `publicationPaused`
+→ OBS selections cleared; `guestsPaused` and `intakePaused` → explicit
+refusals while report/block/delete still succeed; export masking spot-check
+(held/hidden/reported received content stays masked); deletion of a
+synthetic account → cases closed `target_removed`, audit anonymised,
+username reserved. Any drill step that behaves differently from this runbook
+reopens the corresponding §9 gate until code or runbook is corrected and
+the drill rerun.

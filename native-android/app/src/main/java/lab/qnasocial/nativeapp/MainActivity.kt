@@ -76,7 +76,8 @@ private fun Copy.role(role:String)=when(role){
     CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
         BrandTheme(themeMode) {
             Surface(modifier=Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
-                if(actor==null || !accepted){
+                val currentActor=actor
+                if(currentActor==null || !accepted){
                     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                             BrandLockup(c.t("مختبر داخلي","Internal lab"),modifier=Modifier.weight(1f))
@@ -95,7 +96,7 @@ private fun Copy.role(role:String)=when(role){
                         }
                     }
                 } else {
-                    val user=actor!!
+                    val user=currentActor
                     Scaffold(
                         containerColor=MaterialTheme.colorScheme.background,
                         topBar={ Column {
@@ -199,11 +200,13 @@ private fun errorText(c:Copy,code:String?)=when(code){
     if(actor!=LabStore.RECEIVER && actor!=LabStore.MODERATOR) ComposeQuestion(store,actor,c,change)
 }
 @Composable private fun ComposeQuestion(store:LabStore,actor:String,c:Copy,change:(()->Unit)->Unit,eventId:String?=null){
-    var privateMode by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
-    var consent by remember { mutableStateOf(false) }
-    var anonymous by remember { mutableStateOf(true) }
-    var sent by remember { mutableStateOf(false) }
+    // Keyed by destination context: a private draft/consent never carries into
+    // the public composer or a different live session (and vice versa).
+    var privateMode by remember(eventId) { mutableStateOf(false) }
+    var text by remember(eventId) { mutableStateOf("") }
+    var consent by remember(eventId) { mutableStateOf(false) }
+    var anonymous by remember(eventId) { mutableStateOf(true) }
+    var sent by remember(eventId) { mutableStateOf(false) }
     Panel {
         Text(c.t(if(eventId==null)"ابعت لـ Studio" else "اسأل في الجلسة",if(eventId==null)"Message Studio" else "Ask in the session"),fontWeight=FontWeight.SemiBold)
         if(eventId==null) {
@@ -360,8 +363,8 @@ private fun errorText(c:Copy,code:String?)=when(code){
 }
 @Composable private fun ProfileScreen(store:LabStore,actor:String,c:Copy,version:Int,change:(()->Unit)->Unit,logout:()->Unit){
     val profile=remember(version){store.profile(actor)}
-    var name by remember{mutableStateOf(profile.displayName)}
-    var bio by remember{mutableStateOf(profile.bio)}
+    var name by remember(actor){mutableStateOf(profile.displayName)}
+    var bio by remember(actor){mutableStateOf(profile.bio)}
     var logoutConfirm by remember{mutableStateOf(false)}
     Head(c.t("صفحتك","Your page"),c.t("بروفايل اصطناعي. مزود تسجيل الدخول غير متصل.","Synthetic profile. No identity provider is connected."))
     Panel {

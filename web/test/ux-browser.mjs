@@ -16,7 +16,7 @@ async function pngDownload(dialog,width,height,name){
  const promise=page.waitForEvent('download');await dialog.getByRole('button',{name:'Download PNG',exact:true}).click();const dl=await promise;const path=join(out,name+'.png');await dl.saveAs(path);const data=await fs.readFile(path);assert.equal(data.subarray(1,4).toString(),'PNG');assert.equal(data.readUInt32BE(16),width);assert.equal(data.readUInt32BE(20),height);
 }
 try{
- await page.goto(url);await b('English').click();
+ await page.goto(url);await b('English · التبديل للإنجليزية').click();
  assert.equal(await b('Start with my link').isDisabled(),true);await page.getByRole('checkbox').check();await b('Start with my link').click();
  await page.getByLabel('Your lab link').waitFor();assert.match(await page.getByLabel('Your lab link').inputValue(),/\/u\/nour-demo/);
  await b('Copy link').click();await page.getByText('Lab link copied.',{exact:true}).waitFor();await shot('ux-01-en-profile-1440');await noOverflow();
@@ -41,12 +41,12 @@ try{
  await page.getByLabel('Your lab link').waitFor();await page.setViewportSize({width:320,height:720});
  await b('Create invitation card').click();dialog=page.getByRole('dialog');await dialog.getByRole('img').waitFor();await noOverflow();await shot('ux-05-en-invitation-320');await page.keyboard.press('Escape');
  await b('Inbox').click();await page.getByRole('heading',{name:'Private messages'}).waitFor();await noOverflow();await shot('ux-06-en-inbox-320');
- await b('عربي').click();await page.getByRole('heading',{name:'رسائل خاصة'}).waitFor();assert.equal(await page.locator('html').getAttribute('dir'),'rtl');await noOverflow();await shot('ux-07-ar-inbox-320');
+ await b('عربي · Switch to Arabic').click();await page.getByRole('heading',{name:'رسائل خاصة'}).waitFor();assert.equal(await page.locator('html').getAttribute('dir'),'rtl');await noOverflow();await shot('ux-07-ar-inbox-320');
  await b('حسابي').click();await page.getByLabel('رابطك في التجربة').waitFor();await b('جهّز كارت دعوة').click();dialog=page.getByRole('dialog');await dialog.getByLabel('نص الدعوة').fill('إيه حاجة نفسك تسألني عنها اليوم؟');await dialog.getByRole('img').waitFor();await noOverflow();await shot('ux-08-ar-invitation-320');await page.keyboard.press('Escape');
  await page.setViewportSize({width:1440,height:960});await b('جهّز كارت دعوة').click();dialog=page.getByRole('dialog');await dialog.getByRole('img').waitFor();await shot('ux-09-ar-invitation-1440');await page.keyboard.press('Escape');
  await b('المتابَعون').click();await page.getByRole('heading',{name:'آخر الردود'}).waitFor();await page.getByRole('button',{name:'كارت',exact:true}).first().click();dialog=page.getByRole('dialog');await dialog.getByRole('img',{name:'معاينة كارت السؤال والرد'}).waitFor();await shot('ux-10-ar-answer-1440');await page.keyboard.press('Escape');
  console.log('PASS 320 and 1440 Arabic/English profile, inbox and share preview; answer projection only');
- await b('EN').click();await b('Inbox').click();await page.getByRole('heading',{name:'Private messages'}).waitFor();
+ await b('EN · التبديل للإنجليزية').click();await b('Inbox').click();await page.getByRole('heading',{name:'Private messages'}).waitFor();
  const previo=await privateRegion.locator('.inbox').count();await privateRegion.getByRole('button',{name:'Report',exact:true}).first().click();dialog=page.getByRole('dialog');await dialog.getByLabel('Report reason').selectOption('harassment');await dialog.getByRole('button',{name:'Save changes'}).click();await page.getByText('Completed in the lab only.',{exact:true}).waitFor();assert.equal(await privateRegion.locator('.inbox').count(),previo-1);
  console.log('PASS reporting hides the targeted fixture item only, no browser errors');
  assert.deepEqual(errors,[]);

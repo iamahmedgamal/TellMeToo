@@ -1,13 +1,13 @@
 # TellMeToo — حذف الحساب والبيانات (مسودة) / Account & data deletion (draft)
 
 > **الحالة: مسودة داخلية، ليست منشورة.** لا توجد خدمة عامة ولا حسابات حقيقية بعد؛
-> هذه الصفحة تصف ما يفعله كود الحذف فعلًا عند `f10e41c` (2026-12-26) لتصلح أساسًا
+> هذه الصفحة تصف ما يفعله كود الحذف فعلًا (كُتبت عند `f10e41c` ورُوجعت عند `e94a25a`، 2026-12-26) لتصلح أساسًا
 > لصفحة الحذف المنشورة لاحقًا (متطلب متاجر التطبيقات). نقاط **TODO** قرارات
 > مشغّل/أحمد لم تُحسم.
 >
 > **Status: internal draft, not published.** There is no public service and no real
-> accounts yet; this page describes what the deletion code actually does at
-> `f10e41c` (2026-12-26), as the basis for the later published deletion page
+> accounts yet; this page describes what the deletion code actually does (written at
+> `f10e41c`, re-checked at `e94a25a`, 2026-12-26), as the basis for the later published deletion page
 > (an app-store requirement). **TODO** items are undecided operator/Ahmed decisions.
 
 ---
@@ -38,7 +38,10 @@
 - **سجل تدقيق مُجهَّل:** إجراءات إشرافية/حذف سابقة تبقى بلا هويتك
   («حساب محذوف»)، وحالات إشراف مغلقة تبقى كسجل قرار دون محتواك المحذوف.
   **TODO (قرار المشغّل/أحمد):** مدة احتفاظ هذه السجلات ثم حذفها تلقائيًا؛
-  الكود الحالي لا يحذفها بمرور الوقت.
+  مسح الاحتفاظ الحالي في الخادم المرجعي يغطي فقط سجلات منع التكرار الأقدم
+  من 7 أيام والإيصالات/رموز الضيف المنتهية وعدّادات أقدم من أسبوع، ولا
+  يمس حالات الإشراف أو سجل التدقيق أو علامات الحظر/الإيقاف، ولم يُنقل بعد
+  إلى نسخة Worker/D1.
 - إذا كان حسابك موقوفًا بسبب إساءة، يبقى معرّف منع داخلي حتى لا يعود الإرسال
   من نفس المصدر؛ حذف الحساب لا يرفع إيقافًا.
 - ما نسخه أو صوّره آخرون خارج TellMeToo (لقطات شاشة، منشور علني نُسخ) لا
@@ -59,6 +62,9 @@
   يبقى عنده. **TODO (قرار المشغّل/أحمد).**
 - لا نسخ احتياطية إنتاجية في النموذج الحالي؛ عند وجودها يجب تحديد مدة بقاء
   المحذوف فيها. **TODO (قرار المشغّل/أحمد).**
+- نسختا الخادم (المرجعي وWorker/D1) تحذفان بنفس القواعد أعلاه في النموذج
+  الحالي، لكن فارق التكافؤ الموثق (مسح الاحتفاظ وإخفاء التصدير) يجب إغلاقه
+  وإعادة التحقق من هذه الصفحة على النسخة الخادمة قبل النشر.
 - لا قناة طلب حذف خارج التطبيق منشورة حاليًا (بريد/نموذج ويب)؛ متاجر
   التطبيقات تتطلب صفحة ويب لطلب الحذف دون تثبيت التطبيق.
   **TODO (قرار المشغّل/أحمد):** نشر هذه الصفحة على عنوان ثابت مع قناة طلب
@@ -101,7 +107,10 @@ grace period? And re-authentication before deletion once real sign-in is wired
   without your identity ("deleted account"), and closed moderation cases
   remain as decision records without your deleted content.
   **TODO (operator/Ahmed decision):** how long these records are kept before
-  automatic purge; the current code does not expire them.
+  automatic purge; the reference backend's retention sweep covers only
+  idempotency records older than 7 days, expired receipts/guest tokens and
+  week-old usage counters, does not touch moderation cases, the audit log
+  or block/suspension tombstones, and has not yet been ported to Worker/D1.
 - If your account was suspended for abuse, an internal block identifier remains
   so sending cannot resume from the same source; deleting the account does not
   lift a suspension.
@@ -125,6 +134,10 @@ grace period? And re-authentication before deletion once real sign-in is wired
   account or document what remains there. **TODO (operator/Ahmed decision).**
 - The prototype has no production backups; once they exist, how long deleted
   data survives in them must be specified. **TODO (operator/Ahmed decision).**
+- Both server implementations (reference backend and Worker/D1) delete by
+  the rules above in the current prototype, retention sweep and export masking parity landed after e94a25a;
+  this page must still be re-verified against the serving stack
+  before publication.
 - No out-of-app deletion-request channel (email/web form) is published today;
   app stores require a web page for deletion requests without installing the
   app. **TODO (operator/Ahmed decision):** publish this page at a stable URL

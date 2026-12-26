@@ -37,10 +37,10 @@ import lab.qnasocial.wire.*
     }},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
         Text(if(safety==null)tr("حمّل الكلمات من الخادم","Load words from server") else tr("حدّث الكلمات من الخادم","Refresh words from server"))
     }
-    if(safety==null){
+    val current=safety
+    if(current==null){
         Text(tr("القائمة مش متحققة. حمّلها قبل التعديل.","List not verified. Load it before editing."))
     }else{
-        val current=safety!!
         Text(tr("${draft.size}/20 كلمة أو عبارة","${draft.size}/20 words or phrases"),style=MaterialTheme.typography.labelLarge)
         if(draft.isEmpty())Text(tr("مفيش كلمات مخفية.","No hidden words."))
         draft.forEachIndexed{index,value->
@@ -80,9 +80,9 @@ import lab.qnasocial.wire.*
     }},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
         Text(if(blocks==null)tr("حمّل قائمة الحظر","Load blocked senders") else tr("حدّث قائمة الحظر","Refresh blocked senders"))
     }
-    if(blocks==null)Text(tr("قائمة الحظر مش متحققة لسه.","Blocked list not verified yet."))
+    val loaded=blocks
+    if(loaded==null)Text(tr("قائمة الحظر مش متحققة لسه.","Blocked list not verified yet."))
     else{
-        val loaded=blocks!!
         if(loaded.items.isEmpty()&&loaded.nextCursor==null)Text(tr("مفيش مرسلين محظورين.","No blocked senders."))
         else Text(tr("العدد المحمّل: ${loaded.items.size}","Loaded: ${loaded.items.size}"),style=MaterialTheme.typography.labelMedium)
         loaded.items.forEach{entry->key(entry.token){

@@ -1,5 +1,9 @@
 # Integrated recipient safety review checkpoint
 
+> **Historical checkpoint.** Evidence below is for the exact commits named
+> in this file only; it does not prove the current tree. Current state:
+> `HANDOFF.md`. Internal lab, synthetic data, no public launch.
+
 Internal synthetic Q&A only; not a release. Parent histories preserved in this integration commit:
 - Web theme, guest and safety `da7997183ff3282cca32d48b9ae73de34b768d01` (includes original integration/native UX).
 - Python and D1 safety `3a192615e9d567766a189e0a6d4e6875f3db7aa3`.

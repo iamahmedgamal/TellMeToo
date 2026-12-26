@@ -296,3 +296,31 @@ button:disabled{box-shadow:none}
  button.selected,.sidebar nav button.active{outline:2px solid Highlight;outline-offset:-2px}
  .dot,.intake-dot{forced-color-adjust:none}
 }
+
+/* Lane D web UX/a11y/i18n: counters, long action labels at 320px.
+   Identity tokens unchanged. */
+.char-count{font-variant-numeric:tabular-nums}
+.actions button{max-width:100%;overflow-wrap:anywhere}
+.guest-shell .skip-link{z-index:30}
+@media(max-width:350px){
+ .inbox-section .actions button{flex:1 1 42%;min-width:0;padding-inline:8px}
+ .guest-form .choices button{padding-inline:8px}
+}
+/* Lane H brand-consistency audit: identity colors unchanged.
+   1) Button boundaries used --line (1.37:1 light / 1.79:1 dark vs canvas),
+      below the 3:1 non-text UI boundary bar and weaker than the input
+      boundary beside them. --control-line reuses the field-line value
+      (3.27:1 light / 5.69:1 dark vs canvas; 3.52 / 5.08 vs paper).
+      Primary/selected/plain/nav buttons keep their stronger/no borders
+      by specificity. --line stays for decorative dividers and cards.
+   2) Brand rule is 48px targets: fields and several button rows were
+      still 44px, so a field sat 4px shorter than the button beside it.
+   3) Radius scale: inbox cards and the rail box bypassed --radius-card. */
+button{border-color:var(--control-line)}
+.theme-choice{border-color:var(--control-line)}
+input:not([type=checkbox]):not([type=radio]),textarea,select{min-height:var(--tap)}
+.postfoot button,.notice button,.actions button{min-height:var(--tap)}
+.inbox-section .post{border-radius:var(--radius-card)}
+.feature{border-start-start-radius:0;border-end-start-radius:0;border-start-end-radius:var(--radius-control);border-end-end-radius:var(--radius-control)}
+@media(min-width:681px){.rail-box{border-end-start-radius:var(--radius-card);border-end-end-radius:var(--radius-card)}}
+@media(max-width:680px){.sidebar-bottom select,.sidebar-bottom button{min-height:var(--tap)}}

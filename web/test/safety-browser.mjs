@@ -16,7 +16,7 @@ async function call(actor,method,path,body,code=200){
  const res=await fetch(url+'/v1'+path,{method,headers:{...(actor?{Authorization:'Bearer '+actor.token}:{}),...(method!=='GET'?{'Content-Type':'application/json','Idempotency-Key':randomUUID()}: {})},body:method==='GET'?undefined:JSON.stringify(body||{})});
  assert.equal(res.status,code);return res.json();
 }
-async function login(actor){await page.goto(url+'/?api=local');if(await b('English').count())await b('English').click();await page.getByRole('checkbox').check();await page.getByLabel('Synthetic local fixture token').fill(actor.token);await b('Start the lab').click();await page.getByText('Internal lab · all content is fictional · Local HTTP backend',{exact:true}).waitFor();await b('Safety').click();await s().getByRole('heading',{name:'Hidden words'}).waitFor()}
+async function login(actor){await page.goto(url+'/?api=local');if(await b('English · التبديل للإنجليزية').count())await b('English · التبديل للإنجليزية').click();await page.getByRole('checkbox').check();await page.getByLabel('Synthetic local fixture token').fill(actor.token);await b('Start the lab').click();await page.getByText('Internal lab · all content is fictional · Local HTTP backend',{exact:true}).waitFor();await b('Safety').click();await s().getByRole('heading',{name:'Hidden words'}).waitFor()}
 async function add(text){await s().getByLabel('New word or phrase').fill(text);await s().getByRole('button',{name:'Add',exact:true}).click()}
 async function shot(name){await page.screenshot({path:out+'/'+name+'.png',fullPage:true})}
 async function noOverflow(){assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))}
@@ -45,9 +45,9 @@ try{
  await b('Refresh preferences and list').click();await s().getByText('Blocked sender',{exact:true}).waitFor();assert.equal((await s().innerText()).includes(opaque),false);assert.equal((await s().innerText()).includes('lab_event_sender'),false);
  await b('Unblock').click();await b('Cancel').click();assert.equal(await b('Unblock').count(),1);
  await contrast();await shot('safety-block-en-dark-320');
- await b('عربي').click();await s().getByText('الكلمات المخفية',{exact:true}).waitFor();assert.equal(await page.locator('html').getAttribute('dir'),'rtl');await noOverflow();await contrast();await shot('safety-ar-dark-320');
+ await b('عربي · Switch to Arabic').click();await s().getByText('الكلمات المخفية',{exact:true}).waitFor();assert.equal(await page.locator('html').getAttribute('dir'),'rtl');await noOverflow();await contrast();await shot('safety-ar-dark-320');
  await page.getByLabel('المظهر',{exact:true}).selectOption('light');await page.setViewportSize({width:1440,height:960});await noOverflow();await contrast();await shot('safety-ar-light-1440');
- await b('EN').click();await b('Unblock').click();await b('Confirm unblock').click();await s().getByText('Block removed. Earlier messages will not return.').waitFor();assert.equal((await call(creator,'GET','/me/blocks')).items.length,0);
+ await b('EN · التبديل للإنجليزية').click();await b('Unblock').click();await b('Confirm unblock').click();await s().getByText('Block removed. Earlier messages will not return.').waitFor();assert.equal((await call(creator,'GET','/me/blocks')).items.length,0);
  await call(creator,'POST','/me/blocks/'+opaque+'/unblock',{},404);
  await s().getByRole('button',{name:'Remove Café'}).click();await s().getByRole('button',{name:'Remove سَيّء'}).click();await s().getByRole('button',{name:'Remove abcdefghijabcdefghijabcdefghijabcdefghij'}).click();
  const keys=[];await page.route('**/v1/me/safety',async route=>{if(route.request().method()!=='PATCH')return route.continue();keys.push(route.request().headers()['idempotency-key']);if(keys.length===1){assert.equal((await route.fetch()).status(),200);return route.abort('failed')}return route.continue()});

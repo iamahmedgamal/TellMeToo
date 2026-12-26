@@ -1,5 +1,9 @@
 # TellMeToo visual quality review — editorial conversation, not a template
 
+> **Historical checkpoint.** Evidence below is for the exact commits named
+> in this file only; it does not prove the current tree. Current state:
+> `HANDOFF.md`. Internal lab, synthetic data, no public launch.
+
 Exact reviewed integrated brand base `cb42981d65bfff696d6e5b04b1dde70944176bc9`. Approved identity remains cobalt #2748CF, ink #12151C, warm off-white #F7F7F2, cool grey #E4E8F0, deterministic vector mark/wordmark. No gradients, generated people/art, fake reactions or metric animations. Cobalt is reserved for action, selected controls and the single editorial edge; privacy/status use semantic labels and independent accessible colors.
 
 The before/after web evidence is from actual Chromium rendering of fictional local accounts (not design mockups). Review desktop 1440 and small mobile 320, Arabic RTL/English LTR, Light/Dark/System. Native recommendations are **source review only** until the final brand APK is built and visually inspected. No backend, auth, identity, product flow, privacy controls, version, packages, dependencies, workflow or deployment changes.

@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {composeHint} from '../src/compose.mjs';
+import {composeHint,guestVerifyHint,gateHint} from '../src/compose.mjs';
 
 const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
-const main=read('src/main.jsx'),guest=read('src/guest.jsx'),theme=read('src/theme.css'),style=read('src/style.css');
+const main=read('src/main.jsx'),guest=read('src/guest.jsx'),theme=read('src/theme.css'),style=read('src/style.css'),ux=read('src/ux.jsx'),index=read('index.html');
 
 test('compose hint names the first missing requirement; confession never needs consent',()=>{
  assert.equal(composeHint({text:'x',kind:'question',visibility:'private',anonymous:null}),'identity');
@@ -104,4 +104,55 @@ test('320px and keyboard CSS guards: wrapping nav labels, summary focus, no clip
  assert.ok(!theme.includes('.guest-form fieldset:disabled{opacity'),'disabled fieldset text stays readable');
  assert.ok(theme.includes('@media(forced-colors:active)'));
  assert.ok(theme.includes('.gate{padding-block-start:92px}'));
+});
+
+test('guest verify and lab gate name the first missing requirement',()=>{
+ assert.equal(guestVerifyHint({adult:false,rules:false,proof:''}),'adult');
+ assert.equal(guestVerifyHint({adult:true,rules:false,proof:'x'}),'rules');
+ assert.equal(guestVerifyHint({adult:true,rules:true,proof:'  '}),'proof');
+ assert.equal(guestVerifyHint({adult:true,rules:true,proof:'x',online:false}),'offline');
+ assert.equal(guestVerifyHint({adult:true,rules:true,proof:'x'}),null);
+ assert.equal(gateHint({checked:false,needsToken:true,token:''}),'adult');
+ assert.equal(gateHint({checked:true,needsToken:true,token:' '}),'token');
+ assert.equal(gateHint({checked:true,needsToken:false,token:''}),null);
+ assert.equal(gateHint({checked:true,needsToken:true,token:'x'}),null);
+ for(const [src,id] of [[guest,'guestVerifyHint'],[main,'gateHint']]){
+  assert.ok(src.includes(`id="${id}"`)&&src.includes('aria-live="polite"'),id+' live hint');
+  assert.ok(src.includes(`aria-describedby={`),id+' describedby wiring');
+ }
+});
+
+test('language toggle accessible name contains its visible label in both directions',()=>{
+ for(const src of [main,guest]){
+  assert.ok(src.includes("aria-label={ar?'EN · التبديل للإنجليزية':'عربي · Switch to Arabic'}"));
+ }
+ assert.ok(main.includes("aria-label={ar?'English · التبديل للإنجليزية':'العربية · Switch to Arabic'}"));
+});
+
+test('guest compose: skip link, suggestion keeps focus, counter is described',()=>{
+ assert.ok(guest.includes('className="skip-link" href="#guest-main"'));
+ assert.ok(guest.includes('id="guest-main" tabIndex={-1}'));
+ assert.ok(guest.includes('messageBox.current')&&guest.includes('setSelectionRange'),
+  'suggestion button unmounts after insert, so focus must move into the textarea');
+ assert.ok(guest.includes('aria-describedby="guestCharCount"'));
+ assert.ok(guest.includes('aria-expanded={confirmDelete}'));
+});
+
+test('member compose/inbox: dir=auto fields, counters, labelled inbox articles',()=>{
+ assert.ok(main.includes('<textarea dir="auto" aria-label={phrase("رسالتك","Your message")} aria-describedby="composeCharCount"'));
+ assert.ok(main.includes('aria-describedby="answerCharCount"'));
+ assert.ok(ux.includes('aria-describedby="invitationCharCount"'));
+ assert.ok(main.includes('<h3 className="sr-only">'),'inbox article heading for SR navigation');
+ assert.ok(main.includes('No loaded private messages right now.'));
+ assert.ok(main.includes('No loaded public-permitted questions right now.'));
+ assert.ok(main.includes('className="count-note" role="status"'),'filter result is announced');
+ assert.ok(main.includes('autoCapitalize="none"'),'username field must not autocapitalize');
+});
+
+test('shell: bilingual noscript, dark theme-color, stored language before paint',()=>{
+ assert.ok(index.includes('<p lang="en" dir="ltr">JavaScript must be enabled'));
+ assert.ok(index.includes('<p lang="ar" dir="rtl">'));
+ assert.ok(index.includes('media="(prefers-color-scheme: dark)" content="#12151C"'));
+ assert.ok(index.includes("localStorage.getItem('qna-lab-lang')==='en'"));
+ assert.ok(theme.includes('.char-count{font-variant-numeric:tabular-nums}'));
 });

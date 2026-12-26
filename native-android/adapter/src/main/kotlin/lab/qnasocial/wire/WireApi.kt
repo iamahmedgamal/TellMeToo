@@ -95,10 +95,12 @@ private fun inbox(o:JSONObject):InboxItem {
 }
 private fun publicAnswer(o:JSONObject):PublicAnswer {
     val m=inbox(o)
-    if(m.kind!="question"||m.visibility!="public"||m.status!="published"||m.moderation!="approved"||!m.consentToPublic||m.text==null||m.answer==null)throw ProtocolError()
+    // Local vals: no smart-cast reliance on another object's nullable properties.
+    val text=m.text; val answer=m.answer
+    if(m.kind!="question"||m.visibility!="public"||m.status!="published"||m.moderation!="approved"||!m.consentToPublic||text==null||answer==null)throw ProtocolError()
     val counts=o.getJSONObject("reactionCounts")
     // Deliberately project no internal fields (review, consent, identifier, receipt) into public view.
-    return PublicAnswer(m.id,m.text,m.sender,m.recipient,m.createdAt,m.answer,counts.getInt("heart"),counts.getInt("support"))
+    return PublicAnswer(m.id,text,m.sender,m.recipient,m.createdAt,answer,counts.getInt("heart"),counts.getInt("support"))
 }
 private fun event(o:JSONObject)=Event(o.getString("id"),o.getString("title"),o.getString("publicSlug"),o.getBoolean("active"),o.stringOrNull("selectedId"),o.getLong("createdAt"))
 private fun <T> page(o:JSONObject,parse:(JSONObject)->T):Page<T>{

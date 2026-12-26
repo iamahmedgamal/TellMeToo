@@ -41,6 +41,9 @@ function guestPrincipal(handle){
  return 'g:'+createHmac('sha256',macKey).update(JSON.stringify(['guest-abuse',handle])).digest('hex');
 }
 const day=()=>Math.floor(Date.now()/86400000);
+// Unauthenticated profile budget actor: per-source HMAC digest of the
+// CF-Connecting-IP source, never one shared 'public_profile' bucket.
+const publicProfileActor=(source='203.0.113.9')=>{const macKey=createHmac('sha256',Buffer.from(key,'hex')).update('qna-d1-digest-v1').digest();return 'public_profile:'+createHmac('sha256',macKey).update(JSON.stringify(['public_profile',source])).digest('hex').slice(0,16)};
 async function usage(actor,bucket){let r=await db.prepare('SELECT amount FROM usage WHERE day=? AND actor=? AND bucket=?').bind(day(),actor,bucket).first();return r?.amount??0}
 const hidden=(words,who='creator')=>ok(who,'/v1/me/safety','PATCH',{hiddenWords:words});
 try{
@@ -225,11 +228,11 @@ await test('validation types and decision order match backend errors',async()=>{
  assert.deepEqual([r.status,r.body.error],[409,'event_unavailable']);
 });
 await test('safety-word usernames do not burn safety reserve on public or guest routes',async()=>{
- let normal=await usage('global','normal'),safety=await usage('global','safety'),ops=await usage('public_profile','ops');
- assert.equal((await get(null,'/v1/profiles/export')).profile.username,'export');
+ let normal=await usage('global','normal'),safety=await usage('global','safety'),ops=await usage(publicProfileActor(),'ops');
+ assert.equal((await get(null,'/v1/profiles/export',{'CF-Connecting-IP':'203.0.113.9'})).profile.username,'export');
  assert.equal(await usage('global','normal'),normal+1);
  assert.equal(await usage('global','safety'),safety);
- assert.equal(await usage('public_profile','ops'),ops+1);
+ assert.equal(await usage(publicProfileActor(),'ops'),ops+1);
  await ok('delete','/v1/me/settings','PATCH',{allowGuest:true});
  let handle='guest-budget-handle-'+randomUUID();
  let token=(await ok(null,'/v1/guest/delete/challenge','POST',{adultProof:proof(handle)})).guestToken;

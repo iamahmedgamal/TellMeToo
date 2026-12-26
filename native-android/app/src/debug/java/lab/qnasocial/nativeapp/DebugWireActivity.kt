@@ -124,7 +124,8 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                     error?.let{LocalStatus(it,true)}
                     notice?.let{LocalStatus(it,false)}
-                    if(session==null){
+                    val client=api; val me=session
+                    if(me==null||client==null){
                         ConsentRow(adult,{adult=it},tr("18+ وموافق على اختبار اصطناعي","18+ and agree to synthetic testing"),!busy)
                         OutlinedTextField(tokenInput,{if(it.length<=2048)tokenInput=it},label={Text(tr("رمز حساب الاختبار","Synthetic bearer token"))},modifier=Modifier.fillMaxWidth(),visualTransformation=PasswordVisualTransformation(),singleLine=true,enabled=!busy)
                         Button(colors=brandActionColors(),onClick={
@@ -134,7 +135,6 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                             request{val serverSession=withContext(Dispatchers.IO){candidateApi.me()};api=candidateApi;session=serverSession;tokenInput="";tab=if(serverSession.role=="admin")WireTab.REVIEW else WireTab.INBOX;epoch++}
                         },enabled=adult&&tokenInput.isNotBlank()&&!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("تحقق من الحساب الاصطناعي","Verify fixture account"))}
                     }else{
-                        val client=api!!; val me=session!!
                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                             InitialAvatar(me.profile.displayName.ifBlank{me.profile.username})
                             Column(Modifier.weight(1f)){
@@ -207,9 +207,10 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                         OutlinedButton(onClick={request{withContext(Dispatchers.IO){client.follow(username,false,WireApi.key())};items=withContext(Dispatchers.IO){client.feed()}}},enabled=!busy&&username.isNotBlank(),modifier=Modifier.heightIn(min=48.dp)){Text(tr("إلغاء","Unfollow"))}
                                     }
                                     OutlinedButton(onClick={request{items=withContext(Dispatchers.IO){client.feed()} }},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("حمّل من الخادم","Load from server"))}
-                                    if(items==null) EmptyConversation(ConversationIcon.FEED,tr("لم يتم تحميل القائمة","Not loaded"),tr("حمّل من الخادم المحلي لما تكون جاهز.","Load from the local server when ready."))
-                                    else if(items!!.items.isEmpty())EmptyConversation(ConversationIcon.FEED,tr("لا توجد إجابات منشورة","No published answers"),tr("المنشور بعد المراجعة هيظهر هنا.","Reviewed public answers appear here."))
-                                    items?.items?.forEach{p->ConversationSurface{
+                                    val loadedFeed=items
+                                    if(loadedFeed==null) EmptyConversation(ConversationIcon.FEED,tr("لم يتم تحميل القائمة","Not loaded"),tr("حمّل من الخادم المحلي لما تكون جاهز.","Load from the local server when ready."))
+                                    else if(loadedFeed.items.isEmpty())EmptyConversation(ConversationIcon.FEED,tr("لا توجد إجابات منشورة","No published answers"),tr("المنشور بعد المراجعة هيظهر هنا.","Reviewed public answers appear here."))
+                                    loadedFeed?.items?.forEach{p->ConversationSurface{
                                         Text(p.recipient.displayName,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
                                         QuestionInset(tr("السؤال","Question"),p.text)
                                         Text(tr("الرد","Answer"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -220,7 +221,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                         TextButton(onClick={request{withContext(Dispatchers.IO){client.react(p.id,"heart",WireApi.key())};items=withContext(Dispatchers.IO){client.feed()}}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("تقدير","Heart"))}
                                         TextButton(onClick={request{withContext(Dispatchers.IO){client.report(p.id,"spam",WireApi.key())};items=withContext(Dispatchers.IO){client.feed()}}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("بلاغ اختبار","Test report"))}
                                     }}}
-                                    items?.nextCursor?.let{cursor->OutlinedButton(onClick={request{val more=withContext(Dispatchers.IO){client.feed(cursor)};items=Page(items!!.items+more.items,more.nextCursor)}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("المزيد","More"))}}
+                                    loadedFeed?.nextCursor?.let{cursor->OutlinedButton(onClick={request{val more=withContext(Dispatchers.IO){client.feed(cursor)};if(more.nextCursor==cursor)throw ProtocolError();items=items?.let{Page((it.items+more.items).distinctBy{row->row.id},more.nextCursor)}}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("المزيد","More"))}}
                                 }
                                 WireTab.SEND->{
                                     SectionHeading(tr("ابعت سؤال أو مصارحة","Ask or share privately"),tr("الخصوصية اختيارك؛ النشر محتاج موافقة ومراجعة.","Privacy is your choice; publication needs consent and review."))
@@ -290,7 +291,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                             confirmButton={TextButton(modifier=Modifier.heightIn(min=48.dp),onClick={blockConfirm=false;request{withContext(Dispatchers.IO){client.blockSender(m.id,WireApi.key())};items=withContext(Dispatchers.IO){client.inbox()}}}){Text(tr("حظر","Block"))}},
                                             dismissButton={TextButton(onClick={blockConfirm=false},modifier=Modifier.heightIn(min=48.dp)){Text(tr("إلغاء","Cancel"))}})
                                     }}}
-                                    items?.nextCursor?.let{cursor->OutlinedButton(onClick={request{val more=withContext(Dispatchers.IO){client.inbox(cursor)};items=Page(items!!.items+more.items,more.nextCursor)}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("المزيد","More"))}}
+                                    items?.nextCursor?.let{cursor->OutlinedButton(onClick={request{val more=withContext(Dispatchers.IO){client.inbox(cursor)};if(more.nextCursor==cursor)throw ProtocolError();items=items?.let{Page((it.items+more.items).distinctBy{row->row.id},more.nextCursor)}}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("المزيد","More"))}}
                                 }
                                 WireTab.EVENTS->{
                                     EditorialIntro(tr("غرفة الأسئلة","Creator room"),tr("السؤال مش بيظهر إلا بعد طلبك ومراجعة المنصة.","Display requires your request and platform review."))

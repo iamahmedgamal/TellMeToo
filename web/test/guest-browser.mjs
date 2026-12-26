@@ -7,10 +7,10 @@ const browser=await chromium.launch({headless:true,executablePath:process.env.CH
 const ctx=await browser.newContext({viewport:{width:320,height:780},colorScheme:'dark'}),ownerCtx=await browser.newContext({viewport:{width:1440,height:960}});
 const page=await ctx.newPage(),owner=await ownerCtx.newPage(),errors=[];for(const p of [page,owner])p.on('pageerror',e=>errors.push(e.message));
 const url=process.env.QA_URL||'http://127.0.0.1:4282',out=process.env.QA_OUTPUT||'evidence';await fs.mkdir(out,{recursive:true});
-const b=(p,n)=>p.getByRole('button',{name:n,exact:true});const enGuest=async()=>{if(await b(page,'EN').count())await b(page,'EN').click()};
+const b=(p,n)=>p.getByRole('button',{name:n,exact:true});const enGuest=async()=>{if(await b(page,'EN · التبديل للإنجليزية').count())await b(page,'EN · التبديل للإنجليزية').click()};
 const shot=(n,p=page)=>p.screenshot({path:out+'/'+n+'.png',fullPage:false});
 async function ownerLogin(){
- await owner.goto(url+'/?api=local');if(await b(owner,'English').count())await b(owner,'English').click();
+ await owner.goto(url+'/?api=local');if(await b(owner,'English · التبديل للإنجليزية').count())await b(owner,'English · التبديل للإنجليزية').click();
  await owner.getByRole('checkbox').check();await owner.getByLabel('Synthetic local fixture token').fill(creator.token);await b(owner,'Start the lab').click();
  await owner.getByText('Internal lab · all content is fictional · Local HTTP backend',{exact:true}).waitFor();
 }
@@ -53,7 +53,7 @@ try{
  console.log('PASS real private receipt status and confirmed deletion; recipient item removed');
  await openGuest();await verify(secondGuestProof);await page.getByRole('heading',{name:'Write your message'}).waitFor();await page.getByRole('radio',{name:'May be published after review'}).check();await page.getByLabel('Your message').fill('A public-permitted synthetic guest question');assert.equal(await b(page,'Send').isDisabled(),true);
  await page.getByLabel('I consent to possible publication only after recipient choice and review.').check();
- await b(page,'عربي').click();assert.equal(await page.locator('html').getAttribute('dir'),'rtl');await shot('guest-03-ar-dark-compose-320');await b(page,'إرسال').click();await page.getByRole('heading',{name:'السيرفر أكد استلام الرسالة'}).waitFor();await b(owner,'Refresh').click();await owner.getByText('A public-permitted synthetic guest question',{exact:true}).waitFor();assert.equal(await owner.locator('[data-inbox-group=public] .inbox').count(),1);assert.ok(await owner.locator('[data-inbox-group=public]').getByRole('button',{name:'Answer and request publication'}).count());
+ await b(page,'عربي · Switch to Arabic').click();assert.equal(await page.locator('html').getAttribute('dir'),'rtl');await shot('guest-03-ar-dark-compose-320');await b(page,'إرسال').click();await page.getByRole('heading',{name:'السيرفر أكد استلام الرسالة'}).waitFor();await b(owner,'Refresh').click();await owner.getByText('A public-permitted synthetic guest question',{exact:true}).waitFor();assert.equal(await owner.locator('[data-inbox-group=public] .inbox').count(),1);assert.ok(await owner.locator('[data-inbox-group=public]').getByRole('button',{name:'Answer and request publication'}).count());
  await page.setViewportSize({width:1440,height:960});await page.getByLabel('المظهر',{exact:true}).selectOption('light');await shot('guest-04-ar-light-receipt-1440');
  console.log('PASS actual guest public consent gate, Arabic RTL and review-only recipient question');
  assert.deepEqual(errors,[]);assert.ok(!observed.some(r=>r.auth));console.log('PASS no guest Authorization/account and no uncaught browser errors');

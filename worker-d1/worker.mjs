@@ -1,7 +1,8 @@
 /** Local-only D1 port. No external network, real identity, seed endpoint or deployment config. */
 const te=new TextEncoder(), td=new TextDecoder(), strictTd=new TextDecoder('utf-8',{fatal:true});
 const now=()=>Math.floor(Date.now()/1000);
-const BUDGET=Object.freeze({normal:6000,safety:1500,public_submit:80,guest_submit:200,guest_challenge:400});
+const BUDGET=Object.freeze({normal:6000,safety:1500,safety_actor:500,public_submit:80,guest_submit:200,guest_challenge:400});
+const RETENTION_SECONDS=7*86400;
 const bool=x=>typeof x==='boolean';
 const uuid=()=>crypto.randomUUID();
 const bad=(status,error)=>{throw Object.assign(new Error('rejected'),{status,error})};
@@ -78,7 +79,37 @@ class Store{
  }
  async cfg(){return await this.row('SELECT * FROM config WHERE id=1')}
  configDto(c){return {intakePaused:!!c.intake_paused,guestsPaused:!!c.guests_paused,publicationPaused:!!c.publication_paused}}
- async blocked(a,b){return !!await this.row('SELECT 1 FROM blocks WHERE (src=? AND dst=?) OR (src=? AND dst=?)',a,b,b,a)}
+ async blocked(a,b){if(a===b)return false;return !!await this.row('SELECT 1 FROM blocks WHERE (src=? AND dst=?) OR (src=? AND dst=?)',a,b,b,a)}
+ // One EXISTS query per exported row (page is capped at 20) instead of a
+ // query per masking reason: suspended sender (blocked principal, or a
+ // u: sender whose account is missing/inactive/not adult/terms), blocked
+ // pair, or reported by this recipient. Mirrors backend principal_suspended
+ // + blocked + report_keys exactly.
+ async exportMasked(q,id){
+  let sender=q.sender,me='u:'+id;
+  let r=await this.row(`SELECT (EXISTS(SELECT 1 FROM blocked_principals WHERE principal=?)
+   OR (substr(?,1,2)='u:' AND NOT EXISTS(SELECT 1 FROM accounts WHERE id=substr(?,3) AND active=1 AND adult_verified=1 AND terms_accepted=1))
+   OR (?<>? AND EXISTS(SELECT 1 FROM blocks WHERE (src=? AND dst=?) OR (src=? AND dst=?)))
+   OR EXISTS(SELECT 1 FROM report_keys WHERE actor=? AND target_id=?)) AS masked`,
+   sender,sender,sender,sender,me,sender,me,me,sender,id,q.id);
+  return !!r.masked;
+ }
+ purgeExpired(){
+  // Bounded retention sweep queued into the same revision-guarded batch as
+  // the request writes (backend purge_expired parity). Idempotency receipts
+  // (encrypted responses can embed receipt/guest tokens or private settings)
+  // live 7 days, matching guest receipt TTL; expired receipt/guest-token rows
+  // and week-old usage counters go too. Moderation cases/audit/block
+  // tombstones are safety records with no lab retention period yet and are
+  // deliberately not swept. In the mutation path this is queued before the
+  // route writes, so an expired idem row is deleted
+  // before its replacement insert in the same batch.
+  let t=now();
+  this.add('DELETE FROM idem WHERE created<?',t-RETENTION_SECONDS);
+  this.add('DELETE FROM receipts WHERE expires<=?',t);
+  this.add('DELETE FROM used_guest_tokens WHERE expires<=?',t);
+  this.add('DELETE FROM usage WHERE day<?',Math.floor(t/86400)-7);
+ }
  async prof(username){check(typeof username==='string',404,'profile_not_found');const p=await this.row(`SELECT p.* FROM profiles p JOIN accounts a ON a.id=p.uid WHERE username=? AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||p.uid)`,username);check(p,404,'profile_not_found');return p}
  pd(p){return {id:p.uid,username:p.username,displayName:p.display_name,avatar:p.avatar,bio:p.bio}}
  settings(p){return {allowAnonymous:!!p.allow_anonymous,allowGuest:!!p.allow_guest,acceptQuestions:!!p.accept_questions}}
@@ -191,7 +222,15 @@ async function route(s,a,req,url,b){
 
 
  if(m==='PATCH'&&path==='/v1/me/profile')return s.patchProfile(id,b);
- if(m==='GET'&&path==='/v1/me/export')return {account:await s.me(id),...await s.page(url,id,'export','SELECT * FROM questions WHERE ((recipient=? AND recipient_filtered=0) OR sender=?) AND seq<? ORDER BY seq DESC LIMIT ?',[id,p],async q=>({...await s.dto(q,q.recipient===id&&q.status==='held'),...(q.recipient_filtered?{status:'pending',moderation:'screened'}:{}),direction:q.recipient===id?'received':'sent'}))};
+ if(m==='GET'&&path==='/v1/me/export')return {account:await s.me(id),...await s.page(url,id,'export','SELECT * FROM questions WHERE ((recipient=? AND recipient_filtered=0) OR sender=?) AND seq<? ORDER BY seq DESC LIMIT ?',[id,p],async q=>{
+  // Received content the inbox hides (held, hidden/rejected, reported by
+  // this recipient, blocked pair, suspended sender) stays masked in export
+  // too; export never resurrects blocked or moderation-hidden private text.
+  // Row metadata/direction remain; sent rows are the author's own copy.
+  let received=q.recipient===id;
+  let masked=received&&(['held','hidden','rejected'].includes(q.status)||await s.exportMasked(q,id));
+  return {...await s.dto(q,masked),...(q.recipient_filtered?{status:'pending',moderation:'screened'}:{}),direction:received?'received':'sent'};
+ })};
  if(m==='POST'&&path==='/v1/me/delete')return s.deleteAccount(id,b);
  if(m==='POST'&&(x=path.match(/^\/v1\/questions\/([^/]+)\/delete$/)))return s.deleteMessage(id,x[1],b);
  if(m==='POST'&&(x=path.match(/^\/v1\/questions\/([^/]+)\/react$/)))return s.react(id,x[1],b);
@@ -210,7 +249,14 @@ async function route(s,a,req,url,b){
 }
 let attemptSlot=-1,attemptNormal=0,attemptSafety=0;
 function attempt(safety){let slot=Math.floor(now()/60);if(slot!==attemptSlot){attemptSlot=slot;attemptNormal=0;attemptSafety=0}if(safety){check(attemptSafety<500,429,'request_attempt_capacity');attemptSafety++}else{check(attemptNormal<2000,429,'request_attempt_capacity');attemptNormal++}}
-async function readCommit(s,revision,actor,safety,out){await s.use('global',safety?'safety':'normal',safety?BUDGET.safety:BUDGET.normal);if(!safety)await s.use(actor,'ops',160);try{await s.db.batch([s.stmt('UPDATE revision SET rev=CASE WHEN rev=? THEN rev ELSE -1 END WHERE id=1',revision),...s.w])}catch(e){if(await s.rev()!==revision)bad(409,'retry_conflict');if(String(e?.message||'').includes('usage_limit'))bad(429,'quota_exhausted');bad(503,'storage_unavailable')}return json(out)}
+// Unauthenticated read budgets are keyed per source+object, never one shared
+// bucket: a third party must not exhaust the daily allowance for every
+// profile/OBS/receipt viewer (backend client_address parity). On Cloudflare
+// CF-Connecting-IP is set/overwritten by the edge, so a client cannot spoof
+// it through the edge; X-Forwarded-For is deliberately never trusted. The
+// raw source is only ever HMAC-digested into the usage actor, never stored.
+function sourceOf(req){let ip=req.headers.get('CF-Connecting-IP')||'';return /^[0-9a-fA-F.:]{3,45}$/.test(ip)?ip:'local'}
+async function readCommit(s,revision,actor,safety,out){s.purgeExpired();await s.use('global',safety?'safety':'normal',safety?BUDGET.safety:BUDGET.normal);await s.use(actor,safety?'safety_ops':'ops',safety?BUDGET.safety_actor:160);try{await s.db.batch([s.stmt('UPDATE revision SET rev=CASE WHEN rev=? THEN rev ELSE -1 END WHERE id=1',revision),...s.w])}catch(e){if(await s.rev()!==revision)bad(409,'retry_conflict');if(String(e?.message||'').includes('usage_limit'))bad(429,'quota_exhausted');bad(503,'storage_unavailable')}return json(out)}
 export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  // This gate has NO production verifier path. Fixture tokens are stored hashed and expire.
  if(env.QNA_LOCAL_SYNTHETIC_ONLY!=='explicit-local-test'||!env.DB||!(/^[0-9a-f]{64}$/.test(env.QNA_LOCAL_KEY||'')))return json({error:'not_available'},404);
@@ -223,10 +269,10 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  check(url.pathname.length<=400&&url.search.length<=4096&&!url.hash,400,'invalid_path');let qs=[...url.searchParams.keys()];check(qs.length<=6&&new Set(qs).size===qs.length,400,'invalid_query');let requestedLimit=url.searchParams.get('limit');if(requestedLimit)check(/^[+-]?\d+$/.test(requestedLimit.trim())&&Number(requestedLimit)>=1&&Number(requestedLimit)<=20,400,'invalid_limit');
  let s=new Store(env.DB,await crypt(env.QNA_LOCAL_KEY),verifyFixture);
  let revision=await s.rev(),b={};
- let obs=url.pathname.match(/^\/v1\/obs\/([^/]+)$/);if(read&&obs){let out=await s.obs(obs[1]);return await readCommit(s,revision,'obs:'+await s.c.digest(obs[1]),false,out)}
+ let obs=url.pathname.match(/^\/v1\/obs\/([^/]+)$/);if(read&&obs){let out=await s.obs(obs[1]);return await readCommit(s,revision,'obs:'+(await s.c.digest(['obs',obs[1],sourceOf(req)])).slice(0,16),false,out)}
  let a=null;
  let guestRoute=url.pathname.match(/^\/v1\/guest\/([^/]+)(\/challenge)?$/),receiptRoute=url.pathname.match(/^\/v1\/receipts\/([^/]+)(\/delete)?$/),profileRoute=url.pathname.match(/^\/v1\/profiles\/([^/]+)(\/answers)?$/);
- if(read){let out,readActor,readSafety=isSafety;if(receiptRoute&&!receiptRoute[2]){readSafety=false;out=await s.receipt(receiptRoute[1]);readActor='receipt:'+await s.c.digest(receiptRoute[1])}else if(profileRoute&&!req.headers.has('Authorization')){readSafety=false;if(profileRoute[2]){let principal=await s.guestPrincipal(req.headers.get('X-Adult-Guest-Proof'));let profile=await s.prof(profileRoute[1]);readActor=principal;check(!await s.blocked(principal,'u:'+profile.uid)&&!await s.row('SELECT 1 FROM blocked_principals WHERE principal=?',principal),404,'profile_not_found');out=await s.page(url,principal,'answers:'+profile.uid,`SELECT q.* FROM questions q WHERE q.recipient=? AND ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[profile.uid,'-',principal,principal],q=>s.dto(q))}else {let profile=await s.prof(profileRoute[1]);readActor='public_profile';out={profile:s.pd(profile),...s.settings(profile),allowGuest:!!profile.allow_guest&&!(await s.cfg()).guests_paused,following:false}}}else {a=await s.auth(req);readActor='u:'+a.id;out=await route(s,a,req,url,b)}return await readCommit(s,revision,readActor,readSafety,out)}
+ if(read){let out,readActor,readSafety=isSafety;if(receiptRoute&&!receiptRoute[2]){readSafety=false;out=await s.receipt(receiptRoute[1]);readActor='receipt:'+(await s.c.digest(['receipt',receiptRoute[1],sourceOf(req)])).slice(0,16)}else if(profileRoute&&!req.headers.has('Authorization')){readSafety=false;if(profileRoute[2]){let principal=await s.guestPrincipal(req.headers.get('X-Adult-Guest-Proof'));let profile=await s.prof(profileRoute[1]);readActor=principal;check(!await s.blocked(principal,'u:'+profile.uid)&&!await s.row('SELECT 1 FROM blocked_principals WHERE principal=?',principal),404,'profile_not_found');out=await s.page(url,principal,'answers:'+profile.uid,`SELECT q.* FROM questions q WHERE q.recipient=? AND ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[profile.uid,'-',principal,principal],q=>s.dto(q))}else {let profile=await s.prof(profileRoute[1]);readActor='public_profile:'+(await s.c.digest(['public_profile',sourceOf(req)])).slice(0,16);out={profile:s.pd(profile),...s.settings(profile),allowGuest:!!profile.allow_guest&&!(await s.cfg()).guests_paused,following:false}}}else {a=await s.auth(req);readActor='u:'+a.id;out=await route(s,a,req,url,b)}return await readCommit(s,revision,readActor,readSafety,out)}
  let key=req.headers.get('Idempotency-Key');
  check((req.headers.get('Content-Type')||'').split(';')[0]==='application/json',415,'json_required');let reader=req.body?.getReader();if(reader){let parts=[],n=0;for(;;){let {done,value}=await reader.read();if(done)break;n+=value.length;if(n>8192){await reader.cancel();bad(413,'request_size')}parts.push(value)}let data=new Uint8Array(n),off=0;for(let r of parts){data.set(r,off);off+=r.length}check(n>0,413,'request_size');try{b=JSON.parse(strictTd.decode(data))}catch{bad(400,'invalid_body')}}else bad(413,'request_size');
  let actor,rpath=m+' '+url.pathname,run,guestCap,budgetSafety=isSafety;
@@ -245,10 +291,16 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
    const replay=await s.c.unbox(winner.response,aad);check(await s.rev()===replayRev,409,'retry_conflict');return json(replay)
  }
  let prior=await s.row('SELECT * FROM idem WHERE actor=? AND route=? AND key=?',actor,rpath,key);
+ // Retention: an idem receipt older than 7 days is expired (backend purges
+ // before lookup), so it neither replays nor conflicts; purgeExpired()
+ // below deletes it in the same batch, before the replacement insert.
+ if(prior&&prior.created<now()-RETENTION_SECONDS)prior=null;
  if(prior){check(prior.digest===digest,409,'idempotency_key_reused');let out=await s.c.unbox(prior.response,aad);if(revision!==await s.rev())return await replayCommitted();return json(out)}
  let safety=budgetSafety;
- try{check(await s.count('SELECT count(*) FROM idem')<(safety?30000:20000),429,'receipt_capacity');
- await s.use('global',safety?'safety':'normal',safety?BUDGET.safety:BUDGET.normal);if(!safety)await s.use(actor,'ops',160);
+ try{s.purgeExpired();check(await s.count('SELECT count(*) FROM idem WHERE created>=?',now()-RETENTION_SECONDS)<(safety?30000:20000),429,'receipt_capacity');
+ // Per-actor caps on both buckets: one account/source cannot drain the
+ // shared safety reserve that reports/blocks/deletes/admin rely on.
+ await s.use('global',safety?'safety':'normal',safety?BUDGET.safety:BUDGET.normal);await s.use(actor,safety?'safety_ops':'ops',safety?BUDGET.safety_actor:160);
  let out=await run();
  s.add('INSERT INTO idem VALUES(?,?,?,?,?,?)',actor,rpath,key,digest,await s.c.box(out,aad),now());
  // D1 batch is transactional; negative revision violates CHECK and rolls back every statement.

@@ -3,6 +3,7 @@ const GOOGLE_JWKS = 'https://www.googleapis.com/service_accounts/v1/jwk/secureto
 const ALG = {name:'RSASSA-PKCS1-v1_5', hash:'SHA-256'} as const;
 const KID = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_TOKEN = 16384;
+const MAX_JWKS_BYTES = 65536;
 type Failure = 'invalid-token' | 'keys-unavailable';
 export class FirebaseAuthError extends Error {
   readonly code: Failure;
@@ -16,6 +17,17 @@ export interface FirebaseVerifierOptions {
   /** Dependency injection only: never sourced from HTTP request or token header. */
   fetcher?: typeof fetch;
   now?: () => number;
+  /**
+   * Tolerated issuer-clock lead for iat/auth_time only, integer 0..300, default 0.
+   * Never extends exp: an expired token stays expired regardless of skew.
+   */
+  clockSkewSeconds?: number;
+  /**
+   * Maximum exp-iat, integer 60..7200, default 3900. Firebase ID tokens live
+   * one hour; a longer-lived token is mis-issued or forged for replay and is
+   * rejected even if its signature and exp are otherwise valid.
+   */
+  maxTokenLifetimeSeconds?: number;
 }
 function invalid(): never { throw new FirebaseAuthError('invalid-token'); }
 function unavailable(): never { throw new FirebaseAuthError('keys-unavailable'); }
@@ -33,9 +45,88 @@ function bytes(s: string): Uint8Array<ArrayBuffer> {
     return out;
   } catch { return invalid(); }
 }
+/**
+ * JSON.parse is last-key-wins, so a token carrying two "aud" (or "kid",
+ * "sign_in_provider") members could mean different things to different
+ * parsers. Reject duplicate keys at every object level, comparing decoded
+ * keys so "aud" and "au\u0064" still collide. "__proto__" is rejected
+ * outright. Structural only; JSON.parse remains the syntax authority.
+ */
+function assertNoDuplicateKeys(text: string, fail: () => never): void {
+  let i = 0;
+  const ws = () => { while (i < text.length && ' \t\n\r'.includes(text[i])) i++; };
+  const string = (): string => {
+    if (text[i] !== '"') fail();
+    i++;
+    let out = '';
+    while (i < text.length) {
+      const ch = text[i++];
+      if (ch === '"') return out;
+      if (ch < ' ') fail();
+      if (ch !== '\\') { out += ch; continue; }
+      const esc = text[i++];
+      const simple: Record<string, string> = {'"':'"', '\\':'\\', '/':'/', b:'\b', f:'\f', n:'\n', r:'\r', t:'\t'};
+      if (esc === 'u') {
+        const hex = text.slice(i, i + 4);
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail();
+        out += String.fromCharCode(parseInt(hex, 16));
+        i += 4;
+      } else if (esc in simple) out += simple[esc];
+      else fail();
+    }
+    return fail();
+  };
+  const value = (depth: number): void => {
+    if (depth > 64) fail();
+    ws();
+    const ch = text[i];
+    if (ch === '{') {
+      i++; ws();
+      const seen = new Set<string>();
+      if (text[i] === '}') { i++; return; }
+      for (;;) {
+        ws();
+        const key = string();
+        if (key === '__proto__' || seen.has(key)) fail();
+        seen.add(key);
+        ws();
+        if (text[i++] !== ':') fail();
+        value(depth + 1);
+        ws();
+        if (text[i] === ',') { i++; continue; }
+        if (text[i++] === '}') return;
+        fail();
+      }
+    } else if (ch === '[') {
+      i++; ws();
+      if (text[i] === ']') { i++; return; }
+      for (;;) {
+        value(depth + 1);
+        ws();
+        if (text[i] === ',') { i++; continue; }
+        if (text[i++] === ']') return;
+        fail();
+      }
+    } else if (ch === '"') string();
+    else if (text.startsWith('true', i)) i += 4;
+    else if (text.startsWith('false', i)) i += 5;
+    else if (text.startsWith('null', i)) i += 4;
+    else {
+      const match = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(text.slice(i));
+      if (!match) fail();
+      i += match[0].length;
+    }
+  };
+  value(0);
+  ws();
+  if (i !== text.length) fail();
+}
 function json(s: string): Record<string, unknown> {
-  try { return object(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes(s)))); }
-  catch { return invalid(); }
+  try {
+    const text = new TextDecoder('utf-8',{fatal:true}).decode(bytes(s));
+    assertNoDuplicateKeys(text, invalid);
+    return object(JSON.parse(text));
+  } catch { return invalid(); }
 }
 function seconds(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) invalid();
@@ -47,6 +138,33 @@ export function extractBearer(headers: Headers): string {
   if (!match || match[1].length > MAX_TOKEN) invalid();
   return match[1];
 }
+/**
+ * Revocation cutoff for the caller, who owns the account row: reject a token
+ * whose auth_time predates the account's tokensValidAfter (set on suspension,
+ * deletion, incident, forced re-authentication). A verified ID token is a
+ * bearer credential replayable until exp, so signature validity alone never
+ * proves the session is still welcome. null/undefined/0 means no cutoff;
+ * any other malformed cutoff fails closed instead of silently passing.
+ */
+export function assertAuthNotRevoked(identity: FirebaseIdentity, tokensValidAfterMs: number | null | undefined): void {
+  if (tokensValidAfterMs === null || tokensValidAfterMs === undefined || tokensValidAfterMs === 0) return;
+  if (!Number.isSafeInteger(identity?.authTime) || !Number.isFinite(tokensValidAfterMs) || tokensValidAfterMs < 0) invalid();
+  if (identity.authTime * 1000 < tokensValidAfterMs) invalid();
+}
+/**
+ * Fresh-authentication gate for destructive/privileged routes (account
+ * deletion, private-data export, admin actions): auth_time, not iat, must be
+ * within maxAgeSeconds. Ordinary routes must not use this; a refreshed ID
+ * token legitimately carries an old auth_time.
+ */
+export function assertFreshAuth(identity: FirebaseIdentity, maxAgeSeconds: number, nowMs: number = Date.now()): void {
+  if (!Number.isSafeInteger(maxAgeSeconds) || maxAgeSeconds < 0 || maxAgeSeconds > 86400 || !Number.isFinite(nowMs)) {
+    throw new Error('Invalid fresh-auth policy');
+  }
+  if (!Number.isSafeInteger(identity?.authTime)) invalid();
+  const nowSec = Math.floor(nowMs / 1000);
+  if (identity.authTime - nowSec > 300 || nowSec - identity.authTime > maxAgeSeconds) invalid();
+}
 /** Respect authoritative cache lifetime minus HTTP Age. Never use expired cache on error. */
 function maxAge(response: Response): number {
   const cache=response.headers.get('Cache-Control') || '';
@@ -56,8 +174,34 @@ function maxAge(response: Response): number {
   const ageSec=age === null ? 0 : /^\d+$/.test(age) ? Number(age) : Infinity;
   return match ? Math.max(0, Math.min(86400, Number(match[1])-ageSec))*1000 : 0;
 }
+/** Read at most MAX_JWKS_BYTES; do not buffer an unbounded body before checking size. */
+async function readCapped(response: Response): Promise<string> {
+  if (!response.body) {
+    const raw = await response.text();
+    if (raw.length > MAX_JWKS_BYTES) unavailable();
+    return raw;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > MAX_JWKS_BYTES) { await reader.cancel().catch(() => {}); unavailable(); }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.length; }
+  try { return new TextDecoder('utf-8',{fatal:true}).decode(body); } catch { return unavailable(); }
+}
 export function createFirebaseVerifier(opts: FirebaseVerifierOptions) {
   if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(opts.projectId)) throw new Error('Invalid configured project ID');
+  const clockSkew = opts.clockSkewSeconds ?? 0;
+  if (!Number.isSafeInteger(clockSkew) || clockSkew < 0 || clockSkew > 300) throw new Error('Invalid clock skew');
+  const maxLifetime = opts.maxTokenLifetimeSeconds ?? 3900;
+  if (!Number.isSafeInteger(maxLifetime) || maxLifetime < 60 || maxLifetime > 7200) throw new Error('Invalid max token lifetime');
   const issuer=`https://securetoken.google.com/${opts.projectId}`;
   const fetcher=opts.fetcher ?? fetch;
   const now=opts.now ?? Date.now;
@@ -71,18 +215,27 @@ export function createFirebaseVerifier(opts: FirebaseVerifierOptions) {
     inFlight=(async()=>{
       try {
         const start=now();
+        if (!Number.isFinite(start)) unavailable();
         const response=await fetcher(GOOGLE_JWKS,{redirect:'error',headers:{Accept:'application/json'},signal:AbortSignal.timeout(5000)});
         if(!response.ok) unavailable();
-        const raw=await response.text();
-        if(raw.length>65536) unavailable();
+        const raw=await readCapped(response);
+        assertNoDuplicateKeys(raw, unavailable);
         const doc=object(JSON.parse(raw));
         if(!Array.isArray(doc.keys) || doc.keys.length===0 || doc.keys.length>32) unavailable();
         const keys=new Map<string,CryptoKey>();
         for(const val of doc.keys){
           const k=object(val);
           if(typeof k.kid!=='string' || !KID.test(k.kid) || keys.has(k.kid) || k.kty!=='RSA' || (k.alg!==undefined&&k.alg!=='RS256') || (k.use!==undefined&&k.use!=='sig') || typeof k.n!=='string' || typeof k.e!=='string') unavailable();
+          if(k.key_ops!==undefined && (!Array.isArray(k.key_ops) || k.key_ops.length===0 || !k.key_ops.every(op=>op==='verify'))) unavailable();
           const modulus=bytes(k.n);
-          if(modulus.length<256 || modulus[0]===0 || (modulus.length===256 && modulus[0]<128) || modulus.length>1024) unavailable();
+          if(modulus.length<256 || modulus[0]===0 || (modulus.length===256 && modulus[0]<128) || modulus.length>1024 || modulus[modulus.length-1]%2===0) unavailable();
+          // Exponent must be canonical, odd and >= 3 (Google sends 65537);
+          // e=1 or an even exponent would make verification forgeable.
+          const exponent=bytes(k.e);
+          if(exponent.length>8 || exponent[0]===0 || exponent[exponent.length-1]%2===0) unavailable();
+          let eValue=0n;
+          for(const byte of exponent) eValue=(eValue<<8n)|BigInt(byte);
+          if(eValue<3n) unavailable();
           const imported=await crypto.subtle.importKey('jwk',{kty:'RSA',n:k.n,e:k.e,alg:'RS256',ext:true,key_ops:['verify']},ALG,false,['verify']);
           keys.set(k.kid,imported);
         }
@@ -114,11 +267,17 @@ export function createFirebaseVerifier(opts: FirebaseVerifierOptions) {
     if(typeof token!=='string' || token.length>MAX_TOKEN) invalid();
     const p=token.split('.'); if(p.length!==3) invalid();
     const h=json(p[0]), c=json(p[1]);
-    if(h.alg!=='RS256'||typeof h.kid!=='string'||!KID.test(h.kid)|| (h.typ!==undefined&&h.typ!=='JWT') || ['crit','jku','jwk','x5u','x5c','b64'].some(x=>Object.hasOwn(h,x))) invalid();
+    // Header allowlist: Firebase sends exactly alg/kid/typ. Anything else
+    // (crit, jku, jwk, x5u, x5c, cty, b64, ...) is rejected, never ignored.
+    if(Object.keys(h).some(x=>x!=='alg'&&x!=='kid'&&x!=='typ') || h.alg!=='RS256' || typeof h.kid!=='string' || !KID.test(h.kid) || h.typ!=='JWT') invalid();
     // Untrusted claims are checked before outbound key retrieval only to reject cheaply.
-    if(c.iss!==issuer || c.aud!==opts.projectId || typeof c.sub!=='string' || c.sub.length===0 || c.sub.length>128 || /[\u0000-\u001f\u007f]/.test(c.sub) || (c.user_id!==undefined&&c.user_id!==c.sub)) invalid();
+    if(c.iss!==issuer || c.aud!==opts.projectId || typeof c.sub!=='string' || c.sub.length===0 || c.sub.length>128 || /[\u0000-\u0020\u007f]/.test(c.sub) || (c.user_id!==undefined&&c.user_id!==c.sub)) invalid();
     const issuedAt=seconds(c.iat),expiresAt=seconds(c.exp),authTime=seconds(c.auth_time);
-    const temporal=()=>{const t=Math.floor(now()/1000); if(issuedAt>t||authTime>t||authTime>issuedAt||expiresAt<=t||expiresAt<=issuedAt)invalid();};
+    if(expiresAt-issuedAt>maxLifetime) invalid();
+    const temporal=()=>{
+      const t=Math.floor(now()/1000);
+      if(!Number.isFinite(t) || issuedAt>t+clockSkew || authTime>t+clockSkew || authTime>issuedAt || expiresAt<=t || expiresAt<=issuedAt) invalid();
+    };
     temporal();
     const signature=bytes(p[2]);
     const publicKey=await key(h.kid);
@@ -129,7 +288,9 @@ export function createFirebaseVerifier(opts: FirebaseVerifierOptions) {
     if(!verified)invalid(); temporal();
     const firebase=c.firebase===undefined?null:object(c.firebase);
     if(firebase?.tenant!==undefined) invalid(); // this verifier is for the explicitly configured non-tenant project only
-    const provider=typeof firebase?.sign_in_provider==='string'?firebase.sign_in_provider:null;
+    const rawProvider=firebase?.sign_in_provider;
+    if(rawProvider!==undefined && (typeof rawProvider!=='string' || rawProvider.length===0 || rawProvider.length>128 || /[\u0000-\u0020\u007f]/.test(rawProvider))) invalid();
+    const provider=typeof rawProvider==='string'?rawProvider:null;
     return Object.freeze({uid:c.sub,authTime,issuedAt,expiresAt,provider});
   };
 }

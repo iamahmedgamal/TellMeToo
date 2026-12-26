@@ -1,5 +1,13 @@
 {
-  // TEMPLATE ONLY: copy privately, fill actual owner-approved IDs. Do not run deploy.
+  // TEMPLATE ONLY — placeholders, intentionally NOT deployable.
+  // Copy to a private untracked file, fill owner-approved values from the
+  // private inventory, never commit the filled copy. See STAGING-SETUP.md.
+  // The d1_databases entry only tells the CLI which database migrations
+  // target; it becomes a deployed Worker binding only if a Worker is
+  // deployed with this config, which the staging guide never authorises.
+  // Keep workers_dev/preview_urls false, add no routes/domains/triggers,
+  // and keep "main" pointing at the deny-all placeholder until Ahmed
+  // explicitly authorises a staging Worker deploy as its own step.
   "name": "<STAGING_WORKER_NAME>",
   "account_id": "<APPROVED_CLOUDFLARE_ACCOUNT_ID>",
   "main": "<DENY_ALL_PLACEHOLDER_ENTRY>",

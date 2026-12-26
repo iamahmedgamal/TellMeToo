@@ -2,14 +2,14 @@
 
 > **الحالة: مسودة داخلية، ليست منشورة وليست سارية.** TellMeToo حاليًا نموذج داخلي
 > ببيانات تجريبية (synthetic) فقط؛ لا توجد خدمة عامة ولا حسابات حقيقية ولا مستخدمون
-> حقيقيون. هذه المسودة تصف ما يفعله الكود فعلًا عند `f10e41c` (2026-12-26)، وتُعلَّم
+> حقيقيون. هذه المسودة تصف ما يفعله الكود فعلًا (كُتبت عند `f10e41c` ورُوجعت عند `e94a25a`، 2026-12-26)، وتُعلَّم
 > كل نقطة لم تُحسم بعد بـ **TODO (قرار المشغّل/أحمد)**. لا تُنشر قبل حسم كل TODO ومراجعة
 > قانونية مناسبة.
 >
 > **Status: internal draft, not published and not in effect.** TellMeToo is currently an
 > internal prototype with synthetic data only; there is no public service, no real
-> accounts and no real users. This draft describes what the code actually does at
-> `f10e41c` (2026-12-26); every undecided point is marked **TODO (operator/Ahmed
+> accounts and no real users. This draft describes what the code actually does (written at `f10e41c`,
+> re-checked at `e94a25a`, 2026-12-26); every undecided point is marked **TODO (operator/Ahmed
 > decision)**. Do not publish before every TODO is resolved and appropriately reviewed.
 
 ---
@@ -85,16 +85,23 @@
   يعيد ما أُخفي.
 
 ### 7. الاحتفاظ
-الكود الحالي **لا يحذف تلقائيًا بعد مدة**: الرسائل والبلاغات وسجل التدقيق
-وعدّادات الاستخدام تبقى حتى تحذفها أنت أو يُحذف الحساب (انظر
-[ACCOUNT-DELETION.md](ACCOUNT-DELETION.md))، باستثناء إيصال الضيف الذي تنتهي
-صلاحيته بعد 7 أيام. **TODO (قرار المشغّل/أحمد):** مدد احتفاظ محددة لكل نوع
-(رسائل محتجزة/مرفوضة، حالات مغلقة، سجل تدقيق، عدّادات، سجلات منع التكرار)
-وآلية حذف تلقائي، قبل أي تجربة بمستخدمين حقيقيين. لا تُنشر مدد غير مطبقة.
+في الخادم المرجعي (backend) يوجد مسح احتفاظ محدود يعمل مع الطلبات: سجلات منع
+التكرار الأقدم من 7 أيام، وإيصالات الضيف ورموز الضيف المنتهية، وعدّادات
+الاستخدام الأقدم من أسبوع تُحذف تلقائيًا. ما عدا ذلك **لا حذف تلقائيًا بعد
+مدة**: الرسائل وحالات الإشراف (مفتوحة أو مغلقة) وسجل التدقيق وعلامات الحظر/
+الإيقاف تبقى حتى تحذفها أنت أو يُحذف الحساب (انظر
+[ACCOUNT-DELETION.md](ACCOUNT-DELETION.md)). ملحوظة صدق: نسخة Worker/D1 لم
+تستلم بعد مسح الاحتفاظ هذا ولا إخفاء التصدير الكامل في §8؛ قبل أي تجربة
+بمستخدمين حقيقيين يجب إغلاق هذا الفارق في النسخة التي تخدم فعليًا وإعادة
+التحقق من هذا النص عليها. **TODO (قرار المشغّل/أحمد):** مدد احتفاظ محددة
+لحالات الإشراف وسجل التدقيق وعلامات الحظر/الإيقاف ثم حذفها تلقائيًا، ومدة
+بقاء المحذوف في أي نسخ احتياطية مستقبلية. لا تُنشر مدد غير مطبقة.
 
 ### 8. حقوقك في النموذج الحالي
 - **تصدير بياناتك** من داخل الحساب (صفحات متتابعة: حسابك ورسائلك المرسلة
-  والمستلمة؛ الرسائل المحتجزة الواردة لا يظهر نصها حتى في التصدير).
+  والمستلمة؛ وما يخفيه صندوقك من الوارد — محتجَز أو مخفي/مرفوض أو من مرسل
+  محظور/موقوف أو أبلغت عنه — يبقى نصه مخفيًا في التصدير أيضًا، فالتصدير ليس
+  طريقًا للعودة إلى نص خاص أخفاه الإشراف أو الحظر).
 - **حذف رسالة** أنت مرسلها أو مستقبِلها، أو سحب رسالة ضيف بالإيصال خلال 7 أيام.
 - **حذف الحساب** بنفسك من داخل الحساب — التفاصيل والحدود في
   [ACCOUNT-DELETION.md](ACCOUNT-DELETION.md).
@@ -198,17 +205,27 @@ identifiers.
   sender; unblocking never restores what was hidden.
 
 ### 7. Retention
-The current code **does not auto-delete after a period**: messages, reports,
-the audit log and usage counters remain until you delete them or the account is
-deleted (see [ACCOUNT-DELETION.md](ACCOUNT-DELETION.md)), except guest receipts,
-which expire after 7 days. **TODO (operator/Ahmed decision):** concrete
-retention periods per record type (held/rejected messages, closed cases, audit
-log, counters, idempotency records) plus an automatic purge mechanism, before
-any pilot with real users. Do not publish periods that are not implemented.
+The reference backend runs a bounded retention sweep with requests:
+idempotency records older than 7 days, expired guest receipts and guest
+tokens, and usage counters older than a week are deleted automatically.
+Beyond that there is **no auto-deletion after a period**: messages,
+moderation cases (open or closed), the audit log and block/suspension
+tombstones remain until you delete them or the account is deleted (see
+[ACCOUNT-DELETION.md](ACCOUNT-DELETION.md)). Honesty note: the Worker/D1
+implementation received this sweep and the full export masking in §8
+after e94a25a; before any pilot this text must still be re-verified
+against whichever stack actually serves.
+**TODO (operator/Ahmed decision):** concrete retention periods for
+moderation cases, the audit log and block/suspension tombstones, then
+automatic purge, plus how long deleted data survives in any future backups.
+Do not publish periods that are not implemented.
 
 ### 8. Your controls in the current prototype
 - **Export your data** from inside the account (paged: your account and your
-  sent/received messages; held inbound text stays hidden even in export).
+  sent/received messages; inbound content your inbox hides — held,
+  hidden/rejected, from a blocked or suspended sender, or reported by you —
+  stays masked in export too, so export is not a way back to private text
+  that moderation or blocking hid).
 - **Delete a message** you sent or received, or withdraw a guest message with
   its receipt within 7 days.
 - **Delete your account** yourself from inside the account — details and limits

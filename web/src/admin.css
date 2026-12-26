@@ -31,7 +31,7 @@
 
 /* Operational data has a compact ledger hierarchy rather than decorative panels.
    Progress is still the native element: rendered width remains actual usage. */
-.admin-detail{box-shadow:none;border-radius:8px}
+.admin-detail{box-shadow:none;border-radius:var(--radius-card)}
 .admin-metric{background:transparent;border-inline-start:0;border-inline-end:0;border-block-start:2px solid var(--stripe)}
 .admin-metric strong{font-variant-numeric:tabular-nums}
 .quota-row progress{appearance:none;border:0;height:8px;background:var(--line);border-radius:2px;overflow:hidden}

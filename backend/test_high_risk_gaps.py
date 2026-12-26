@@ -536,5 +536,152 @@ class HighRiskGaps(unittest.TestCase):
         self.assertIn("guestToken", self.guest())  # other guests unaffected
 
 
+    # --- independent moderation + data-rights deletion ---------------------
+    def second_admin(self):
+        return self.app.seed("moderator_two", "مراجع ثان تجريبي", "admin")
+
+    def decide_as(self, admin, case, decision="approve", status=200):
+        return self.call("POST", f"/admin/reports/{case}/decision", admin,
+                         {"decision": decision}, status=status)
+
+    def test_admin_cannot_self_review_own_publication(self):
+        admin2 = self.second_admin()
+        qid = self.send(recipient="moderator",
+                        text="سؤال عام موجه للمراجع؟")["id"]
+        case = self.call("POST", f"/questions/{qid}/publish", self.admin,
+                         {"answer": "إجابة المراجع", "confirmPublic": True})["caseId"]
+        # Conflicted moderator sees neither preview nor summary; case stays open.
+        self.assertEqual(self.cases(), [])
+        self.assertEqual(self.call("GET", "/admin/reports?summary=1",
+                                   self.admin)["items"], [])
+        self.assertEqual(self.call("GET", "/admin/overview",
+                                   self.admin)["openCases"], 1)
+        out = self.decide_as(self.admin, case, status=403)
+        self.assertEqual(out["error"], "independent_reviewer_required")
+        self.assertEqual(self.call("GET", "/profiles/moderator/answers",
+                                   self.other)["items"], [])
+        rows = self.call("GET", "/admin/reports", admin2)["items"]
+        self.assertEqual([r["id"] for r in rows], [case])
+        self.decide_as(admin2, case)
+        items = self.call("GET", "/profiles/moderator/answers",
+                          self.other)["items"]
+        self.assertEqual([q["id"] for q in items], [qid])
+
+    def test_admin_cannot_self_review_own_event_publication(self):
+        admin2 = self.second_admin()
+        ev = self.call("POST", "/creator/events", self.admin,
+                       {"title": "جلسة المراجع"})
+        qid = self.send(recipient="moderator", event=ev["id"],
+                        text="سؤال للبث التجريبي؟")["id"]
+        route = f"/creator/events/{ev['id']}/questions/{qid}/decision"
+        self.call("POST", route, self.admin, {"decision": "approve"})
+        self.call("POST", route, self.admin,
+                  {"decision": "publish", "confirmPublic": True})
+        case = self.call("GET", "/admin/reports", admin2)["items"][0]["id"]
+        self.assertEqual(self.cases(), [])
+        self.decide_as(self.admin, case, status=403)
+        self.assertEqual(self.call("GET", "/obs/" + ev["publicSlug"]),
+                         {"question": None})
+        self.decide_as(admin2, case)
+        self.assertEqual(self.call("GET", "/obs/" + ev["publicSlug"])
+                         ["question"]["text"], "سؤال للبث التجريبي؟")
+
+    def test_admin_conflict_as_sender_reporter_and_profile_owner(self):
+        admin2 = self.second_admin()
+        # Sender party: admin's own confession reported by its recipient.
+        qid = self.send(actor=self.admin, kind="confession",
+                        visibility="private", text="مصارحة من المراجع")["id"]
+        case = self.call("POST", "/reports", self.creator,
+                         {"targetId": qid, "reason": "spam"})["caseId"]
+        self.assertEqual(self.cases(), [])
+        self.decide_as(self.admin, case, "dismiss", status=403)
+        self.decide_as(admin2, case, "dismiss")
+        # Reporter party: admin cannot dismiss a report they filed.
+        published = self.published()
+        case = self.call("POST", "/reports", self.admin,
+                         {"targetId": published, "reason": "spam"})["caseId"]
+        self.assertEqual(self.cases(), [])
+        self.decide_as(self.admin, case, "dismiss", status=403)
+        self.decide_as(admin2, case, "dismiss")
+        # Profile party: admin cannot approve their own profile draft.
+        self.call("PATCH", "/me/profile", self.admin,
+                  {"username": "moderator_new", "displayName": "مراجع جديد",
+                   "avatar": "teal", "bio": ""})
+        case = self.call("GET", "/admin/reports", admin2)["items"][0]["id"]
+        self.assertEqual(self.cases(), [])
+        self.decide_as(self.admin, case, status=403)
+        self.decide_as(admin2, case)
+        self.assertEqual(self.call("GET", "/me", self.admin)
+                         ["profile"]["username"], "moderator_new")
+
+    def test_suspended_and_ineligible_accounts_keep_export_and_delete(self):
+        qid = self.send(kind="confession", visibility="private",
+                        text="مصارحة قبل الإيقاف")["id"]
+        case = self.call("POST", "/reports", self.creator,
+                         {"targetId": qid, "reason": "threat"})["caseId"]
+        self.review(case, "suspend")
+        self.call("GET", "/me", self.sender, status=401)
+        self.send(actor=self.sender, visibility="private", status=401)
+        items = self.call("GET", "/me/export", self.sender)["items"]
+        self.assertEqual([(x["direction"], x["text"]) for x in items],
+                         [("sent", "مصارحة قبل الإيقاف")])
+        self.call("POST", "/me/delete", self.sender,
+                  {"confirmation": "no"}, status=400)
+        out = self.call("POST", "/me/delete", self.sender,
+                        {"confirmation": "DELETE_ACCOUNT"})
+        self.assertEqual(out, {"deleted": True, "messagesDeleted": 1})
+        self.assertEqual(self.call("GET", "/inbox", self.creator)["items"], [])
+        self.call("GET", "/me/export", self.sender, status=401)
+        # Never-eligible accounts hold only a profile, but can still erase it.
+        for username, kwargs in (("childx", {"adult": False}),
+                                 ("notermsx", {"terms": False})):
+            acct = self.app.seed(username, "حساب تجريبي", **kwargs)
+            self.call("GET", "/me", acct, status=403)
+            self.assertEqual(self.call("GET", "/me/export", acct)["items"], [])
+            self.assertTrue(self.call("POST", "/me/delete", acct,
+                                      {"confirmation": "DELETE_ACCOUNT"})["deleted"])
+            self.call("GET", "/profiles/" + username, status=404)
+
+    def test_account_delete_scrubs_identifiers_and_replay_is_exact(self):
+        self.call("PATCH", "/me/profile", self.creator,
+                  {"username": "creator_new2", "displayName": "اسم مقترح",
+                   "avatar": "teal", "bio": ""})
+        self.review(self.cases("profile")[0]["id"], "reject")
+        qid = self.send(actor=self.creator, recipient="other",
+                        kind="confession", visibility="private",
+                        text="مصارحة ستؤدي للإيقاف")["id"]
+        case = self.call("POST", "/reports", self.other,
+                         {"targetId": qid, "reason": "threat"})["caseId"]
+        self.review(case, "suspend")
+        body = {"confirmation": "DELETE_ACCOUNT"}
+        out = self.call("POST", "/me/delete", self.creator, body,
+                        idem="delete-account-001")
+        self.assertEqual(out, {"deleted": True, "messagesDeleted": 1})
+        # Exact retry returns the original receipt; a fresh key is gone.
+        self.assertEqual(self.call("POST", "/me/delete", self.creator, body,
+                                   idem="delete-account-001"), out)
+        self.call("POST", "/me/delete", self.creator, body, status=401)
+        uid = self.creator["id"]
+        for sql, params in (
+                ("SELECT count(*) FROM idem WHERE actor=?", ("u:" + uid,)),
+                ("SELECT count(*) FROM usage WHERE actor=?", ("u:" + uid,)),
+                ("SELECT count(*) FROM audit WHERE actor=? OR target=?",
+                 ("u:" + uid, uid)),
+                ("SELECT count(*) FROM cases WHERE target_id=?", (uid,)),
+                ("SELECT count(*) FROM blocked_principals WHERE principal=?",
+                 ("u:" + uid,)),
+                ("SELECT count(*) FROM profiles WHERE uid=?", (uid,)),
+                ("SELECT count(*) FROM username_history WHERE uid=?", (uid,))):
+            self.assertEqual(self.app.count(sql, *params), 0, sql)
+        actor = self.app.row(
+            "SELECT actor FROM idem WHERE route='/v1/me/delete'")["actor"]
+        self.assertTrue(actor.startswith("account-delete:"))
+        self.assertNotIn(uid, actor)
+        # Username tombstone survives without pointing at the deleted uid.
+        self.assertGreaterEqual(self.app.count(
+            "SELECT count(*) FROM username_history "
+            "WHERE uid='deleted_account'"), 1)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,13 +1,13 @@
 # TellMeToo — شروط التجربة المحدودة 18+ (مسودة) / 18+ pilot terms (draft)
 
 > **الحالة: مسودة داخلية، ليست منشورة ولا سارية.** لا توجد خدمة عامة ولا مستخدمون
-> حقيقيون بعد. الشروط تصف قواعد المنتج كما ينفذها الكود عند `f10e41c`
-> (2026-12-26)؛ نقاط **TODO** قرارات مشغّل/أحمد، وتحتاج مراجعة قانونية قبل النشر.
+> حقيقيون بعد. الشروط تصف قواعد المنتج كما ينفذها الكود (كُتبت عند `f10e41c` ورُوجعت عند `e94a25a`،
+> 2026-12-26)؛ نقاط **TODO** قرارات مشغّل/أحمد، وتحتاج مراجعة قانونية قبل النشر، ولا تقدّم هذه المسودة أي ادعاء قانوني محسوم.
 >
 > **Status: internal draft, not published and not in effect.** No public service and
 > no real users yet. These terms describe the product rules as the code enforces
-> them at `f10e41c` (2026-12-26); **TODO** items are operator/Ahmed decisions, and
-> legal review is required before publication.
+> them (written at `f10e41c`, re-checked at `e94a25a`, 2026-12-26); **TODO** items are operator/Ahmed decisions,
+> legal review is required before publication, and this draft makes no settled legal claim.
 
 ---
 

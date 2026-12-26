@@ -1,5 +1,9 @@
 # TellMeToo integrated brand review checkpoint
 
+> **Historical checkpoint.** Evidence below is for the exact commits named
+> in this file only; it does not prove the current tree. Current state:
+> `HANDOFF.md`. Internal lab, synthetic data, no public launch.
+
 Owner-approved display name: TellMeToo. Cobalt #2748CF, ink #12151C, warm off-white #F7F7F2, cool grey #E4E8F0. This is a source review, not a public launch or change to package ID, domain, version, signing, provider configuration, workflow, or production deployment.
 
 The web brand tree is unchanged from 874575f44ab8f8486ae9a3c3d8a8e24397ae7ffa. The native Android tree is unchanged from 0f7835057ff492fef976389325571c7383c22744. Both derive from f5558eb0d2cbaaf00537ace3fd52b40a8fd4619a; the source scopes are disjoint.

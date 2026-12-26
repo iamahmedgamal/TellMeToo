@@ -11,7 +11,7 @@ const url=process.env.QA_URL||'http://127.0.0.1:4281';
 const b=n=>page.getByRole('button',{name:n,exact:true});
 async function login(who,path='/'){
  await page.goto(url+path+(path.includes('?')?'&':'?')+'api=local');
- if(await b('English').count())await b('English').click();
+ if(await b('English · التبديل للإنجليزية').count())await b('English · التبديل للإنجليزية').click();
  await page.getByRole('checkbox').check();await page.getByLabel('Synthetic local fixture token').fill(who.token);await b('Start the lab').click();
  await page.getByText('Internal lab · all content is fictional · Local HTTP backend',{exact:true}).waitFor();
 }

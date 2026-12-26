@@ -1,7 +1,7 @@
 # TellMeToo — auth staging wiring checklist (readiness only, nothing performed)
 
 Status at this checkpoint: the verifier in `auth/firebase-id-token.ts` is
-source-only and synthetic-tested (71/71, `node --test
+source-only and synthetic-tested (91/91, `node --test
 auth/firebase-id-token.test.mjs`, Node 24, no dependencies). No Firebase
 project has been registered, no provider enabled, no Worker deployed, no real
 account created. This checklist is the exact sequence for wiring it to a
@@ -139,11 +139,14 @@ caller's `assertAuthNotRevoked` cutoff and `assertFreshAuth` gate.
 
 ## 4. Cross-lane changes owed (not done here; owners in parentheses)
 
-- **worker-d1/** — re-sync `test/fixtures/firebase-id-token.ts`, which is a
-  byte-identical copy of the verifier at the base checkpoint and now lags
-  this lane's hardening (lifetime cap, header allowlist, duplicate-key
-  rejection, JWKS exponent/`key_ops`/streaming cap, revocation/fresh-auth
-  helpers). Prefer importing the single source over copying it again.
+- **worker-d1/** — DONE 2026-12-26: `test/fixtures/firebase-id-token.ts`
+  re-synced byte-identical to `auth/firebase-id-token.ts` (lifetime cap,
+  header allowlist, duplicate-key rejection, JWKS exponent/`key_ops`/
+  streaming cap, revocation/fresh-auth helpers);
+  `worker-d1/test/firebase.test.mjs` now fails on any drift from the
+  canonical source and proves the lifetime cap through the Worker. It is
+  still a copy, not an import: when the Worker gets a real build, import
+  the single source and delete the fixture.
 - **worker-d1/** — production identity mapping: replace the fixture-named
   `firebase_fixture_identities` with a real table keyed uniquely on
   `(provider_project, firebase_uid)` → random internal account ID, with
