@@ -396,5 +396,187 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  catch(e){if(await s.rev()!==revision)return await replayCommitted();if(e.status)throw e;if(String(e?.message||'').includes('usage_limit'))bad(429,'quota_exhausted');bad(503,'storage_unavailable')}
  }catch(e){if(read&&e.error==='retry_conflict'&&!readRetried)return fetchHandler(req,env,verifyFixture,true);return json({error:e.status?e.error:'storage_unavailable'},e.status||503)}
 }
+// ---------------------------------------------------------------------------
+// Self-running automations + in-app AI triage (Ahmed architecture, 2026-12-27).
+// Principle: the app must keep running on automations/APIs alone; no agent is
+// needed at request time and nothing here depends on Muse being available.
+// Hard rules, enforced in code below and covered by test/automations.test.mjs:
+//  * Cron jobs are idempotent, bounded-batch, fail-closed behind the same lab
+//    gate as fetch, and never decide a moderation case (human review only).
+//  * AI output is queue priority + labels for a human. It can only RAISE
+//    priority, never lower a rule hit, never publish, never close a case and
+//    never change visibility (private can never become public here).
+//  * The AI key lives only in a server secret env var; it is never sent to a
+//    client and never committed. No key / quota / error => deterministic
+//    rule-based fallback, so the queue keeps working at zero cost.
+//  * Private-visibility text is NOT sent to an external provider unless the
+//    operator explicitly opts in (AI_TRIAGE_INCLUDE_PRIVATE=1); rules still
+//    run locally on it. Crisis routing escalates to a human + resources copy.
+// No new tables/migration: counters reuse audit + usage, escalation reuses
+// cases.priority (high|normal only, matching the admin overview contract).
+const clampInt=(v,def,min,max)=>{let n=Number.parseInt(v,10);return Number.isFinite(n)?Math.min(max,Math.max(min,n)):def};
+const AI_LABELS=Object.freeze(['crisis','threat','harassment','hate','sexual','child_safety','doxxing','spam','contact_or_link','abuse','markup','other']);
+const CRISIS_COPY=Object.freeze({
+ ar:'لو في خطر فوري على حياتك، اتصل برقم الطوارئ المحلي أو روح لأقرب طوارئ، وكلم شخص تثق فيه دلوقتي. إحنا بنراجع البلاغ ده بأولوية عالية وبشكل بشري.',
+ en:'If you are in immediate danger, call your local emergency number or go to the nearest emergency department, and contact someone you trust now. A human reviewer is prioritising this case.',
+ // Ahmed/operator must insert verified local crisis contacts before launch;
+ // this code deliberately invents no hotline number.
+ verifiedLocalContacts:null,operatorAction:'insert_verified_local_crisis_contacts_before_launch'});
+function normalizeForRules(v){return String(v).normalize('NFKC').toLowerCase().replace(/[\p{Mn}ـ]/gu,'').replace(/[أإآىؤئ٠-٩۰-۹]/g,x=>({أ:'ا',إ:'ا',آ:'ا',ى:'ي',ؤ:'و',ئ:'ي'}[x]??String(x.charCodeAt(0)-(x.charCodeAt(0)>=1776?1776:1632)))).replace(/\s+/g,' ')}
+const CRISIS_PHRASES=['انتحر','الانتحار','عايز اموت','عاوز اموت','مش عايز اعيش','مش عاوز اعيش','انهي حياتي','اقتل نفسي','اذي نفسي','suicide','kill myself','end my life','want to die','self harm','self-harm','hurt myself'];
+const SPAM_PHRASES=['اربح','ربح مضمون','عرض خاص','خصم كبير','free money','crypto giveaway','استثمر دلوقتي','اكسب فلوس'];
+// Deterministic fallback: existing lexical triage() plus crisis/spam labels.
+export function ruleTriage(text){
+ let s=normalizeForRules(text),[priority,reason]=triage(String(text)),labels=new Set();
+ if(reason==='contact_or_link')labels.add('contact_or_link');
+ else if(reason==='safety_indicator')labels.add('other');
+ else if(reason==='abuse_indicator')labels.add('abuse');
+ else if(reason==='markup_indicator')labels.add('markup');
+ let crisis=CRISIS_PHRASES.some(x=>s.includes(x));
+ if(crisis){labels.add('crisis');priority='high';reason=reason||'crisis_indicator'}
+ let words=s.split(' ').filter(Boolean),repeated=words.length>=8&&words.some(w=>w.length>2&&words.filter(x=>x===w).length>=5);
+ if(SPAM_PHRASES.some(x=>s.includes(x))||repeated||/(.)\1{7,}/u.test(s)){labels.add('spam');priority=priority||'normal';reason=reason||'spam_indicator'}
+ return {priority:priority||'normal',labels:[...labels],crisis,reason:reason||null};
+}
+// PII minimisation before any provider call: minimal text only, no ids, no
+// sender/recipient, contact details replaced by signal-preserving tokens.
+export function redactForAi(text){
+ let s=String(text).slice(0,500);
+ s=s.replace(/https?:\/\/\S+|www\.\S+/gi,'[link]')
+    .replace(/\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/gi,'[email]')
+    .replace(/@[\p{L}\p{N}_]{2,}/gu,'[handle]')
+    .replace(/(?:\+?\d[\s._-]?){7,}\d/g,'[phone]');
+ return [...s].slice(0,500).join('');
+}
+function aiResult(rules,extra={}){
+ let crisis=rules.crisis||extra.labels?.includes('crisis')||false;
+ let labels=[...new Set([...rules.labels,...(extra.labels||[])])].filter(l=>AI_LABELS.includes(l));
+ if(crisis&&!labels.includes('crisis'))labels.push('crisis');
+ return {priority:(rules.priority==='high'||extra.priority==='high'||crisis)?'high':'normal',
+  labels,crisis,source:extra.source||'rules',fallbackReason:extra.fallbackReason||null,
+  confidence:typeof extra.confidence==='number'?extra.confidence:null,
+  // Invariants: triage only. A human decides; nothing publishes or changes
+  // visibility from here, whatever the provider returns.
+  humanReviewRequired:true,autoPublish:false,visibilityChange:null,decision:null,
+  crisisResources:crisis?CRISIS_COPY:null};
+}
+// Provider-agnostic AI triage (OpenAI-compatible chat-completions shape, which
+// free tiers such as Groq/OpenRouter/Gemini-compat expose). Server-side only.
+// opts: {fetchImpl, reserve: async()=>bool daily-budget reservation,
+//        includePrivateHandledByCaller:true}
+export async function aiTriage(text,env={},opts={}){
+ let rules=ruleTriage(text);
+ if(env.AI_TRIAGE_ENABLED!=='1')return aiResult(rules,{fallbackReason:'ai_disabled'});
+ let key=env.AI_TRIAGE_API_KEY,url=env.AI_TRIAGE_URL,model=env.AI_TRIAGE_MODEL;
+ if(!key||!url||!model)return aiResult(rules,{fallbackReason:'ai_unconfigured'});
+ let parsed;try{parsed=new URL(url)}catch{return aiResult(rules,{fallbackReason:'ai_bad_url'})}
+ if(parsed.protocol!=='https:'||parsed.username||parsed.password)return aiResult(rules,{fallbackReason:'ai_bad_url'});
+ if(opts.reserve&&!(await opts.reserve()))return aiResult(rules,{fallbackReason:'budget_exhausted'});
+ let timeoutMs=clampInt(env.AI_TRIAGE_TIMEOUT_MS,3000,250,5000);
+ let fetchImpl=opts.fetchImpl||fetch,ctrl=new AbortController(),timer;
+ try{
+  let call=fetchImpl(url,{method:'POST',signal:ctrl.signal,redirect:'error',
+   headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},
+   body:JSON.stringify({model,temperature:0,max_tokens:120,messages:[
+    {role:'system',content:'You triage anonymous Q&A content for a HUMAN moderator. Reply with JSON only: {"priority":"high|normal","labels":[...],"confidence":0..1}. Labels allowed: '+AI_LABELS.join(',')+'. You never decide publication, visibility or removal.'},
+    {role:'user',content:redactForAi(text)}]})});
+  let res=await Promise.race([call,new Promise((_,rej)=>{timer=setTimeout(()=>{ctrl.abort();rej(Object.assign(new Error('timeout'),{code:'timeout'}))},timeoutMs)})]);
+  if(!res||res.ok!==true)return aiResult(rules,{fallbackReason:'provider_http_'+(res?.status??'error')});
+  let data=await res.json(),content=data?.choices?.[0]?.message?.content;
+  let obj=typeof content==='string'?JSON.parse(content.replace(/^```(?:json)?|```$/g,'').trim()):data;
+  if(!obj||typeof obj!=='object'||!Array.isArray(obj.labels)||!obj.labels.every(l=>AI_LABELS.includes(l))||!['high','normal','low'].includes(obj.priority))return aiResult(rules,{fallbackReason:'invalid_response'});
+  let confidence=typeof obj.confidence==='number'&&obj.confidence>=0&&obj.confidence<=1?obj.confidence:null;
+  return aiResult(rules,{source:'ai',priority:obj.priority,labels:obj.labels,confidence});
+ }catch(e){return aiResult(rules,{fallbackReason:e?.code==='timeout'||e?.name==='AbortError'?'timeout':'provider_error'})}
+ finally{clearTimeout(timer)}
+}
+async function cronCount(db,sql,...p){let r=await db.prepare(sql).bind(...p).first();return Number(Object.values(r)[0])}
+// One scheduled run. Safe to run repeatedly / concurrently with fetch: every
+// write is an idempotent predicate (expired rows, open+normal+aged cases);
+// it deliberately does not bump the fetch revision, so a cron tick cannot
+// 409 an in-flight user mutation, and priority-only escalation cannot make a
+// stale fetch decision unsafe. Each job is isolated: one failure is counted
+// in jobErrors and never blocks the others or the audit counter row.
+export async function runScheduledAutomations(env={},opts={}){
+ let summary={ok:false,skipped:null,dryRun:false,retention:{idem:0,receipts:0,guestTokens:0,usage:0,syntheticTokens:0},
+  escalatedAged:0,overdueHigh:0,ai:{candidates:0,reviewed:0,escalated:0,crisis:0,spam:0,providerCalls:0,fallbacks:0,skippedPrivate:0,errors:0},
+  health:null,jobErrors:[]};
+ if(!env.DB||env.QNA_LOCAL_SYNTHETIC_ONLY!=='explicit-local-test'){summary.skipped='gate_closed';return summary}
+ let db=env.DB,t=opts.now??now(),dryRun=opts.dryRun??(env.QNA_CRON_DRY_RUN==='1');summary.dryRun=dryRun;
+ let batch=clampInt(opts.batch??env.QNA_CRON_BATCH,200,1,500);
+ let aiBatch=clampInt(opts.aiBatch??env.QNA_CRON_AI_BATCH,20,0,50);
+ let escalateAfter=clampInt(env.QNA_CRON_ESCALATE_AFTER_SECONDS,86400,3600,7*86400);
+ let overdueAfter=clampInt(env.QNA_CRON_OVERDUE_HIGH_SECONDS,14400,900,7*86400);
+ const job=async(name,fn)=>{try{await fn()}catch{summary.jobErrors.push(name)}};
+ // Health / self-check (reads only): queue shape + operator pause switches.
+ await job('health',async()=>{
+  let cfg=await db.prepare('SELECT intake_paused,guests_paused,publication_paused FROM config WHERE id=1').first();
+  let q=await db.prepare("SELECT count(*) open_cases,sum(priority='high') high_cases,min(created) oldest FROM cases WHERE status='open'").first();
+  summary.health={configPresent:!!cfg,intakePaused:!!cfg?.intake_paused,guestsPaused:!!cfg?.guests_paused,publicationPaused:!!cfg?.publication_paused,
+   openCases:Number(q.open_cases||0),highCases:Number(q.high_cases||0),oldestOpenAgeSeconds:q.oldest==null?null:Math.max(0,t-q.oldest)};
+  summary.overdueHigh=await cronCount(db,"SELECT count(*) FROM cases WHERE status='open' AND priority='high' AND created<?",t-overdueAfter);
+ });
+ // Retention + stale guest/token cleanup (bounded, same periods as the
+ // in-request purgeExpired; cases/audit/blocks are safety records with no
+ // lab retention period yet and are deliberately not swept).
+ const sweeps=[['idem','idem','created<?',t-RETENTION_SECONDS],['receipts','receipts','expires<=?',t],
+  ['guestTokens','used_guest_tokens','expires<=?',t],['usage','usage','day<?',Math.floor(t/86400)-7],
+  ['syntheticTokens','synthetic_tokens','expires<=?',t]];
+ for(let [name,table,where,param] of sweeps)await job('retention_'+name,async()=>{
+  if(dryRun){summary.retention[name]=await cronCount(db,`SELECT count(*) FROM (SELECT 1 FROM ${table} WHERE ${where} LIMIT ?)`,param,batch);return}
+  let r=await db.prepare(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${where} LIMIT ?)`).bind(param,batch).run();
+  summary.retention[name]=Number(r.meta?.changes||0);
+ });
+ // AI/rule triage of the moderation backlog: oldest normal cases first.
+ // Escalates priority only; never closes, approves, publishes or unhides.
+ await job('ai_triage',async()=>{
+  if(!aiBatch)return;
+  let rows=(await db.prepare(`SELECT c.id case_id,c.kind,q.id qid,q.body,q.visibility FROM cases c JOIN questions q ON q.id=c.target_id
+   WHERE c.status='open' AND c.priority='normal' AND c.kind IN ('screen','publication','event_publication','report')
+   ORDER BY c.created ASC LIMIT ?`).bind(aiBatch).all()).results;
+  summary.ai.candidates=rows.length;
+  if(dryRun)return; // dry-run never spends provider quota
+  let c=/^[0-9a-f]{64}$/.test(env.QNA_LOCAL_KEY||'')?await crypt(env.QNA_LOCAL_KEY):null;
+  if(!c){summary.ai.errors+=rows.length;return}
+  let dailyLimit=clampInt(env.AI_TRIAGE_DAILY_LIMIT,200,1,1000),day=Math.floor(t/86400);
+  for(let row of rows){
+   try{
+    let text=await c.unbox(row.body,'question:'+row.qid);
+    let external=row.visibility!=='private'||env.AI_TRIAGE_INCLUDE_PRIVATE==='1';
+    if(!external)summary.ai.skippedPrivate++;
+    let result=external?await aiTriage(text,env,{fetchImpl:opts.fetchImpl,reserve:async()=>{
+      let r=await db.prepare(`INSERT INTO usage(day,actor,bucket,amount) VALUES(?,'automation','ai_triage',1)
+       ON CONFLICT(day,actor,bucket) DO UPDATE SET amount=amount+1 WHERE amount<?`).bind(day,dailyLimit).run();
+      if(Number(r.meta?.changes||0)>0){summary.ai.providerCalls++;return true}return false}})
+     :aiResult(ruleTriage(text),{fallbackReason:'private_rules_only'});
+    summary.ai.reviewed++;
+    if(result.fallbackReason)summary.ai.fallbacks++;
+    if(result.crisis)summary.ai.crisis++;
+    if(result.labels.includes('spam'))summary.ai.spam++;
+    if(result.priority==='high'){
+     let r=await db.prepare("UPDATE cases SET priority='high' WHERE id=? AND status='open' AND priority='normal'").bind(row.case_id).run();
+     summary.ai.escalated+=Number(r.meta?.changes||0);
+    }
+   }catch{summary.ai.errors++}
+  }
+ });
+ // Moderation queue ageing: normal cases waiting too long become high so a
+ // human sees them first. Idempotent; already-high cases are untouched.
+ await job('ageing_escalation',async()=>{
+  if(dryRun){summary.escalatedAged=await cronCount(db,"SELECT count(*) FROM (SELECT 1 FROM cases WHERE status='open' AND priority='normal' AND created<? LIMIT ?)",t-escalateAfter,batch);return}
+  let r=await db.prepare(`UPDATE cases SET priority='high' WHERE id IN
+   (SELECT id FROM cases WHERE status='open' AND priority='normal' AND created<? ORDER BY created ASC LIMIT ?)`).bind(t-escalateAfter,batch).run();
+  summary.escalatedAged=Number(r.meta?.changes||0);
+ });
+ summary.ok=summary.jobErrors.length===0;
+ // Audit counters only: no text, no ids, one row per real run.
+ if(!dryRun)await job('audit',async()=>{
+  let target=`cron:v1:ret=${Object.values(summary.retention).reduce((a,b)=>a+b,0)},aged=${summary.escalatedAged},aiEsc=${summary.ai.escalated},crisis=${summary.ai.crisis},open=${summary.health?.openCases??-1},high=${summary.health?.highCases??-1},overdue=${summary.overdueHigh},err=${summary.jobErrors.length}`.slice(0,200);
+  await db.prepare("INSERT INTO audit(actor,action,target,created) VALUES('automation','cron_run',?,?)").bind(target,t).run();
+ });
+ return summary;
+}
 // Default Worker receives no injected verifier and cannot verify Firebase JWTs.
-export default {fetch(req,env){return fetchHandler(req,env)}};
+// scheduled() is the Cron Trigger entrypoint (see docs/AUTOMATIONS-AI.md);
+// it runs the same fail-closed lab gate as fetch and needs no agent online.
+export default {fetch(req,env){return fetchHandler(req,env)},scheduled(event,env,ctx){let run=runScheduledAutomations(env);ctx?.waitUntil?.(run);return run}};

@@ -110,7 +110,7 @@ route). If evidence and this checklist disagree, the gate is open.
 
 ### Platform, quota, cost
 - [ ] Hosted staging proven isolated: deny-all until authorised, no public
-  route/preview, migrations 0001–0005 applied exactly once and verified by
+  route/preview, migrations 0001–0006 applied exactly once and verified by
   `verify-staging-schema.sql`, rollback = provider disabled + Worker back to
   deny-all, test data deleted. Evidence: staging evidence record
   ([STAGING-SETUP.md](STAGING-SETUP.md) §8), no secrets in it.

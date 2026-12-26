@@ -21,7 +21,7 @@ final legal wording are open TODOs, not settled text.
 1. [PRODUCT-LAUNCH-CHECKLIST.md](PRODUCT-LAUNCH-CHECKLIST.md) — the exact
    P0/P1 gates. Nothing launches by vibes: each gate names its pass evidence.
 2. [STAGING-SETUP.md](STAGING-SETUP.md) — isolated staging checklist
-   (deny-all Worker, placeholder identifiers, migration order 0001–0005,
+   (deny-all Worker, placeholder identifiers, migration order 0001–0006,
    stop/abort rules, evidence record). Auth wiring sequence:
    `../auth-verifier/STAGING-WIRING-CHECKLIST.md`.
 3. [MODERATION-SAFETY-RUNBOOK.md](MODERATION-SAFETY-RUNBOOK.md) — queue

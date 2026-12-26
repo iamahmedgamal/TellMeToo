@@ -47,9 +47,9 @@ apps/providers before they arrive.
 1. [ ] **Both** — Preflight per STAGING-SETUP.md: Workers Free + Spark $0
    confirmed in dashboards, no billing attached, Worker deny-all/off
    (workers.dev OFF, previews OFF, no route/domain/trigger), source frozen
-   at a named commit, migration blob IDs 0001–0005 match.
+   at a named commit, migration blob IDs 0001–0006 match.
 2. [ ] **Both** — Schema only, only if Ahmed authorises that exact step:
-   apply migrations 0001–0005 exactly once via the official CLI, verify with
+   apply migrations 0001–0006 exactly once via the official CLI, verify with
    `verify-staging-schema.sql` (22 app tables, 10 explicit indexes, 1
    trigger). 0003 is not idempotent; partial/error = stop, no blind rerun,
    no drop/recreate. Route stays OFF afterwards.

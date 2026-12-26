@@ -194,3 +194,56 @@ Proven: auth 93/93; worker-d1 80/80; web 71/71 + Vite build; backend 303/303 ful
 Still owed: revocation wiring (assertAuthNotRevoked/tokensValidAfterMs),
 production identity mapping, real Firebase re-auth flow in clients,
 synthetic-path removal in staging, staging gates per checklist.
+## Update 2026-12-27 round 5 lane 7 — self-running automations + in-app AI (local commit, integrating)
+Ahmed architecture: automations/APIs not agents at request time; app keeps
+running if Muse disappears; always AI inside the application. Base 2fef20d,
+main 02c1c64 untouched, muse/working only.
+Worker `scheduled()` Cron handler (`runScheduledAutomations` in
+worker-d1/worker.mjs) + Python mirror (`backend/automations.py` CLI for
+cron/systemd, `backend/ai_triage.py`): health/self-check, bounded retention
+sweep, stale guest/token cleanup, moderation ageing escalation (24h normal
+-> high, overdue-high counted), AI/rule triage backlog, one audit counter
+row/run (no text/ids). Idempotent, bounded batches, dry-run + lab gate
+fail-closed, per-job isolation, no revision bump (cron cannot 409 users).
+AI triage: provider-agnostic OpenAI-compatible free-tier shape, server
+secret env only (`AI_TRIAGE_API_KEY`), timeout/daily-budget/max-tokens caps
+counted in `usage` before the call, PII-redacted minimal text, private
+visibility NEVER sent externally by default (`AI_TRIAGE_INCLUDE_PRIVATE=1`
+is Ahmed opt-in), deterministic rule fallback (disabled/no key/quota/
+429/timeout/garbage), output priority+labels for HUMAN review only — can
+only raise priority, never publish/close/change visibility; crisis ->
+high + AR/EN resources copy, verifiedLocalContacts still null (Ahmed to
+insert real contacts, none invented). No new migration (reuses audit/
+usage/cases.priority; no clash with revocation 0006, no 0007 needed).
+Docs: docs/AUTOMATIONS-AI.md (wrangler cron example, zero-cost guardrails,
+Ahmed account checklist, failure modes).
+Proven synthetic/mocked: worker automations tests 12/12 (real migrations +
+SQL via node:sqlite D1-shaped wrapper), backend automations tests 12/12,
+miniflare core+automations 40/40 + http-edges 2/2 (full suite first hit
+full /tmp tmpfs SQLITE_FULL from other lanes; TMPDIR-on-disk rerun clean
+for those files, remaining miniflare files not rerun).
+Not proven: real Cloudflare cron firing, real provider call/quota, staging.
+Ahmed steps: pick free-tier provider+key in his account, set secrets
+server-side, fill private staging config, dry-run tick, enable cron/AI,
+crisis contacts + private-to-provider decision. Overlaps: worker.mjs tail
+(export default + appended section) may need a trivial merge with worker
+parity/fresh-auth lanes; no other lane files touched.
+## Round 5 integration status (2026-12-27, coordinator)
+Integrated 7 lanes on muse/working: staging gates, visual reshoot+fixes,
+worker 405/408/id-mask, revocation cutoff (migration 0006), hardening,
+fresh-auth, self-running automations + in-app AI triage.
+Pushed incrementally: batch1 9d0379c, batch2 82ccfc6 (GitHub snapshot
+commits; local lane commits differ). Batch3 = automations + this note.
+Integrated tests on this tree: web 79/79, auth 102/102, worker 104/104,
+backend targeted fresh+hardening+http 27/27 + automations 12/12;
+backend full discovery running at push time (lane-proven 305 hardening
+tree + 303 fresh tree; do not quote full integrated count until it lands).
+Visual PNG proof (14 shots, docs/visual-proof/round5/) is in local commit
+6490216 but NOT on GitHub: connector snapshot push is UTF-8 only, binary
+PNGs rejected by design; README pushed, PNGs await a git-binary route.
+Humanized audit (copy/visual/flows, Ahmed: not AI-looking, no filler)
+running as next slice on top of this head.
+Remains: staging gates (Firebase, age, moderation roster, quota, live
+privacy/deletion), Ahmed AI provider key + cron enable + crisis contacts,
+worker ports of hardening items (uid projection, reported exclusion,
+public_read bucket), native APK proof, PNG push route.
