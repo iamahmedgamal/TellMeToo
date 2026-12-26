@@ -1,0 +1,34 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const main=read('src/main.jsx'),guest=read('src/guest.jsx'),ux=read('src/ux.jsx'),
+ safety=read('src/safety.jsx'),admin=read('src/admin.jsx');
+const face=[main,guest,ux,safety,admin].join('\n');
+
+test('identity stays: tagline in both languages',()=>{
+ assert.ok(main.includes("sub:'اسأل. صارح. اتواصل.'"));
+ assert.ok(main.includes("sub:'Ask. Tell. Connect.'"));
+});
+
+test('safety promises stay honest: private never public, screenshot, no absolute anonymity, 18+',()=>{
+ // compose (member) and guest compose both disclose screenshots
+ assert.ok(main.includes('الخاص يفضل خاص ومش بيتنشر أبدًا، بس اللي يستلم يقدر ياخد سكرين شوت'));
+ assert.ok(main.includes('Private stays private and is never published — but the recipient can screenshot it'));
+ assert.ok(guest.includes('يقدر ياخد سكرين شوت من رسالتك'));
+ assert.ok(guest.includes('they can screenshot your message'));
+ // anonymity is never promised absolutely
+ assert.ok(main.includes('مش ضمان إنه مستحيل يتتبع لو حصلت إساءة'));
+ assert.ok(main.includes('a guarantee against tracing if'));
+ // 18+ gate wording in both flows
+ assert.ok(main.includes("phrase('عمري 18 سنة أو أكتر.','I am 18 or older.')"));
+ assert.ok(guest.includes("phrase('عمري 18 سنة أو أكتر.','I am 18 or older.')"));
+});
+
+test('no lab/internal jargon on the user face',()=>{
+ for(const word of ['synthetic','fixture','capability'])
+  assert.ok(!new RegExp('\\b'+word+'\\b').test(face.toLowerCase()),`jargon leaked: ${word}`);
+ for(const word of ['تفويض','تيست','local shell'])
+  assert.ok(!face.toLowerCase().includes(word),`jargon leaked: ${word}`);
+});

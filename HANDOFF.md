@@ -247,3 +247,21 @@ Remains: staging gates (Firebase, age, moderation roster, quota, live
 privacy/deletion), Ahmed AI provider key + cron enable + crisis contacts,
 worker ports of hardening items (uid projection, reported exclusion,
 public_read bucket), native APK proof, PNG push route.
+## Round 5 final + humanized slice (2026-12-27)
+Backend full discovery integrated: 321/321 OK. Web 83/83 + Vite build.
+Humanized (Ahmed: not AI-looking, no filler): copy lane (Egyptian human
+copy, lab jargon off user face, screenshot disclosure added, copy.test
+guards promises), visual lane (eyebrow/hero/explainer/card-in-card filler
+removed, quiet secondary actions, segmented inbox filters, reshot), flows
+lane (single intake control, dead options removed, not-available filler
+gone, message-delete one confirm, modal verbs). Integration kept flows
+structure + copy wording; conflicts resolved and retested.
+Pushed in ONE batch per Ahmed (no drip approvals). GitHub muse/working
+head after this batch is the successor start point; main 02c1c64 untouched.
+Exact remains: staging gates (real Firebase, age proof, >=2 moderators,
+Cloudflare quota, live privacy/deletion pages, suspension tombstone),
+Ahmed AI provider key/secret + cron enable + verified crisis contacts +
+private-to-provider opt-in, worker ports of hardening (uid projection,
+reported exclusion publish/event/OBS, public_read bucket, filtered screen
+cases, malformed Authorization), native APK/device proof, real-phone
+fonts/TalkBack, mod-approval-after-report lifecycle decision.

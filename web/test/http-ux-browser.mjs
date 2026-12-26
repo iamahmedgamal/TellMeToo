@@ -17,11 +17,10 @@ async function login(who,path='/'){
 }
 async function shot(n){await page.screenshot({path:out+'/'+n+'.png',fullPage:true})}
 try{
- await login(creator);await b('Inbox').click();await page.getByRole('heading',{name:'Private messages'}).waitFor();
- await b('Pause my link').click();await page.getByText('Link is paused',{exact:true}).waitFor();
- await login(sender,'/u/lab_creator');await b('Ask or confess').waitFor();assert.equal(await b('Ask or confess').isDisabled(),true);await page.getByText('Questions paused',{exact:true}).waitFor();await shot('ux-http-01-paused-receiver-320');
- await login(creator);await b('Inbox').click();await b('Resume my link').click();await page.getByText('Link is accepting messages',{exact:true}).waitFor();await b('Message safety').click();await page.getByLabel('Allow anonymous messages').click();await page.getByText('Completed in the lab only.',{exact:true}).waitFor();assert.equal(await page.getByLabel('Allow anonymous messages').isChecked(),false);
- await login(sender,'/u/lab_creator');await b('Ask or confess').click();let dialog=page.getByRole('dialog');assert.ok(await dialog.getByRole('button',{name:'Anonymous',exact:true}).isDisabled());assert.equal(await dialog.getByRole('button',{name:'With my name',exact:true}).getAttribute('aria-pressed'),'true');
+ await login(creator);await b('My profile').click();await b('Pause my link').click();await page.getByText('Link is paused',{exact:true}).waitFor();
+ await login(sender,'/u/lab_creator');assert.equal(await b('Ask or confess').count(),0,'paused profile shows no dead ask CTA');await page.getByText('Questions paused',{exact:true}).waitFor();await shot('ux-http-01-paused-receiver-320');
+ await login(creator);await b('My profile').click();await b('Resume my link').click();await page.getByText('Link is accepting messages',{exact:true}).waitFor();await b('Safety').click();await page.getByLabel('Allow anonymous messages').click();await page.getByText('Completed in the lab only.',{exact:true}).waitFor();assert.equal(await page.getByLabel('Allow anonymous messages').isChecked(),false);
+ await login(sender,'/u/lab_creator');await b('Ask or confess').click();let dialog=page.getByRole('dialog');assert.equal(await dialog.getByRole('button',{name:'Anonymous',exact:true}).count(),0,'named-only recipient: no dead anonymous option');assert.equal(await dialog.getByRole('button',{name:'With my name',exact:true}).getAttribute('aria-pressed'),'true');
  console.log('PASS actual remote pause / resume and anonymous disabled gates through recipient link');
  await dialog.getByLabel('Your message').fill('Synthetic retry verification message.');
  // Let the first POST complete on the server but drop its acknowledgement. Same draft retry must reuse the key.
@@ -40,7 +39,7 @@ try{
  await login(creator);await b('Inbox').click();await page.getByText('Synthetic retry verification message.',{exact:true}).waitFor();
  assert.equal(await page.getByText('Synthetic retry verification message.',{exact:true}).count(),1);assert.equal(await page.locator('[data-inbox-group=private] .inbox').count(),1);assert.equal(await page.locator('[data-inbox-group=private]').getByRole('button',{name:'Answer and request publication'}).count(),0);
  await shot('ux-http-02-retry-inbox-320');console.log('PASS actual ambiguous acknowledgement retry uses same idempotency key and produces one private message');
- await page.locator('[data-inbox-group=private] .inbox').getByRole('button',{name:'Report',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByLabel('Report reason').selectOption('harassment');await dialog.getByRole('button',{name:'Save changes'}).click();await page.getByText('Completed in the lab only.',{exact:true}).waitFor();
+ await page.locator('[data-inbox-group=private] .inbox').getByRole('button',{name:'Report',exact:true}).click();dialog=page.getByRole('dialog');await dialog.getByLabel('Report reason').selectOption('harassment');await dialog.getByRole('button',{name:'Send report'}).click();await page.getByText('Completed in the lab only.',{exact:true}).waitFor();
  assert.equal(await page.getByText('Synthetic retry verification message.',{exact:true}).count(),0);await page.getByRole('heading',{name:'No messages yet'}).waitFor();await shot('ux-http-03-empty-after-report-320');
  assert.deepEqual(errors,[]);console.log('PASS real report hides content immediately for reporter; genuine empty state and no browser errors');
 }finally{await browser.close()}

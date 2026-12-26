@@ -8,7 +8,7 @@ export const FRESH_AUTH_ERROR = 'fresh_auth_required';
 export const isFreshAuthError = error =>
   error?.code === FRESH_AUTH_ERROR || error?.message === FRESH_AUTH_ERROR;
 export const freshAuthCopy = phrase => phrase(
-  'لحماية حسابك، سجّل دخولك من جديد وبعدين جرّب تاني.',
-  'For your account safety, sign in again, then try again.');
+  'لأمان حسابك، سجّل دخولك من جديد وجرّب تاني.',
+  'For your security, sign in again, then retry.');
 export const actionErrorCopy = (error, phrase, fallback) =>
   isFreshAuthError(error) ? freshAuthCopy(phrase) : fallback;

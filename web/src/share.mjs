@@ -94,6 +94,6 @@ export function renderCard(canvas,{type,format='story',lang,brand,handle,prompt,
     // The Story sticker area is intentionally empty. The user adds a real link sticker in their app.
     if(format==='story'){ctx.strokeStyle='#7F899D';ctx.lineWidth=2;ctx.setLineDash([10,10]);ctx.strokeRect(235,bottom-80,610,132);ctx.setLineDash([]);textLines(ctx,[t('مساحة لملصق الرابط','SPACE FOR LINK STICKER')],w/2,bottom-13,25,muted,600);}
   }
-  textLines(ctx,[t('معاينة محلية · الرابط منفصل','Local preview · link shared separately')],w/2,h-107,25,muted,500);
+  textLines(ctx,[t('الرابط بيتبعت لوحده','Link shared separately')],w/2,h-107,25,muted,500);
   return canvas;
 }

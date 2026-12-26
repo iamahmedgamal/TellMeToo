@@ -64,7 +64,7 @@ test('overlay eyebrow uses the readable feature label token in both stylesheets'
 test('no raw error codes or unlocalized strings leak into Arabic screens',()=>{
  assert.ok(!main.includes("'+e.code"),'load error must not append a raw code');
  assert.ok(!main.includes("+(e.code||'request_failed')"),'action error must not append a raw code');
- assert.ok(main.includes("phrase(' · خادم HTTP محلي',' · Local HTTP backend')"));
+ assert.ok(main.includes("phrase(' · سيرفر محلي',' · local server')"));
  assert.ok(main.includes('document.title='));
  assert.ok(!main.includes('t[q.status]||q.status')&&!main.includes('t[state]||state'));
 });
@@ -129,11 +129,11 @@ test('language toggle accessible name contains its visible label in both directi
  assert.ok(main.includes("aria-label={ar?'English · التبديل للإنجليزية':'العربية · Switch to Arabic'}"));
 });
 
-test('guest compose: skip link, suggestion keeps focus, counter is described',()=>{
+test('guest compose: skip link, counter is described, no wrong-voice suggestion filler',()=>{
  assert.ok(guest.includes('className="skip-link" href="#guest-main"'));
  assert.ok(guest.includes('id="guest-main" tabIndex={-1}'));
- assert.ok(guest.includes('messageBox.current')&&guest.includes('setSelectionRange'),
-  'suggestion button unmounts after insert, so focus must move into the textarea');
+ assert.ok(!guest.includes('INVITATION_IDEAS'),
+  'guest compose must not insert the recipient-voice invitation prompt as a suggestion');
  assert.ok(guest.includes('aria-describedby="guestCharCount"'));
  assert.ok(guest.includes('aria-expanded={confirmDelete}'));
 });
@@ -143,14 +143,14 @@ test('member compose/inbox: dir=auto fields, counters, labelled inbox articles',
  assert.ok(main.includes('aria-describedby="answerCharCount"'));
  assert.ok(ux.includes('aria-describedby="invitationCharCount"'));
  assert.ok(main.includes('<h3 className="sr-only">'),'inbox article heading for SR navigation');
- assert.ok(main.includes('No loaded private messages right now.'));
- assert.ok(main.includes('No loaded public-permitted questions right now.'));
- assert.ok(main.includes('className="count-note" role="status"'),'filter result is announced');
+ assert.ok(main.includes('No private messages here right now.'));
+ assert.ok(main.includes('No publishable questions here right now.'));
+ assert.ok(main.includes('className="sr-only" role="status"'),'filter result is announced to SR without a visible third count');
  assert.ok(main.includes('autoCapitalize="none"'),'username field must not autocapitalize');
 });
 
 test('shell: bilingual noscript, dark theme-color, stored language before paint',()=>{
- assert.ok(index.includes('<p lang="en" dir="ltr">JavaScript must be enabled'));
+ assert.ok(index.includes('<p lang="en" dir="ltr">Turn on JavaScript'));
  assert.ok(index.includes('<p lang="ar" dir="rtl">'));
  assert.ok(index.includes('media="(prefers-color-scheme: dark)" content="#12151C"'));
  assert.ok(index.includes("localStorage.getItem('qna-lab-lang')==='en'"));
@@ -165,7 +165,7 @@ test('round-5 visual QA: member compose box first, hint order follows form',()=>
  const box=compose.indexOf('aria-describedby="composeCharCount"');
  assert.ok(box>0&&box<compose.indexOf("phrase('نوع الرسالة','Message type')"),
   'message textarea precedes type choices');
- assert.ok(box<compose.indexOf("phrase('إظهار الاسم (اختيار إجباري)'"),
+ assert.ok(box<compose.indexOf("phrase('تبعت إزاي؟'"),
   'message textarea precedes identity choices');
  assert.equal(composeHint({text:'',kind:'question',visibility:'private',anonymous:null}),'text',
   'empty box is named before identity, matching the new form order');
@@ -179,4 +179,22 @@ test('round-5 visual QA: sticky header, 320 choices, RTL arrow, link input',()=>
  assert.ok(theme.includes('[dir=rtl] .icon-arrow{transform:scaleX(-1)}'));
  assert.ok(main.includes("className={'icon-'+name}"),'icons carry a name class for RTL mirroring');
  assert.ok(theme.includes('input:not([type=checkbox]):not([type=radio])[readonly]{font-size:14px}'));
+});
+
+test('flows audit: no duplicated or dead controls, safety gates intact',()=>{
+ const safety=read('src/safety.jsx');
+ // Pause/resume lives once, on the profile next to the link (not inbox+profile+settings).
+ assert.equal((main.match(/<IntakeControl/g)||[]).length,1,'single intake control');
+ assert.ok(!main.includes("phrase('استقبال أسئلة جديدة','Accept new questions')"),'no duplicate accept-questions switch in settings');
+ // No not-available filler sections.
+ assert.ok(!safety.includes('Advanced filtering')&&!ux.includes('Advanced filtering'));
+ // Confession private lock + consent + report/block + 18+ gate remain.
+ for(const src of [main,guest])assert.ok(src.includes('Confessions are always private, so the publishable option is locked off.'));
+ assert.ok(main.includes('consentToPublic:visibility===\'public\'&&consent'));
+ assert.ok(main.includes("type:'report'")&&main.includes("type:'blockSender'"));
+ assert.ok(main.includes('I am 18 or older.')&&guest.includes('I am 18 or older.'));
+ // Event compose starts publishable instead of forcing a switch step.
+ assert.ok(main.includes("useState(m.eventId?'public':'private')"));
+ // Account deletion still requires typed confirmation; message deletion is one explicit confirm.
+ assert.ok(main.includes('DELETE_ACCOUNT')&&!main.includes("placeholder={m.type==='deleteMessage'"));
 });

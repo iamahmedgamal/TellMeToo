@@ -66,7 +66,7 @@ export default function SafetyControls({enabled,phrase,req,online}){
  }
  if(!enabled||unavailable)return <PrivacyAvailability phrase={phrase}/>;
  return <section className="recipient-safety" aria-labelledby="personal-safety-heading">
-  <h3 id="personal-safety-heading">{phrase('تحكمات إضافية في الأمان','Additional safety controls')}</h3>
+  <h3 id="personal-safety-heading">{phrase('أمان أكتر','More safety controls')}</h3>
   {loading?<p role="status">{phrase('جارٍ تحميل اختياراتك…','Loading your preferences…')}</p>:null}
   {!loading&&!ready&&<><p className="notice" role="alert">{errText(error)}</p><button type="button" disabled={!online} onClick={load}>{phrase('حاول تاني','Try again')}</button></>}
   {!loading&&ready&&<><div className="safety-feedback" aria-live="polite" tabIndex={-1} ref={feedback}>
@@ -76,22 +76,20 @@ export default function SafetyControls({enabled,phrase,req,online}){
   {!online&&<p className="notice">{phrase('اتصل بالنت علشان تحفظ التغييرات.','Connect to save changes.')}</p>}
   <div className="safety-subsection">
    <h4>{phrase('الكلمات المخفية','Hidden words')}</h4>
-   <p className="small">{phrase('أي رسالة جديدة بتحتوي كلمة أو عبارة من قائمتك مش هتظهر عندك. مسح الكلمة مش بيرجع رسائل قديمة.','Matching new messages won’t appear in your inbox. Removing a word doesn’t restore earlier messages.')}</p>
-   <small>{phrase('تطابق كلمات وعبارات كاملة مع توحيد الكتابة، مش فلترة ذكية. القائمة خاصة بحسابك ومشفرة في السيرفر.','Matches complete words and phrases with normalized spelling, not AI filtering. Your list is private and encrypted on the server.')}</small>
+   <p className="small">{phrase('أي رسالة جديدة فيها كلمة من قائمتك مش هتظهر عندك. ومسح الكلمة مش بيرجّع رسائل قديمة.','New messages with a word from your list won\'t show up. Removing a word doesn\'t bring old messages back.')}</p>
+   <small>{phrase('المطابقة على الكلمة كاملة مهما اختلفت كتابتها، مش فلترة ذكية. قائمتك خاصة بيك ومشفرة.','Whole words match however they\'re spelled — no smart filtering. Your list is private and encrypted.')}</small>
    {words.length===0?<p className="safety-empty">{phrase('مفيش كلمات مضافة لسه.','No hidden words added yet.')}</p>:<ul className="hidden-word-list">{words.map((w,i)=><li key={w}><bdi dir="auto">{w}</bdi><button type="button" disabled={busy} aria-label={phrase('احذف ','Remove ')+w} onClick={()=>{edit(words.filter((_,j)=>i!==j));addInput.current?.focus()}}>{phrase('حذف','Remove')}</button></li>)}</ul>}
    <form className="safety-add" onSubmit={add}><label>{phrase('كلمة أو عبارة جديدة','New word or phrase')}<input dir="auto" ref={addInput} value={draft} disabled={busy||words.length>=20} onChange={e=>setDraft(e.target.value)} autoComplete="off" spellCheck="false"/></label><button disabled={busy||!draft.trim()||words.length>=20}>{phrase('إضافة','Add')}</button></form>
    <small><bdi>{words.length}/20</bdi> · {phrase('حد أقصى 40 حرف لكل عبارة.','Up to 40 characters per phrase.')}</small>
-   <div className="actions"><button type="button" className="primary" onClick={save} disabled={busy||!online||same}>{phrase('حفظ قائمة الكلمات','Save hidden words')}</button><button type="button" onClick={()=>edit(saved)} disabled={busy||same}>{phrase('تراجع عن التعديلات','Discard edits')}</button></div>
-   {!same&&<small role="status">{phrase('عندك تعديلات لسه متحفظتش.','You have unsaved edits.')}</small>}
+   {!same&&<><div className="actions"><button type="button" className="primary" onClick={save} disabled={busy||!online}>{phrase('حفظ قائمة الكلمات','Save hidden words')}</button><button type="button" onClick={()=>edit(saved)} disabled={busy}>{phrase('تراجع عن التعديلات','Discard edits')}</button></div><small role="status">{phrase('عندك تعديلات لسه متحفظتش.','You have unsaved edits.')}</small></>}
   </div>
   <div className="safety-subsection">
    <h4>{phrase('الحسابات المحظورة','Blocked accounts')}</h4>
-   <p className="small">{phrase('القائمة بتظهر المرسلين بشكل عام فقط، من غير أي اسم أو بيانات أو تلميح لهوية المرسل.','Every blocked sender is shown generically, without a name, personal data or identity clue.')}</p>
-   {blocks.length===0?<p className="safety-empty">{phrase('مفيش مرسلين محظورين في القائمة دي.','No blocked senders in this list.')}</p>:<ul className="blocked-list">{blocks.map(item=><li key={item.blockToken}><strong>{phrase('مرسل محظور','Blocked sender')}</strong>{confirm===item.blockToken?<div className="unblock-confirm"><p>{phrase('تسمح بالتفاعل من جديد؟ الرسائل القديمة مش هترجع.','Allow new interactions? Earlier messages will not return.')}</p><button type="button" className="primary" disabled={busy||!online} onClick={()=>unblock(item.blockToken)}>{phrase('تأكيد إلغاء الحظر','Confirm unblock')}</button><button type="button" disabled={busy} onClick={()=>setConfirm(null)}>{phrase('إلغاء','Cancel')}</button></div>:<button type="button" disabled={busy} onClick={()=>{clear();setConfirm(item.blockToken)}}>{phrase('إلغاء الحظر','Unblock')}</button>}</li>)}</ul>}
+   <p className="small">{phrase('المحظورين بيظهروا من غير أي اسم أو تلميح لهويتهم.','Blocked senders show with no name and no hint of who they are.')}</p>
+   {blocks.length===0?<p className="safety-empty">{phrase('مفيش مرسلين محظورين في القائمة دي.','No blocked senders in this list.')}</p>:<ul className="blocked-list">{blocks.map(item=><li key={item.blockToken}><strong>{phrase('مرسل محظور','Blocked sender')}</strong>{confirm===item.blockToken?<div className="unblock-confirm"><p>{phrase('يفك الحظر؟ الرسائل القديمة مش هترجع.','Unblock them? Earlier messages won\'t come back.')}</p><button type="button" className="primary" disabled={busy||!online} onClick={()=>unblock(item.blockToken)}>{phrase('تأكيد إلغاء الحظر','Confirm unblock')}</button><button type="button" disabled={busy} onClick={()=>setConfirm(null)}>{phrase('إلغاء','Cancel')}</button></div>:<button type="button" disabled={busy} onClick={()=>{clear();setConfirm(item.blockToken)}}>{phrase('إلغاء الحظر','Unblock')}</button>}</li>)}</ul>}
    {cursor&&<button type="button" disabled={busy||!online} onClick={more}>{phrase('عرض المزيد','Load more')}</button>}
    <button type="button" disabled={busy||!online||!same} onClick={load}>{phrase('تحديث الإعدادات والقائمة','Refresh preferences and list')}</button>
   </div>
-  <div className="safety-subsection"><h4>{phrase('فلترة إضافية','Advanced filtering')}</h4><small>{phrase('المراجعة موجودة. الفلترة الشخصية الذكية مش متاحة لسه.','Moderation is available. Advanced personal filtering is not yet available.')}</small></div>
   </>}
  </section>
 }

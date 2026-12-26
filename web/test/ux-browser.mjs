@@ -25,7 +25,7 @@ try{
  const first=await dialog.getByLabel('Invitation text').inputValue();await dialog.getByRole('button',{name:'Another idea'}).click();assert.notEqual(await dialog.getByLabel('Invitation text').inputValue(),first);
  await dialog.getByLabel('Invitation text').fill('A fictional question — what makes today special?');await dialog.getByRole('img').waitFor();
  await shot('ux-02-en-story-1440');await pngDownload(dialog,1080,1920,'ux-export-01-en-invitation-story');
- await dialog.getByRole('button',{name:'Portrait 4:5'}).click();await dialog.getByText('1080 × 1350',{exact:true}).waitFor();await pngDownload(dialog,1080,1350,'ux-export-02-en-invitation-portrait');
+ await dialog.getByRole('button',{name:'Portrait 4:5'}).click();await dialog.getByRole('button',{name:'Portrait 4:5'}).waitFor();assert.equal(await dialog.getByRole('button',{name:'Portrait 4:5'}).getAttribute('aria-pressed'),'true');await pngDownload(dialog,1080,1350,'ux-export-02-en-invitation-portrait');
  await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
  console.log('PASS live editable invitation preview, exact Story/portrait PNG, no social send');
  await b('Inbox').click();await page.getByRole('heading',{name:'Private messages'}).waitFor();
@@ -33,10 +33,9 @@ try{
  assert.equal(await privateRegion.locator('.inbox').count(),2);assert.equal(await publicRegion.locator('.inbox').count(),1);
  assert.equal(await privateRegion.getByRole('button',{name:'Answer and request publication'}).count(),0);
  await page.getByRole('button',{name:'Private 2',exact:true}).click();assert.equal(await publicRegion.count(),0);
- await page.getByRole('button',{name:'All 3',exact:true}).click();await b('Pause my link').click();await page.getByText('Link is paused',{exact:true}).waitFor();assert.equal(await privateRegion.locator('.inbox').count(),2);
- await b('Resume my link').click();await page.getByText('Link is accepting messages',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'All 3',exact:true}).click();assert.equal(await b('Pause my link').count(),0,'intake control is not duplicated in inbox');await b('My profile').click();await b('Pause my link').click();await page.getByText('Link is paused',{exact:true}).waitFor();await b('Resume my link').click();await page.getByText('Link is accepting messages',{exact:true}).waitFor();await b('Inbox').click();await page.getByRole('heading',{name:'Private messages'}).waitFor();assert.equal(await privateRegion.locator('.inbox').count(),2);
  await shot('ux-03-en-inbox-1440');console.log('PASS private/public separation, loaded counts, real fixture pause and resume');
- await b('Message safety').click();await page.getByRole('heading',{name:'Additional safety controls'}).waitFor();assert.equal(await page.getByRole('button',{name:'Hidden words',exact:true}).count(),0);await shot('ux-04-en-safety-1440');
+ await b('Safety').click();await page.getByRole('heading',{name:'Additional safety controls'}).waitFor();assert.equal(await page.getByRole('button',{name:'Hidden words',exact:true}).count(),0);await shot('ux-04-en-safety-1440');
  await b('My profile').click(); // sidebar profile label
  await page.getByLabel('Your lab link').waitFor();await page.setViewportSize({width:320,height:720});
  await b('Create invitation card').click();dialog=page.getByRole('dialog');await dialog.getByRole('img').waitFor();await noOverflow();await shot('ux-05-en-invitation-320');await page.keyboard.press('Escape');
@@ -47,7 +46,7 @@ try{
  await b('المتابَعون').click();await page.getByRole('heading',{name:'آخر الردود'}).waitFor();await page.getByRole('button',{name:'كارت',exact:true}).first().click();dialog=page.getByRole('dialog');await dialog.getByRole('img',{name:'معاينة كارت السؤال والرد'}).waitFor();await shot('ux-10-ar-answer-1440');await page.keyboard.press('Escape');
  console.log('PASS 320 and 1440 Arabic/English profile, inbox and share preview; answer projection only');
  await b('EN · التبديل للإنجليزية').click();await b('Inbox').click();await page.getByRole('heading',{name:'Private messages'}).waitFor();
- const previo=await privateRegion.locator('.inbox').count();await privateRegion.getByRole('button',{name:'Report',exact:true}).first().click();dialog=page.getByRole('dialog');await dialog.getByLabel('Report reason').selectOption('harassment');await dialog.getByRole('button',{name:'Save changes'}).click();await page.getByText('Completed in the lab only.',{exact:true}).waitFor();assert.equal(await privateRegion.locator('.inbox').count(),previo-1);
+ const previo=await privateRegion.locator('.inbox').count();await privateRegion.getByRole('button',{name:'Report',exact:true}).first().click();dialog=page.getByRole('dialog');await dialog.getByLabel('Report reason').selectOption('harassment');await dialog.getByRole('button',{name:'Send report'}).click();await page.getByText('Completed in the lab only.',{exact:true}).waitFor();assert.equal(await privateRegion.locator('.inbox').count(),previo-1);
  console.log('PASS reporting hides the targeted fixture item only, no browser errors');
  assert.deepEqual(errors,[]);
 }finally{await browser.close()}
