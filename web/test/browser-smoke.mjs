@@ -18,7 +18,7 @@ try{
  await check('Arabic desktop feed direction, synthetic labels',async()=>{assert.equal(await page.locator('html').getAttribute('dir'),'rtl');assert.equal(await page.getByText('تجربة داخلية · كل البيانات خيالية',{exact:true}).count(),2);assert.equal(await page.locator('.post').count(),2);});
  await shot('01-ar-feed-desktop');
  await button('EN').click();await page.getByRole('heading',{name:'Latest answers'}).waitFor();await check('English desktop LTR',async()=>assert.equal(await page.locator('html').getAttribute('dir'),'ltr'));await shot('02-en-feed-desktop');
- await button('Inbox').click();await page.getByRole('heading',{name:'Private confession'}).waitFor();
+ await button('Inbox').click();await page.getByRole('heading',{name:'Private messages'}).waitFor();
  await check('inbox separates question and confession with no confession publication',async()=>{assert.equal(await page.locator('.inbox').count(),3);assert.equal(await button('Answer and request publication').count(),1);});
  await shot('03-en-inbox-desktop');
  await button('Answer and request publication').click();await page.getByRole('dialog').waitFor();await page.getByLabel('Write your answer').fill('A quiet fictional day.');assert.ok(await page.getByRole('dialog').getByRole('button',{name:'Save changes'}).isDisabled());await page.getByRole('dialog').getByRole('checkbox').check();await page.getByRole('dialog').getByRole('button',{name:'Save changes'}).click();await page.getByText('Under review',{exact:true}).waitFor();await check('recipient public response requires explicit consent and queues review',async()=>assert.equal(await button('Answer and request publication').count(),0));
