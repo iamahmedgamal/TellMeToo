@@ -1,6 +1,6 @@
-# Q&A Social — internal prototype
+# TellMeToo — internal prototype
 
-Arabic-first social Q&A, private confessions and moderated creator events. Source-only research and development checkpoint; no public service or production credentials.
+TellMeToo is the approved product name: Ask. Tell. Connect. Arabic-first social Q&A, private confessions and moderated creator events. The existing repository was renamed from qna-social to [iamahmedgamal/TellMeToo](https://github.com/iamahmedgamal/TellMeToo); branch history and package IDs are unchanged. Source-only research and development checkpoint; no public service or production credentials.
 
 - `backend/`: SQLite reference HTTP service; proposed D1 schema. 39/39 local HTTP tests on source checkpoint.
 - `web/`: responsive PWA, creator and moderation dashboards; internal mock and local HTTP test harness.
@@ -10,3 +10,7 @@ Arabic-first social Q&A, private confessions and moderated creator events. Sourc
 - No automatic deployment, analytics or paid services. Users, identities and tokens in tests are synthetic.
 
 Local setup is documented in each component README. Do not deploy the fixture backend or expose its local port. Live account/age verification, production moderation/appeals, remote Worker/D1 operation and production-scale security/parity, retention and release validation are launch gates.
+
+## Latest internal review
+
+The integrated brand checkpoint is `cb42981d65bfff696d6e5b04b1dde70944176bc9` (`dot/tellmetoo-integrated-brand-20261226`). See [brand system](docs/TELLMETOO-BRAND.md) and [integrated safety/admin review](docs/INTEGRATED-SAFETY-REVIEW.md). Web brand and local synthetic safety/admin flows have browser verification; native safety has actual prior local loopback checks, while the newest native brand source still needs its final Android runtime validation. No production deployment, real user data or release is claimed.
