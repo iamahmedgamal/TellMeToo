@@ -1,4 +1,5 @@
 """Text-only Arabic-first social Q&A laboratory. Local synthetic identities only."""
+import datetime
 import base64, hashlib,hmac,json,os,re,secrets,sqlite3,threading,time,unicodedata,uuid
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs
@@ -532,12 +533,32 @@ class App:
                 if c["kind"]=="event_publication":
                     ev=self.row("SELECT title FROM events WHERE id=?",q["event_id"]);preview["eventTitle"]=ev["title"] if ev else None
         return {"id":c["id"],"kind":c["kind"],"targetId":c["target_id"],"reason":c["reason"],"priority":c["priority"],"status":c["status"],"preview":preview if c["status"]=="open" else None,"createdAt":c["created"]}
-    def mod_cases(self,id,cursor,limit,priority=None):
-        scope="mod:"+(priority or "all");before=self.cursor(cursor,scope,id)
+    def case_summary(self,c):
+        # Safe overview queue: no internal target/principal IDs; no private/report/profile/screen preview.
+        out={"id":c["id"],"kind":c["kind"],"reason":c["reason"],"priority":c["priority"],"status":c["status"],"preview":None,"previewMode":"metadata_only","createdAt":c["created"]}
+        if c["status"]!="open" or c["kind"] not in ("publication","event_publication"):return out
+        q=self.row("SELECT * FROM questions WHERE id=? AND recipient_filtered=0 AND kind='question' AND visibility='public' AND public_consent=1",c["target_id"])
+        if not q or q["status"] in ("held","rejected","hidden"):return out
+        text=self.qtext(q)
+        if not public_safe(text):return out
+        preview={"text":text,"kind":"question","visibility":"public","answer":None}
+        if c["kind"]=="publication":
+            if q["status"]!="review" or not q["answer"]:return out
+            answer=self.qanswer(q)
+            if not public_safe(answer):return out
+            preview["answer"]=answer
+        else:
+            if q["event_state"]!="review":return out
+            ev=self.row("SELECT title FROM events WHERE id=? AND owner=? AND active=1",q["event_id"],q["recipient"])
+            if not ev or not public_safe(ev["title"]):return out
+            preview["eventTitle"]=ev["title"]
+        out["preview"]=preview;out["previewMode"]="consented_public";return out
+    def mod_cases(self,id,cursor,limit,priority=None,summary=False):
+        scope=("mod-summary:" if summary else "mod:")+(priority or "all");before=self.cursor(cursor,scope,id)
         if priority:check(priority in ("high","normal"),400,"invalid_priority")
         if priority:rows=self.db.execute("SELECT * FROM cases WHERE status='open' AND priority=? AND seq<? ORDER BY seq DESC LIMIT ?",(priority,before,limit+1)).fetchall()
         else:rows=self.db.execute("SELECT * FROM cases WHERE status='open' AND seq<? ORDER BY seq DESC LIMIT ?",(before,limit+1)).fetchall()
-        return self.page(rows,limit,scope,id,self.case_dto)
+        return self.page(rows,limit,scope,id,self.case_summary if summary else self.case_dto)
     def mod_decide(self,admin,caseid,b):
         keys(b,["decision"],["note"]);d=b["decision"]
         check(d in ("approve","reject","hide","dismiss","suspend"),400,"invalid_decision")
@@ -605,9 +626,26 @@ class App:
         # Moderation actor is accountable; hidden senders/reporter identities never returned.
         return self.page(rows,limit,"mod_audit",id,lambda r:{"action":r["action"],"targetId":r["target"],"reviewerId":r["actor"][2:] if r["actor"].startswith("u:") else None,"createdAt":r["created"]})
     def aggregate(self):
-        return {"openCases":self.count("SELECT count(*) FROM cases WHERE status='open'"),"highPriority":self.count("SELECT count(*) FROM cases WHERE status='open' AND priority='high'"),
-            "normalUsed":self.count("SELECT coalesce(sum(amount),0) FROM usage WHERE day=? AND actor='global' AND bucket='normal'",utc_day()),"normalLimit":MAX_NORMAL,
-            "safetyUsed":self.count("SELECT coalesce(sum(amount),0) FROM usage WHERE day=? AND actor='global' AND bucket='safety'",utc_day()),"safetyLimit":MAX_SAFETY}
+        # Existing admin route, aggregate-only. Covering index bounds scan to retained cases;
+        # no account, profile, question, sender, receipt, body or case-preview projection.
+        snapshot=now();day=snapshot//86400
+        kinds={k:0 for k in ("screen","publication","event_publication","report","profile")}
+        priorities={"high":0,"normal":0};oldest=None
+        rows=self.db.execute("SELECT kind,priority,count(*) AS n,min(created) AS oldest FROM cases INDEXED BY cases_overview_idx WHERE status='open' GROUP BY kind,priority").fetchall()
+        for r in rows:
+            check(r["kind"] in kinds and r["priority"] in priorities,503,"overview_unavailable")
+            kinds[r["kind"]]+=r["n"];priorities[r["priority"]]+=r["n"]
+            oldest=r["oldest"] if oldest is None else min(oldest,r["oldest"])
+        closed=self.count("SELECT count(*) FROM cases INDEXED BY cases_overview_idx WHERE status='closed'")
+        limits={"normal":MAX_NORMAL,"safety":MAX_SAFETY,"public_submit":PUBLIC_DAILY,"guest_submit":GUEST_DAILY,"guest_challenge":GUEST_DAILY*2}
+        amounts={r["bucket"]:r["amount"] for r in self.db.execute("SELECT bucket,amount FROM usage WHERE day=? AND actor='global' AND bucket IN ('normal','safety','public_submit','guest_submit','guest_challenge')",(day,))}
+        def quota(bucket):
+            used=amounts.get(bucket,0);limit=limits[bucket];return {"used":used,"limit":limit,"remaining":max(0,limit-used)}
+        q={"normal":quota("normal"),"safety":quota("safety"),"publicSubmissions":quota("public_submit"),"guestSubmissions":quota("guest_submit"),"guestChallenges":quota("guest_challenge"),"resetAt":(day+1)*86400,"countsAsOf":"before_overview_read"}
+        return {"openCases":sum(kinds.values()),"highPriority":priorities["high"],
+            "normalUsed":q["normal"]["used"],"normalLimit":q["normal"]["limit"],"safetyUsed":q["safety"]["used"],"safetyLimit":q["safety"]["limit"],
+            "schemaVersion":2,"dataMode":"synthetic_local","asOf":snapshot,"utcDay":datetime.datetime.fromtimestamp(day*86400,datetime.timezone.utc).date().isoformat(),
+            "queue":{"byKind":kinds,"byPriority":priorities,"oldestOpenCreatedAt":oldest,"closedTotal":closed},"quota":q,"controls":self.config_dto()}
 
 def serve(app,port=0):
     class Handler(BaseHTTPRequestHandler):
@@ -622,9 +660,10 @@ def serve(app,port=0):
                 p=urlsplit(self.path);path=p.path;parts=path.strip("/").split("/");method=self.command
                 app.attempt(self.client_address[0],(len(parts)>1 and parts[1]=="admin") or parts[-1] in ("report","reports","block","block-sender","hide","reject","close","delete","export","safety","blocks","unblock"))
                 check(len(path)<=400 and not p.fragment,400,"invalid_path")
-                try:q=parse_qs(p.query,keep_blank_values=False,max_num_fields=6)
+                try:q_raw=parse_qs(p.query,keep_blank_values=True,max_num_fields=6)
                 except ValueError:raise Error(400,"invalid_query") from None
-                check(all(len(v)==1 for v in q.values()),400,"invalid_query")
+                check(all(len(v)==1 for v in q_raw.values()),400,"invalid_query")
+                q={k:v for k,v in q_raw.items() if v[0]!=""}
                 cursor=q.get("cursor",[None])[0]
                 try:limit=int(q.get("limit",["20"])[0])
                 except ValueError:raise Error(400,"invalid_limit") from None
@@ -663,7 +702,7 @@ def serve(app,port=0):
                         isadmin=len(parts)>1 and parts[1]=="admin";id=app.auth(bearer,isadmin);actor="u:"+id
                         safety=isadmin or (parts[-1] in ("report","reports","block","block-sender","hide","reject","close","delete","export","safety","blocks","unblock"))
                         if method=="GET":
-                            app.budget(actor,safety)
+                            if path!="/v1/admin/overview":app.budget(actor,safety)
                             if path=="/v1/me":out=app.me(id)
                             elif path=="/v1/me/export":out=app.export_me(id,cursor,limit)
                             elif path=="/v1/me/safety":out=app.safety(id)
@@ -673,9 +712,10 @@ def serve(app,port=0):
                             elif path=="/v1/inbox":out=app.inbox(id,cursor,limit)
                             elif path=="/v1/creator/events":out=app.events(id,cursor,limit)
                             elif len(parts)==5 and parts[1:3]==["creator","events"] and parts[4]=="queue":out=app.event_queue(id,parts[3],cursor,limit)
-                            elif path=="/v1/admin/reports":out=app.mod_cases(id,cursor,limit,q.get("priority",[None])[0])
+                            elif path=="/v1/admin/reports":
+                                summary=q_raw.get("summary",[None])[0];check(summary in (None,"1"),400,"invalid_summary");out=app.mod_cases(id,cursor,limit,q.get("priority",[None])[0],summary=="1")
                             elif path=="/v1/admin/config":out=app.config_dto()
-                            elif path=="/v1/admin/overview":out=app.aggregate()
+                            elif path=="/v1/admin/overview":out=app.aggregate();app.budget(actor,safety)
                             elif path=="/v1/admin/audit":out=app.mod_audit(id,cursor,limit)
                             else:raise Error(404,"not_found")
                         else:

@@ -8,13 +8,14 @@ import {createHash,createHmac,randomBytes,randomUUID} from 'node:crypto';
 import {createInterface} from 'node:readline';
 const schema=(await readFile('migrations/0001-core.sql','utf8')).replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean);
 const guard=await readFile('migrations/0002-usage-guard.sql','utf8');
+const overview=await readFile('migrations/0004-admin-overview-index.sql','utf8');
 const safety=(await readFile('migrations/0003-recipient-safety.sql','utf8')).replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean);
 let mf,db,key,dir;
 const stable=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(stable).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}';
 async function reset(){
  if(mf)await mf.dispose();if(dir)await rm(dir,{recursive:true,force:true});dir=await mkdtemp(join(tmpdir(),'qna-parity-'));key=randomBytes(32);
  mf=new Miniflare({...convertV4MiniflareOptions({modules:true,scriptPath:'worker.mjs',compatibilityDate:'2025-08-01',d1Databases:{DB:'parity-local'},bindings:{QNA_LOCAL_KEY:key.toString('hex'),QNA_LOCAL_SYNTHETIC_ONLY:'explicit-local-test'}}),resourcePersistencePath:dir});
- db=await mf.getD1Database('DB');await db.batch(schema.map(s=>db.prepare(s)));await db.prepare(guard).run();await db.batch(safety.map(s=>db.prepare(s)));
+ db=await mf.getD1Database('DB');await db.batch(schema.map(s=>db.prepare(s)));await db.prepare(guard).run();await db.batch(safety.map(s=>db.prepare(s)));await db.prepare(overview).run();
 }
 const http=createServer(async(req,res)=>{
  try{const chunks=[];let n=0;for await(const c of req){n+=c.length;if(n>65536){res.writeHead(413);res.end();return}chunks.push(c)};let result=await mf.dispatchFetch('http://local.test'+req.url,{method:req.method,headers:req.headers,body:req.method==='GET'?undefined:Buffer.concat(chunks)});res.writeHead(result.status,Object.fromEntries(result.headers));res.end(Buffer.from(await result.arrayBuffer()))}catch{res.writeHead(503,{'Content-Type':'application/json'});res.end('{"error":"bridge_failure"}')}

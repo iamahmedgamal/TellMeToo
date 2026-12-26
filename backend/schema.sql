@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT 
 CREATE TABLE IF NOT EXISTS reactions(qid TEXT REFERENCES questions(id),actor TEXT REFERENCES accounts(id),reaction TEXT NOT NULL CHECK(reaction IN ('heart','support')),PRIMARY KEY(qid,actor));
 CREATE TABLE IF NOT EXISTS cases(seq INTEGER PRIMARY KEY AUTOINCREMENT,id TEXT UNIQUE NOT NULL,kind TEXT NOT NULL CHECK(kind IN ('screen','publication','event_publication','report','profile')),target_id TEXT NOT NULL,reason TEXT NOT NULL,priority TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'open',created INTEGER NOT NULL,reviewer TEXT,decision TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS cases_open ON cases(status,priority,seq DESC);
+CREATE INDEX IF NOT EXISTS cases_overview_idx ON cases(status,kind,priority,created);
 CREATE TABLE IF NOT EXISTS report_keys(actor TEXT NOT NULL,target_id TEXT NOT NULL,case_id TEXT NOT NULL REFERENCES cases(id),PRIMARY KEY(actor,target_id));
 CREATE TABLE IF NOT EXISTS receipts(token_hash TEXT PRIMARY KEY,qid TEXT NOT NULL REFERENCES questions(id),expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS used_guest_tokens(jti TEXT PRIMARY KEY,expires INTEGER NOT NULL);
