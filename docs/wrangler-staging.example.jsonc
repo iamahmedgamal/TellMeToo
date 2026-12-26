@@ -1,0 +1,15 @@
+{
+  // TEMPLATE ONLY: copy privately, fill actual owner-approved IDs. Do not run deploy.
+  "name": "<STAGING_WORKER_NAME>",
+  "account_id": "<APPROVED_CLOUDFLARE_ACCOUNT_ID>",
+  "main": "<DENY_ALL_PLACEHOLDER_ENTRY>",
+  "compatibility_date": "2025-08-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "<STAGING_D1_NAME>",
+    "database_id": "<STAGING_D1_UUID>",
+    "migrations_dir": "worker-d1/migrations"
+  }]
+}
