@@ -48,3 +48,8 @@ large-font/TalkBack on hardware, staging/production, creator OBS real
 flow. Headless-shell fonts are the VM's, not a phone's. Disabled primary
 buttons remain pale (hint text explains why); inbox filter counts wrap to
 a second line by design at 320.
+
+## Restoring the PNGs from GitHub
+Connector snapshot push is UTF-8 only, so each PNG is also stored as
+`<name>.png.b64` (base64) with `SHA256SUMS`. Restore exactly:
+`for f in *.png.b64; do base64 -d "$f" > "${f%.b64}"; done && sha256sum -c SHA256SUMS`

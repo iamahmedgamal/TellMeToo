@@ -238,9 +238,9 @@ Integrated tests on this tree: web 79/79, auth 102/102, worker 104/104,
 backend targeted fresh+hardening+http 27/27 + automations 12/12;
 backend full discovery running at push time (lane-proven 305 hardening
 tree + 303 fresh tree; do not quote full integrated count until it lands).
-Visual PNG proof (14 shots, docs/visual-proof/round5/) is in local commit
-6490216 but NOT on GitHub: connector snapshot push is UTF-8 only, binary
-PNGs rejected by design; README pushed, PNGs await a git-binary route.
+Visual PNG proof (14 shots): connector push is UTF-8 only, so PNGs are on
+GitHub as docs/visual-proof/round5/*.png.b64 + SHA256SUMS (restore command
+in that README, byte-exact). Nothing round5 is local-only.
 Humanized audit (copy/visual/flows, Ahmed: not AI-looking, no filler)
 running as next slice on top of this head.
 Remains: staging gates (Firebase, age, moderation roster, quota, live
