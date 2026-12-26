@@ -7,6 +7,7 @@ sys.path.insert(0,str(here/'reference'))
 from test_server import TestApi as Original
 sys.path.append(str(here.parent.parent.parent/'backend'))
 from safety_contract_tests import RecipientSafetyContract
+from admin_overview_contract_tests import AdminOverviewContract
 class Bridge:
  def __init__(self):
   self.proc=subprocess.Popen(['node','test/parity/bridge.mjs'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,cwd=here.parent.parent)
@@ -47,7 +48,10 @@ class WorkerContract(Original):
   self.creator=self.app.seed('creator','صانع محتوى تجريبي');self.sender=self.app.seed('sender','متابع تجريبي');self.other=self.app.seed('other','متابع ثاني');self.admin=self.app.seed('moderator','مراجع تجريبي','admin');self.child=self.app.seed('child','حساب تجريبي',adult=False);self.noterms=self.app.seed('noterms','حساب تجريبي',terms=False)
  def tearDown(self):pass
 class WorkerSafety(RecipientSafetyContract,WorkerContract):pass
+class WorkerAdminOverview(AdminOverviewContract,WorkerContract):pass
 if __name__=='__main__':
+ if sys.argv[1:]==['--admin-overview']:
+  sys.exit(not unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(WorkerAdminOverview(name) for name in dir(AdminOverviewContract) if name.startswith('test_'))).wasSuccessful())
  if sys.argv[1:]==['--safety']:
   sys.exit(not unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(WorkerSafety(name) for name in dir(RecipientSafetyContract) if name.startswith('test_'))).wasSuccessful())
  suite=unittest.defaultTestLoader.loadTestsFromTestCase(WorkerContract) if len(sys.argv)==1 else unittest.TestSuite(WorkerContract(name) for name in sys.argv[1:])
