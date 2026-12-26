@@ -3,6 +3,7 @@ import {guestClient,validUsername,canGuestSend,guestPayload,stableDraft} from '.
 import {ThemeSelect} from './theme.jsx';
 import {BrandLockup} from './brand.jsx';
 import {INVITATION_IDEAS} from './share.mjs';
+import {composeHint} from './compose.mjs';
 
 const guestApi=guestClient(location.origin);
 const initialDraft={text:'',kind:'question',visibility:'private',consent:false};
@@ -27,7 +28,7 @@ export default function GuestPage({username,lang,setLang,theme,setTheme,t,phrase
  const ar=lang==='ar';
  const [profile,setProfile]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false),[adult,setAdult]=useState(false),[rules,setRules]=useState(false),[proof,setProof]=useState(''),[cap,setCap]=useState(''),[expiresAt,setExpiresAt]=useState(0),[expired,setExpired]=useState(false),[draft,setDraft]=useState(initialDraft),[receipt,setReceipt]=useState(''),[status,setStatus]=useState(''),[deleted,setDeleted]=useState(false),[confirmDelete,setConfirmDelete]=useState(false),[online,setOnline]=useState(navigator.onLine),[uncertain,setUncertain]=useState(false);
  const challengeRequest=useRef(null),sendRequest=useRef(null),deleteRequest=useRef(null),flight=useRef(false);
- const receiptHeading=useRef(null);
+ const receiptHeading=useRef(null),composeHeading=useRef(null),deletedHeading=useRef(null);
  useEffect(()=>{let alive=true;(async()=>{
   try{if(!validUsername(username))throw Error('invalid_profile');const p=await guestApi.profile(username);if(alive)setProfile(p)}
   catch(e){if(alive)setError(e.code||e.message||'request_failed')}
@@ -36,6 +37,8 @@ export default function GuestPage({username,lang,setLang,theme,setTheme,t,phrase
  useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update)}},[]);
  useEffect(()=>{if(!expiresAt)return;const elapsed=()=>setExpired(Date.now()>=expiresAt);elapsed();const timer=setTimeout(elapsed,Math.max(expiresAt-Date.now(),0));return()=>clearTimeout(timer)},[expiresAt]);
  useEffect(()=>{if(receipt)receiptHeading.current?.focus()},[receipt]);
+ useEffect(()=>{if(cap)composeHeading.current?.focus()},[cap]);
+ useEffect(()=>{if(deleted)deletedHeading.current?.focus()},[deleted]);
  async function run(fn){if(flight.current||!online)return;flight.current=true;setBusy(true);setError('');try{await fn()}catch(e){setError(e.code||e.message||'request_failed')}finally{flight.current=false;setBusy(false)}}
  async function verify(e){e.preventDefault();if(!adult||!rules||!proof.trim()||!canGuestSend(profile)||cap)return;
   const signed=proof.trim(),key=stableDraft(challengeRequest,{adultProof:signed});
@@ -56,15 +59,17 @@ export default function GuestPage({username,lang,setLang,theme,setTheme,t,phrase
  async function remove(){if(!receipt||!confirmDelete||deleted)return;const key=stableDraft(deleteRequest,{receipt});await run(async()=>{const r=await guestApi.remove(receipt,key);if(r.deleted!==true)throw Error('invalid_response');setDeleted(true);setConfirmDelete(false);setReceipt('');setStatus('');deleteRequest.current=null})}
  function reset(){setError('');setCap('');setExpiresAt(0);setExpired(false);setProof('');setAdult(false);setRules(false);setDraft(initialDraft);setUncertain(false);setDeleted(false);setReceipt('');setStatus('');challengeRequest.current=null;sendRequest.current=null;deleteRequest.current=null}
  const allowed=canGuestSend(profile),payload=guestPayload(draft);
+ const hintKey=cap&&!receipt&&!expired&&!uncertain?composeHint({...draft,anonymous:true}):null;
+ const hint={text:phrase('اكتب رسالتك علشان تقدر تبعت.','Write your message to enable sending.'),consent:phrase('علشان تبعت سؤال مسموح بالنشر، وافق على النشر بعد المراجعة فوق.','To send a publishable question, tick the publication consent above.')}[hintKey]||'';
  return <div className="guest-shell">
-  <header className="guest-top"><BrandLockup size={40} caption={phrase('تجربة ضيف محلية','Local guest lab')}/><div className="top-actions"><ThemeSelect theme={theme} setTheme={setTheme} phrase={phrase}/><button onClick={()=>setLang(ar?'en':'ar')}>{ar?'EN':'عربي'}</button></div></header>
+  <header className="guest-top"><BrandLockup size={40} caption={phrase('تجربة ضيف محلية','Local guest lab')}/><div className="top-actions"><ThemeSelect theme={theme} setTheme={setTheme} phrase={phrase}/><button lang={ar?'en':'ar'} onClick={()=>setLang(ar?'en':'ar')}>{ar?'EN':'عربي'}</button></div></header>
   <main className="guest-main"><span className="eyebrow">{phrase('اختبار بدون حساب','No-account test')} · 18+</span>
   <h1>{phrase('ابعت سؤال أو رسالة خاصة','Send a question or private note')}</h1>
   <details className="guest-lab-note"><summary>{phrase('تجربة محلية · بيانات خيالية','Local lab · fictional data')}</summary><p>{phrase('لازم إثبات أهلية موقّع من سيرفر التيست؛ اختيار السن لوحده مش بيولّد إثبات.','A signed eligibility proof from the synthetic fixture server is required; the age checkbox alone does not issue a proof.')}</p></details>
   {loading&&<p role="status">{phrase('جارٍ تحميل الحساب…','Loading recipient…')}</p>}
   {profile&&<section className="guest-recipient" aria-label={phrase('صاحب الرابط','Recipient')}><span className="avatar l" aria-hidden="true">{[...profile.profile.displayName][0]}</span><div><h2 dir="auto">{profile.profile.displayName}</h2><bdi dir="ltr">@{profile.profile.username}</bdi><p dir="auto">{profile.profile.bio}</p><span className={'badge '+(allowed?'green':'sand')}>{allowed?phrase('الضيوف متاحين للتيست','Eligible test guests accepted'):phrase('إرسال الضيوف متوقف','Guest intake is closed')}</span></div></section>}
   {!online&&<p className="notice" role="status">{phrase('النت مقطوع. مفيش إرسال أو تأكيد دلوقتي.','Offline. No sending or confirmation now.')}</p>}
-  {error&&<p className="notice" role="alert">{readableError(error,phrase)}</p>}
+  {error&&<p className="notice" role="alert">{readableError(error,phrase)}</p>}{!loading&&!profile&&error&&<button onClick={()=>location.reload()}>{phrase('حاول تاني','Try again')}</button>}
   {profile&&!allowed&&!receipt&&!deleted&&<section className="panel"><h2>{phrase('الحساب مش بيستقبل ضيوف دلوقتي','Guest messages are not accepted right now')}</h2><p>{phrase('صاحب الحساب لازم يفعّل استقبال الضيوف والرسائل المجهولة والجديدة.','The account must allow guests, anonymous messages and new questions.')}</p></section>}
   {allowed&&!cap&&!receipt&&!deleted&&<form className="panel guest-form" onSubmit={verify}>
     <h2>{phrase('تأكيد أهلية الضيف','Verify guest eligibility')}</h2>
@@ -75,19 +80,19 @@ export default function GuestPage({username,lang,setLang,theme,setTheme,t,phrase
     <button type="submit" className="primary wide" disabled={busy||!online||!adult||!rules||!proof.trim()}>{busy?phrase('جارٍ التحقق…','Verifying…'):phrase('تحقق وكمّل','Verify and continue')}</button>
   </form>}
   {cap&&!receipt&&!deleted&&<form className="panel guest-form" onSubmit={send}>
-    <h2>{phrase('اكتب رسالتك','Write your message')}</h2>
+    <h2 tabIndex={-1} ref={composeHeading}>{phrase('اكتب رسالتك','Write your message')}</h2>
     <small className="guest-privacy-line">{phrase('اسمك مش هيظهر لصاحب الرابط. إرسال واحد بتفويض مؤقت، وإساءة الاستخدام قابلة للمراجعة.','Your name is hidden from the recipient. One send on a temporary capability; abuse review still applies.')}</small>
     <label>{phrase('رسالتك','Your message')}<textarea dir="auto" rows="4" maxLength={500} value={draft.text} disabled={busy||uncertain||expired} onChange={e=>edit({text:e.target.value})}/><small>{[...draft.text].length}/500 {t.characters}</small></label>
     {!draft.text&&<button type="button" disabled={busy||uncertain||expired} onClick={()=>edit({text:INVITATION_IDEAS[lang][0]})}>{phrase('استخدم اقتراح قابل للتعديل','Use an editable suggestion')}</button>}
     <fieldset disabled={busy||uncertain||expired}><legend>{phrase('نوع الرسالة','Message type')}</legend><div className="choices"><button type="button" aria-pressed={draft.kind==='question'} className={draft.kind==='question'?'selected':''} onClick={()=>edit({kind:'question'})}>{t.question}</button><button type="button" aria-pressed={draft.kind==='confession'} className={draft.kind==='confession'?'selected':''} onClick={()=>edit({kind:'confession',visibility:'private',consent:false})}>{t.confession}</button></div></fieldset>
-    <fieldset disabled={busy||uncertain||expired}><legend>{phrase('الخصوصية','Visibility')}</legend><label className="check"><input type="radio" name="guest-visibility" checked={draft.visibility==='private'} onChange={()=>edit({visibility:'private',consent:false})}/>{t.private}</label><label className="check"><input type="radio" name="guest-visibility" checked={draft.visibility==='public'} disabled={draft.kind==='confession'} onChange={()=>edit({visibility:'public',consent:false})}/>{t.public}</label>{draft.visibility==='public'&&<label className="check"><input type="checkbox" checked={draft.consent} onChange={e=>edit({consent:e.target.checked})}/>{phrase('موافق إن السؤال ممكن يتنشر باختيار صاحب الحساب وبعد المراجعة.','I consent to possible publication only after recipient choice and review.')}</label>}</fieldset>
+    <fieldset disabled={busy||uncertain||expired}><legend>{phrase('الخصوصية','Visibility')}</legend><label className="check"><input type="radio" name="guest-visibility" aria-describedby="guestVisPrivateDesc" checked={draft.visibility==='private'} onChange={()=>edit({visibility:'private',consent:false})}/>{t.private}</label><small className="vis-desc" id="guestVisPrivateDesc">{phrase('صاحب الرابط بس يشوفها، ومش هتتنشر أبدًا.','Only the recipient sees it. It will never be published.')}</small><label className="check"><input type="radio" name="guest-visibility" aria-describedby="guestVisPublicDesc" checked={draft.visibility==='public'} disabled={draft.kind==='confession'} onChange={()=>edit({visibility:'public',consent:false})}/>{t.public}</label><small className="vis-desc" id="guestVisPublicDesc">{draft.kind==='confession'?phrase('الفضفضة خاصة دائمًا، علشان كده خيار النشر مقفول.','Confessions are always private, so the publishable option is locked off.'):phrase('ممكن تظهر للناس بس بعد رد صاحب الحساب ومراجعة المحتوى وموافقتك.','It may appear publicly only after the recipient answers, moderation approves, and you consent.')}</small>{draft.visibility==='public'&&<label className="check"><input type="checkbox" checked={draft.consent} onChange={e=>edit({consent:e.target.checked})}/>{phrase('موافق إن السؤال ممكن يتنشر باختيار صاحب الحساب وبعد المراجعة.','I consent to possible publication only after recipient choice and review.')}</label>}</fieldset>
     {uncertain&&<p className="notice" role="status">{phrase('المحاولة السابقة ممكن تكون وصلت. إعادة المحاولة هتستخدم نفس الطلب من غير تعديل النص.','The previous attempt may have arrived. Retry will reuse the same request without editing it.')}</p>}
     {expired&&<p className="notice" role="status">{phrase('التفويض المؤقت انتهى. مش هنبعت نسخة جديدة تلقائيًا.','The temporary capability expired. A new copy will not be sent automatically.')}</p>}
-    <button type="submit" className="primary wide" disabled={!payload||busy||expired||!online}>{busy?phrase('جارٍ الإرسال…','Sending…'):uncertain?phrase('إعادة نفس المحاولة','Retry same request'):t.send}</button>
+    {hint&&<p className="small" id="guestComposeHint" aria-live="polite">{hint}</p>}<button type="submit" className="primary wide" aria-describedby={hint?'guestComposeHint':undefined} disabled={!payload||busy||expired||!online}>{busy?phrase('جارٍ الإرسال…','Sending…'):uncertain?phrase('إعادة نفس المحاولة','Retry same request'):t.send}</button>
     {expired&&!uncertain&&<button type="button" onClick={reset}>{phrase('ابدأ تحقق جديد بدون إرسال','Start new verification without sending')}</button>}
   </form>}
   {receipt&&!deleted&&<section className="panel guest-form"><h2 tabIndex={-1} ref={receiptHeading}>{phrase('السيرفر أكد استلام الرسالة','Server confirmed receipt')}</h2><BadgeStatus value={status} phrase={phrase}/><p>{phrase('السيرفر قبِل الطلب؛ ده مش ضمان إن صاحب الحساب شافه. الإيصال موجود في الشاشة دي بس ولو قفلتها مش هنقدر نسترجعه.','The server accepted the request; this does not guarantee that the recipient saw it. The private receipt stays on this screen only, and cannot be recovered after closing it.')}</p><button disabled={busy||!online} onClick={checkReceipt}>{phrase('تحقق من حالة الرسالة','Check receipt status')}</button><button disabled={busy||!online} onClick={()=>setConfirmDelete(v=>!v)}>{phrase('حذف رسالتي','Delete my message')}</button>{confirmDelete&&<div className="notice"><p>{phrase('الحذف نهائي في البيئة المحلية.','Deletion is permanent in this local lab.')}</p><button className="primary" disabled={busy||!online} onClick={remove}>{phrase('أكد حذف رسالتي','Confirm delete my message')}</button><button disabled={busy} onClick={()=>setConfirmDelete(false)}>{t.cancel}</button></div>}</section>}
-  {deleted&&<section className="panel" role="status"><h2>{phrase('السيرفر أكد حذف الرسالة','Server confirmed message deletion')}</h2><p>{phrase('مش هنبعت رسالة جديدة تلقائيًا.','A new message will not be sent automatically.')}</p></section>}
+  {deleted&&<section className="panel" role="status"><h2 tabIndex={-1} ref={deletedHeading}>{phrase('السيرفر أكد حذف الرسالة','Server confirmed message deletion')}</h2><p>{phrase('مش هنبعت رسالة جديدة تلقائيًا.','A new message will not be sent automatically.')}</p></section>}
   <a className="guest-back" href={'/u/'+encodeURIComponent(username)+'?api=local'}>{phrase('رجوع لتسجيل حساب التيست','Return to test account sign-in')}</a></main></div>
 }
 function BadgeStatus({value,phrase}){return <p role="status"><span className="badge green">{states[value]?phrase(...states[value]):phrase('الحالة غير متاحة','Status unavailable')}</span></p>}

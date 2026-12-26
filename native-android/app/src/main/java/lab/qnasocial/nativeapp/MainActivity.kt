@@ -7,8 +7,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
@@ -20,7 +18,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
@@ -28,7 +25,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import lab.qnasocial.core.LabStore
 import java.time.Clock
 import java.util.UUID
@@ -286,7 +282,7 @@ private fun errorText(c:Copy,code:String?)=when(code){
             }
         }
         if(confirmBlock) AlertDialog(onDismissRequest={confirmBlock=false},title={Text(c.t("حظر المرسل؟","Block sender?"))},text={Text(c.t("هتتخفى الرسائل السابقة من المرسل ده، من غير كشف اسمه.","Prior content from this sender is hidden without revealing identity."))},
-            confirmButton={TextButton(onClick={change{store.blockMessageSender(actor,item.id)};confirmBlock=false}){Text(c.t("حظر","Block"))}},dismissButton={TextButton(onClick={confirmBlock=false}){Text(c.t("إلغاء","Cancel"))}})
+            confirmButton={TextButton(onClick={change{store.blockMessageSender(actor,item.id)};confirmBlock=false},modifier=Modifier.heightIn(min=48.dp)){Text(c.t("حظر","Block"))}},dismissButton={TextButton(onClick={confirmBlock=false},modifier=Modifier.heightIn(min=48.dp)){Text(c.t("إلغاء","Cancel"))}})
     }}
 }
 @Composable private fun ModerationScreen(store:LabStore,c:Copy,version:Int,change:(()->Unit)->Unit){
@@ -296,12 +292,16 @@ private fun errorText(c:Copy,code:String?)=when(code){
     if(reviews.isEmpty()&&live.isEmpty())Text(c.t("مفيش عناصر للمراجعة.","Queue empty."))
     reviews.forEach { r->Panel {
         Text(if(r.intake)c.t("فحص استقبال","Intake review") else c.t("مراجعة نشر","Publication review"),fontWeight=FontWeight.Bold)
+        Text(if(r.intake)c.t("الموافقة هنا توصّل الرسالة لصاحب الصفحة فقط، وممكن تكون مصارحة خاصة؛ مش نشر أبدًا.","Approval here only delivers to the recipient and may be a private confession; it never publishes.")
+            else c.t("سؤال عام بموافقة المرسل وطلب نشر من صاحب الصفحة.","Public question with sender consent and a publication request from the recipient."),style=MaterialTheme.typography.bodyMedium)
         Text(r.text);if(!r.intake)Text(r.proposedAnswer)
         FullButton(c.t("موافقة بعد التحقق","Approve after review")){change{store.review(LabStore.MODERATOR,r.id,true)}}
         Secondary(c.t("رفض","Reject")){change{store.review(LabStore.MODERATOR,r.id,false)}}
     }}
     live.forEach{r->Panel{
-        Text(c.t("مراجعة سؤال لايف","Live question review"));Text(r.text)
+        Text(c.t("مراجعة سؤال لايف","Live question review"),fontWeight=FontWeight.Bold)
+        Text(c.t("أسئلة عامة بموافقة المرسل فقط؛ المصارحات الخاصة لا تدخل اللايف.","Consented public questions only; private confessions never enter live sessions."),style=MaterialTheme.typography.bodyMedium)
+        Text(r.text)
         FullButton(c.t("السؤال صالح للعرض","Approve for display")){change{store.approveLive(LabStore.MODERATOR,r.id)}}
         Secondary(c.t("رفض سؤال اللايف","Reject live question")){change{store.rejectLive(LabStore.MODERATOR,r.id)}}
     }}
@@ -391,9 +391,11 @@ private fun errorText(c:Copy,code:String?)=when(code){
     }
     SectionHeading(c.t("خصوصية الرسائل","Message privacy"))
     Panel {
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween,
+            modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=store.receiving(actor),role=Role.Switch,
+                onValueChange={enabled->change{store.receiving(actor,enabled)}})){
             Text(c.t("استقبال رسائل","Accept messages"),modifier=Modifier.weight(1f))
-            Switch(checked=store.receiving(actor),onCheckedChange={enabled->change{store.receiving(actor,enabled)}})
+            Switch(checked=store.receiving(actor),onCheckedChange=null)
         }
     }
     val published=remember(version){store.publicProfile(actor)}
@@ -403,5 +405,5 @@ private fun errorText(c:Copy,code:String?)=when(code){
     Secondary(c.t("تبديل دور الاختبار","Switch synthetic role")){logoutConfirm=true}
     if(logoutConfirm) AlertDialog(onDismissRequest={logoutConfirm=false},title={Text(c.t("تبديل الدور؟","Switch role?"))},
         text={Text(c.t("تفاصيل المختبر تبقى في الذاكرة لحد إغلاق التطبيق. مفيش تسجيل خروج حقيقي أو حفظ خاص.","Lab records stay in memory until the app closes. No real account or private persistence."))},
-        confirmButton={TextButton(onClick={logoutConfirm=false;logout()}){Text(c.t("تبديل","Switch"))}},dismissButton={TextButton(onClick={logoutConfirm=false}){Text(c.t("إلغاء","Cancel"))}})
+        confirmButton={TextButton(onClick={logoutConfirm=false;logout()},modifier=Modifier.heightIn(min=48.dp)){Text(c.t("تبديل","Switch"))}},dismissButton={TextButton(onClick={logoutConfirm=false},modifier=Modifier.heightIn(min=48.dp)){Text(c.t("إلغاء","Cancel"))}})
 }

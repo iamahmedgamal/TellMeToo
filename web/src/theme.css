@@ -60,7 +60,6 @@ input:not([type=checkbox]):not([type=radio]),textarea,select{border-color:var(--
 .guest-recipient p{margin:7px 0;overflow-wrap:anywhere}
 .guest-form{display:grid;gap:13px;padding:20px}
 .guest-form h2,.guest-form p,.guest-form fieldset{margin:0}
-.guest-form fieldset:disabled{opacity:.65}
 .guest-form input[type=checkbox],.guest-form input[type=radio]{min-width:20px;min-height:20px;flex:none}
 .guest-form .check{min-height:48px}
 .guest-form .notice button{margin-block-start:10px;margin-inline-end:6px}
@@ -199,7 +198,101 @@ button:not(:disabled):active{transform:translateY(1px)}
  .guest-main h1{font-size:26px;margin-block:6px 10px}
  .guest-recipient{padding-block:10px;margin-block:6px 12px;gap:11px}
  .guest-recipient .avatar.l{width:44px;height:44px;font-size:22px}
- .guest-recipient p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
  .share-studio .export-preview img{max-height:320px}
  .modal{max-height:calc(100dvh - 28px - env(safe-area-inset-bottom,0px))}
+}
+
+/* Web UX/a11y lane: focus visibility, 320px wrapping, compose clarity.
+   Identity tokens unchanged. */
+.skip-link{position:absolute;inset-inline-start:12px;inset-block-start:-72px;z-index:30;
+ display:inline-flex;align-items:center;min-height:48px;padding:10px 16px;
+ background:var(--paper);color:var(--accent-text);border:1px solid var(--field-line);border-radius:9px;font-weight:700}
+.skip-link:focus{inset-block-start:12px}
+summary:focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:6px}
+h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus,main[tabindex="-1"]:focus,.safety-feedback:focus{outline:none}
+.profileName{min-height:44px;overflow-wrap:anywhere}
+.choices button{min-width:0;overflow-wrap:anywhere}
+.top h1,.person strong{overflow-wrap:anywhere}
+.vis-desc{margin:-4px 0 10px;margin-inline-start:30px;line-height:1.55}
+.notice button{margin-inline-start:10px;min-height:44px}
+@media(max-width:680px){
+ .gate{padding-block-start:92px}
+ .sidebar nav button{white-space:normal}
+ .sidebar nav button span{display:block;max-width:100%;overflow-wrap:anywhere;line-height:1.15;text-align:center}
+}
+@media(forced-colors:active){
+ button.selected,.sidebar nav button.active{outline:2px solid Highlight;outline-offset:-2px}
+ .badge{border:1px solid CanvasText}
+ .intake-dot{forced-color-adjust:none}
+}
+
+
+/* Visual polish lane: spacing/typography/dark-light consistency only.
+   Identity (cobalt/ink/warm/grey, mark, wordmark) unchanged; no flow,
+   consent, privacy or copy change. Append-only so it merges cleanly. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{-webkit-tap-highlight-color:transparent}
+::selection{background:var(--action-bg);color:var(--action-ink)}
+::placeholder{color:var(--muted);opacity:1}
+input,textarea,select{caret-color:var(--accent-text)}
+textarea{line-height:1.65}
+button svg{flex:none}
+summary:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.guest-lab-note summary::marker{color:var(--accent-text)}
+
+/* Arabic type: letter-spacing breaks letter joining, and Latin-tight
+   heading leading clips Arabic ascenders/diacritics. */
+html[lang="ar"] body{line-height:1.65}
+html[lang="ar"] h1{line-height:1.3;letter-spacing:0}
+html[lang="ar"] h2,html[lang="ar"] .feature h2{line-height:1.45}
+html[lang="ar"] .eyebrow{letter-spacing:0}
+h1,h2,h3{text-wrap:balance;overflow-wrap:anywhere}
+p,li{text-wrap:pretty}
+.top h1,.profileHero h2,.person strong,.posthead small{overflow-wrap:anywhere}
+.inbox-filters bdi,.section-title span,.postfoot button{font-variant-numeric:tabular-nums}
+
+/* One radius scale: controls that sit side by side (field + button)
+   previously differed (8px vs 9px); cards/panels/badges now agree. */
+button,input:not([type=checkbox]):not([type=radio]),textarea,select{border-radius:var(--radius-control)}
+.post,.person,.panel,.profileHero,.share-card{border-radius:var(--radius-card)}
+.modal,.gate-card{border-radius:var(--radius-panel)}
+.badge,.inbox-filters bdi{border-radius:var(--radius-pill)}
+.badge{padding-inline:10px}
+.question,.modal blockquote{border-start-start-radius:4px;border-end-start-radius:4px;border-start-end-radius:var(--radius-control);border-end-end-radius:var(--radius-control)}
+
+/* Grey feature/rail surfaces need an edge against warm (light) and
+   ink (dark) canvases; accent edge keeps its existing meaning. */
+.feature{border:1px solid var(--line);border-inline-start:4px solid var(--action-bg)}
+.rail-box{border:1px solid var(--line);border-block-start:4px solid var(--green)}
+.overlay{border:1px solid var(--line);border-radius:var(--radius-card)}
+.main>.notice{margin-block-end:14px}
+.empty svg{color:var(--muted)}
+
+/* Brand rule is 48px targets: theme select was 46px, check rows and
+   the profile-name link were 44px/unset. */
+.theme-choice select{min-height:var(--tap)!important}
+label.check{min-height:var(--tap)}
+button.plain.profileName{min-height:var(--tap);display:inline-flex;align-items:center;padding-block:4px}
+.choices button{min-width:0;overflow-wrap:anywhere;line-height:1.35}
+button:disabled{box-shadow:none}
+
+/* Touch devices keep :hover after a tap; only hover-capable pointers
+   should show hover fills. Selected/primary states stay as authored. */
+@media(hover:none){
+ button:hover{background:var(--paper)}
+ .sidebar nav button:hover{background:transparent}
+ button.selected:hover,.sidebar nav button.active:hover{background:var(--selected-bg)}
+ button.primary:hover{background:var(--action-bg)}
+ .feature .primary:hover{background:var(--feature-action-bg)}
+}
+@media(max-width:680px){
+ /* 16px fields stop iOS focus zoom; labels render fields at 14px. */
+ input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px}
+ html{scroll-padding-block-start:76px}
+ .gate-language{inset-block-start:calc(16px + env(safe-area-inset-top,0px))}
+ .modal-backdrop{padding-block-start:calc(14px + env(safe-area-inset-top,0px))}
+}
+@media(forced-colors:active){
+ button.selected,.sidebar nav button.active{outline:2px solid Highlight;outline-offset:-2px}
+ .dot,.intake-dot{forced-color-adjust:none}
 }

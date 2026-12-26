@@ -58,3 +58,21 @@ fictional data; lab copy/role switcher/localhost links must never ship.
 2. Build native debug APK where JDK17+SDK exist; screenshot AR/EN light/dark.
 3. Then staging auth handshake (auth-verifier is tested but unwired to clients).
 Update this file in every push.
+
+## Update 2026-12-26 late night — 8 parallel lanes integrated
+Ahmed ordered maximum workers divided across both projects. Eight TellMeToo lanes
+ran in parallel, one writer per file area, patches integrated sequentially here:
+backend privacy/security, worker-d1 parity, auth hardening + staging checklist,
+docs privacy/deletion/terms/moderation drafts (AR+EN, internal drafts not live),
+native-android textual fixes, web UX/a11y/i18n, visual polish in identity,
+70 high-risk tests. Also fixed guestClient token spread order.
+Key fixes: export no longer resurrects hidden private content (backend);
+worker rate-limit/privacy parity; auth lifetime cap, duplicate-key and JOSE
+allowlist; modal focus trap; Arabic letter-spacing/leading; 48dp targets.
+Proven on integrated tree: backend 43+10+7+29=89 OK; web 43/43 + Vite build;
+worker-d1 62/62; auth node tests 43 pass (subtest counting differs from lane
+reports); native textual checks PASS (brand/entry15/safety11/ux11).
+Not proven: screenshots (no Chromium), APK compile (no Java/SDK), browser suites.
+Owed next: port backend export-masking/safety-cap/retention to worker-d1 for
+parity; re-sync worker auth fixture copy; re-shoot screens; staging gates in
+auth-verifier/STAGING-WIRING-CHECKLIST.md (Ahmed/operator inputs listed there).

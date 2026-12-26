@@ -106,7 +106,15 @@ private fun <T> page(o:JSONObject,parse:(JSONObject)->T):Page<T>{
     if(a.length()>20)throw ProtocolError()
     return Page(List(a.length()){parse(a.getJSONObject(it))},o.stringOrNull("nextCursor"))
 }
-private fun draft(d:QuestionDraft)=json("text" to d.text,"kind" to d.kind.wire,"visibility" to d.visibility.wire,"anonymous" to d.anonymous,"consentToPublic" to d.consentToPublic).apply{d.eventId?.let{put("eventId",segment(it))}}
+private fun draft(d:QuestionDraft):JSONObject{
+    // Mirror the server invariants so a caller bug cannot even send a private
+    // confession as public (or with publication consent). Server still decides.
+    require(d.kind!=Kind.CONFESSION||d.visibility==Visibility.PRIVATE)
+    require(d.visibility!=Visibility.PRIVATE||!d.consentToPublic)
+    require(d.visibility!=Visibility.PUBLIC||d.consentToPublic)
+    require(d.eventId==null||(d.kind==Kind.QUESTION&&d.visibility==Visibility.PUBLIC&&d.consentToPublic))
+    return json("text" to d.text,"kind" to d.kind.wire,"visibility" to d.visibility.wire,"anonymous" to d.anonymous,"consentToPublic" to d.consentToPublic).apply{d.eventId?.let{put("eventId",segment(it))}}
+}
 private fun review(o:JSONObject):ReviewCase{
     val p=o.objectOrNull("preview")?.let{ReviewPreview(it.stringOrNull("text"),it.stringOrNull("kind"),it.stringOrNull("visibility"),it.stringOrNull("answer"),it.stringOrNull("eventTitle"),it.stringOrNull("username"),it.stringOrNull("displayName"),it.stringOrNull("avatar"),it.stringOrNull("bio"))}
     return ReviewCase(o.getString("id"),o.getString("kind"),o.getString("targetId"),o.getString("reason"),o.getString("priority"),o.getString("status"),p)

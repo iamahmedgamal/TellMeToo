@@ -32,7 +32,7 @@ export function guestClient(base){
  return {
   profile:u=>call('GET',profilePath(u)),
   challenge:(u,adultProof,key)=>call('POST',guestPath(u)+'/challenge',{adultProof},key),
-  send:(u,guestToken,body,key)=>call('POST',guestPath(u),{guestToken,...body},key),
+  send:(u,guestToken,body,key)=>call('POST',guestPath(u),{...body,guestToken},key),
   receipt:r=>call('GET',receiptPath(r)),
   remove:(r,key)=>call('POST',receiptPath(r)+'/delete',{confirmation:'DELETE_MESSAGE'},key)
  };

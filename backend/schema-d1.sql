@@ -23,3 +23,6 @@ CREATE TABLE IF NOT EXISTS usage(day INTEGER NOT NULL,actor TEXT NOT NULL,bucket
 CREATE TABLE IF NOT EXISTS audit(seq INTEGER PRIMARY KEY AUTOINCREMENT,actor TEXT NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY CHECK(id=1),intake_paused INTEGER NOT NULL DEFAULT 0,guests_paused INTEGER NOT NULL DEFAULT 0,publication_paused INTEGER NOT NULL DEFAULT 0);
 INSERT OR IGNORE INTO config(id) VALUES(1);
+CREATE INDEX IF NOT EXISTS idem_created_idx ON idem(created);
+CREATE INDEX IF NOT EXISTS receipts_expires_idx ON receipts(expires);
+CREATE INDEX IF NOT EXISTS used_guest_tokens_expires_idx ON used_guest_tokens(expires);

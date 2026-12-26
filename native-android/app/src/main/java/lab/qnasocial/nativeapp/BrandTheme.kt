@@ -72,7 +72,7 @@ private val LocalBrandDark = compositionLocalOf { false }
 }
 @Composable internal fun brandActionColors()=ButtonDefaults.buttonColors(containerColor=Cobalt,contentColor=Warm)
 @Composable internal fun BrandThemeControl(mode:BrandThemeMode,ar:Boolean,onClick:()->Unit){
-    TextButton(onClick=onClick,modifier=Modifier.heightIn(min=48.dp).semantics {
+    TextButton(onClick=onClick,modifier=Modifier.heightIn(min=48.dp).widthIn(min=48.dp).semantics {
         contentDescription=if(ar)"المظهر: ${mode.label(true)}. اضغط لتغييره إلى ${mode.next().label(true)}"
         else "Appearance: ${mode.label(false)}. Change to ${mode.next().label(false)}"
     }){Text(mode.label(ar))}

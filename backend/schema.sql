@@ -28,3 +28,6 @@ CREATE TABLE IF NOT EXISTS config(id INTEGER PRIMARY KEY CHECK(id=1),intake_paus
 INSERT OR IGNORE INTO config(id) VALUES(1);
 
 CREATE TABLE IF NOT EXISTS recipient_safety(uid TEXT PRIMARY KEY REFERENCES accounts(id),hidden_words BLOB NOT NULL);
+CREATE INDEX IF NOT EXISTS idem_created_idx ON idem(created);
+CREATE INDEX IF NOT EXISTS receipts_expires_idx ON receipts(expires);
+CREATE INDEX IF NOT EXISTS used_guest_tokens_expires_idx ON used_guest_tokens(expires);

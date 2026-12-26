@@ -106,7 +106,7 @@ import lab.qnasocial.wire.*
         AlertDialog(onDismissRequest={selectedForUnblock=null},title={Text(tr("تلغي الحظر؟","Unblock sender?"))},
             text={Text(tr("الرسائل القديمة مش هترجع. المرسل ممكن يحاول يبعت رسالة جديدة وفق إعداداتك.",
                 "Past messages will not return. This sender may attempt new messages, subject to your settings."))},
-            confirmButton={TextButton(onClick={
+            confirmButton={TextButton(modifier=Modifier.heightIn(min=48.dp),onClick={
                 selectedForUnblock=null
                 val before=blocks
                 request{
@@ -116,6 +116,6 @@ import lab.qnasocial.wire.*
                     notice(tr("الخادم أكد إلغاء الحظر.","Server confirmed unblock."))
                 }
             },enabled=!busy){Text(tr("إلغاء الحظر","Unblock"))}},
-            dismissButton={TextButton(onClick={selectedForUnblock=null},enabled=!busy){Text(tr("رجوع","Cancel"))}})
+            dismissButton={TextButton(onClick={selectedForUnblock=null},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("رجوع","Cancel"))}})
     }
 }

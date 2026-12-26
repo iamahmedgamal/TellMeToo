@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -108,7 +109,7 @@ internal enum class ConversationIcon { FEED, INBOX, LIVE, PROFILE, SEND, SAFETY,
     }
 }
 @Composable internal fun InitialAvatar(initial:String,modifier:Modifier=Modifier){
-    Surface(modifier.size(56.dp),shape=CircleShape,color=MaterialTheme.colorScheme.primaryContainer){
+    Surface(modifier.size(56.dp).clearAndSetSemantics{},shape=CircleShape,color=MaterialTheme.colorScheme.primaryContainer){
         Box(contentAlignment=Alignment.Center){Text(initial.take(1),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onPrimaryContainer)}
     }
 }

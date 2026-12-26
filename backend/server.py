@@ -16,6 +16,8 @@ MAX_QUESTIONS=5000
 MAX_CASES=10000
 MAX_NORMAL=6000
 MAX_SAFETY=1500
+MAX_SAFETY_ACTOR=500
+RETENTION_SECONDS=7*86400
 PUBLIC_DAILY=80
 GUEST_DAILY=200
 PUBLIC_PENDING=20
@@ -116,6 +118,10 @@ class App:
             self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS blocks_handle_idx ON blocks(handle)")
             if not any(r[1]=="recipient_filtered" for r in self.db.execute("PRAGMA table_info(questions)")):
                 self.db.execute("ALTER TABLE questions ADD COLUMN recipient_filtered INTEGER NOT NULL DEFAULT 0 CHECK(recipient_filtered IN (0,1))")
+            for stmt in ("CREATE INDEX IF NOT EXISTS idem_created_idx ON idem(created)",
+                         "CREATE INDEX IF NOT EXISTS receipts_expires_idx ON receipts(expires)",
+                         "CREATE INDEX IF NOT EXISTS used_guest_tokens_expires_idx ON used_guest_tokens(expires)"):
+                self.db.execute(stmt)
 
     @contextmanager
     def tx(self):
@@ -171,12 +177,29 @@ class App:
             check(self.attempt_window.get(sourcekey,0)<(200 if safety else 500),429,"request_attempt_limit")
             self.attempt_window[globalkey]=self.attempt_window.get(globalkey,0)+1
             self.attempt_window[sourcekey]=self.attempt_window.get(sourcekey,0)+1
+    def purge_expired(self):
+        # Bounded retention sweep, run inside the request transaction. Idempotency
+        # receipts (which can embed receipt/guest tokens or private settings in
+        # their encrypted response) live 7 days, matching guest receipt TTL;
+        # expired receipt/guest-token rows and week-old usage counters go too.
+        # Moderation cases/audit/block tombstones are safety records with no
+        # lab retention period yet, so they are deliberately not swept here.
+        t=now()
+        self.db.execute("DELETE FROM idem WHERE created<?",(t-RETENTION_SECONDS,))
+        self.db.execute("DELETE FROM receipts WHERE expires<=?",(t,))
+        self.db.execute("DELETE FROM used_guest_tokens WHERE expires<=?",(t,))
+        self.db.execute("DELETE FROM usage WHERE day<?",(utc_day()-7,))
     def budget(self,actor,safety=False):
         # Separate reserve; normal operations cannot consume safety budget.
+        # Per-actor caps on both buckets: one account/source cannot drain the
+        # shared safety reserve that reports/blocks/deletes/admin rely on.
+        self.purge_expired()
         self.use("global","safety" if safety else "normal",MAX_SAFETY if safety else MAX_NORMAL)
-        if not safety:self.use(actor,"ops",160)
+        if safety:self.use(actor,"safety_ops",MAX_SAFETY_ACTOR)
+        else:self.use(actor,"ops",160)
     def mutate(self,actor,route,key,body,fn,safety=False):
         check(isinstance(key,str) and IDEM_RE.fullmatch(key),400,"idempotency_key_required")
+        self.purge_expired()
         digest=self.cipher.digest(body)
         prior=self.row("SELECT * FROM idem WHERE actor=? AND route=? AND key=?",actor,route,key)
         if prior:
@@ -422,7 +445,18 @@ class App:
     def export_me(self,id,cursor,limit):
         before=self.cursor(cursor,"export",id)
         rows=self.db.execute("SELECT * FROM questions WHERE ((recipient=? AND recipient_filtered=0) OR sender=?) AND seq<? ORDER BY seq DESC LIMIT ?",(id,"u:"+id,before,limit+1)).fetchall()
-        return {"account":self.me(id),**self.page(rows,limit,"export",id,lambda q:{**self.dto(q,held=q["recipient"]==id and q["status"]=="held"),**({"status":"pending","moderation":"screened"} if q["recipient_filtered"] else {}),"direction":"received" if q["recipient"]==id else "sent"})}
+        def dto_export(q):
+            received=q["recipient"]==id
+            # Received content the inbox hides (held, hidden/rejected, reported
+            # by this recipient, blocked pair, suspended sender) must stay
+            # masked in export too; export is not a way back to blocked or
+            # moderation-hidden private text. Row metadata/direction remain.
+            # Sent rows are the author's own content and stay readable.
+            masked=received and (q["status"] in ("held","hidden","rejected")
+                or self.principal_suspended(q["sender"]) or self.blocked(q["sender"],"u:"+id)
+                or self.row("SELECT 1 FROM report_keys WHERE actor=? AND target_id=?",id,q["id"]) is not None)
+            return {**self.dto(q,held=masked),**({"status":"pending","moderation":"screened"} if q["recipient_filtered"] else {}),"direction":"received" if received else "sent"}
+        return {"account":self.me(id),**self.page(rows,limit,"export",id,dto_export)}
     def purge_questions(self,where,params):
         # Internal constant predicates only; atomic content removal and visibility tombstone.
         check(where in ("id=?","recipient=? OR sender=?"),500,"invalid_purge")
@@ -681,17 +715,21 @@ def serve(app,port=0):
                 check(parts[0]=="v1",404,"not_found")
                 with app.tx():
                     # Public routes expose only minimal profile/OBS/receipt; no hidden sender identifiers.
+                    # Unauthenticated read budgets are keyed per source+object,
+                    # never one shared bucket: a third party must not exhaust
+                    # the daily allowance for every profile/OBS/receipt viewer.
+                    source=self.client_address[0]
                     if method=="GET" and len(parts)==3 and parts[1]=="obs":
-                        app.budget("obs:"+app.cipher.digest(parts[2])[:16]);out=app.obs(parts[2])
+                        app.budget("obs:"+app.cipher.digest(["obs",parts[2],source])[:16]);out=app.obs(parts[2])
                     elif method=="POST" and len(parts)==4 and parts[1]=="receipts" and parts[3]=="delete":
                         out=app.delete_receipt(parts[2],body,idem)
                     elif method=="GET" and len(parts)==3 and parts[1]=="receipts":
-                        app.budget("receipt:"+app.cipher.digest(parts[2])[:16]);out=app.receipt(parts[2])
+                        app.budget("receipt:"+app.cipher.digest(["receipt",parts[2],source])[:16]);out=app.receipt(parts[2])
                     elif method=="GET" and len(parts)==4 and parts[1]=="profiles" and parts[3]=="answers":
                         viewer="u:"+app.auth(bearer) if bearer else app.guest_reader(self.headers.get("X-Adult-Guest-Proof"))
                         app.budget(viewer);out=app.profile_answers(parts[2],viewer,cursor,limit)
                     elif method=="GET" and len(parts)==3 and parts[1]=="profiles":
-                        viewer=app.auth(bearer) if bearer else None;app.budget("u:"+viewer if viewer else "public_profile");out=app.get_profile(parts[2],viewer)
+                        viewer=app.auth(bearer) if bearer else None;app.budget("u:"+viewer if viewer else "public_profile:"+app.cipher.digest(["public_profile",source])[:16]);out=app.get_profile(parts[2],viewer)
                     elif method=="POST" and len(parts)==4 and parts[1]=="guest" and parts[3]=="challenge":
                         keys(body,["adultProof"]);c=app.sign.verify(body["adultProof"],"adult_guest")
                         check(isinstance(c.get("handle"),str),401,"invalid_token");actor="g:"+app.cipher.digest(["guest-abuse",c["handle"]])

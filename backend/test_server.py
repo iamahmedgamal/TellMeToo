@@ -1,7 +1,7 @@
-import json,os,tempfile,threading,unittest,urllib.request,urllib.error
+import http.client,json,os,tempfile,threading,time,unittest,urllib.request,urllib.error
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-from server import App,serve,opaque,MAX_NORMAL,MAX_SAFETY,MAX_PAGE,utc_day,MAX_QUESTIONS
+from server import App,serve,opaque,MAX_NORMAL,MAX_SAFETY,MAX_SAFETY_ACTOR,MAX_PAGE,utc_day,MAX_QUESTIONS
 
 class TestApi(unittest.TestCase):
     def setUp(self):
@@ -269,4 +269,59 @@ class TestApi(unittest.TestCase):
         self.assertEqual(len(data["items"]),2)
         raw=json.dumps(data);self.assertNotIn(self.sender["id"],raw);self.assertNotIn(self.other["id"],raw)
         self.assertTrue(all(x["reviewerId"]==self.admin["id"] for x in data["items"]))
+    def test_export_masks_received_content_hidden_from_inbox(self):
+        # Blocked, reported and rejected received confessions stay masked in
+        # export (text/answer/sender), while the author keeps their own copy.
+        blocked=self.send(kind="confession",visibility="private",anonymous=False,text="مصارحة محظورة للتجربة")["id"]
+        self.call("POST",f"/questions/{blocked}/block-sender",self.creator)
+        reported=self.send(actor=self.other,kind="confession",visibility="private",anonymous=False,text="مصارحة مبلغ عنها للتجربة")["id"]
+        self.call("POST","/reports",self.creator,{"targetId":reported,"reason":"spam"})
+        rejected=self.send(actor=self.admin,kind="confession",visibility="private",anonymous=False,text="مصارحة مرفوضة للتجربة")["id"]
+        self.call("POST",f"/questions/{rejected}/reject",self.creator)
+        self.assertEqual(self.call("GET","/inbox",self.creator)["items"],[])
+        items={x["id"]:x for x in self.call("GET","/me/export",self.creator)["items"]}
+        self.assertEqual(set(items),{blocked,reported,rejected})
+        for x in items.values():
+            self.assertEqual(x["direction"],"received");self.assertIsNone(x["text"]);self.assertIsNone(x["answer"]);self.assertIsNone(x["sender"])
+        raw=json.dumps(items,ensure_ascii=False)
+        for secret in ("مصارحة محظورة","مصارحة مبلغ","مصارحة مرفوضة",self.sender["id"],self.other["id"]):self.assertNotIn(secret,raw)
+        sent=self.call("GET","/me/export",self.sender)["items"]
+        self.assertEqual([x["text"] for x in sent],["مصارحة محظورة للتجربة"])
+    def test_safety_budget_per_actor_cap_protects_reserve(self):
+        id=self.send(visibility="private")["id"]
+        self.app.db.execute("INSERT OR REPLACE INTO usage VALUES(?,?,?,?)",(utc_day(),"u:"+self.creator["id"],"safety_ops",MAX_SAFETY_ACTOR))
+        out=self.call("POST","/reports",self.creator,{"targetId":id,"reason":"harassment"},status=429)
+        self.assertEqual(out["error"],"quota_safety_ops")
+        # Another actor's safety action still works; reserve is not drained.
+        self.call("POST","/reports",self.other,{"targetId":self.published(),"reason":"spam"})
+        used=self.app.row("SELECT amount FROM usage WHERE day=? AND actor='global' AND bucket='safety'",utc_day())
+        self.assertLess(used["amount"],MAX_SAFETY)
+    def test_unauthenticated_read_budget_is_per_source_not_shared(self):
+        def get(path,source="127.0.0.1"):
+            conn=http.client.HTTPConnection("127.0.0.1",self.host.server_address[1],timeout=5,source_address=(source,0))
+            conn.request("GET","/v1"+path);r=conn.getresponse();r.read();conn.close();return r.status
+        for _ in range(160):self.assertEqual(get("/profiles/creator"),200)
+        self.assertEqual(get("/profiles/creator"),429)
+        # A different source and a signed-in viewer are unaffected.
+        self.assertEqual(get("/profiles/creator","127.0.0.2"),200)
+        self.assertEqual(self.call("GET","/profiles/creator",self.other)["profile"]["username"],"creator")
+        ev=self.call("POST","/creator/events",self.creator,{"title":"جلسة تجريبية"})
+        for _ in range(160):self.assertEqual(get("/obs/"+ev["publicSlug"]),200)
+        self.assertEqual(get("/obs/"+ev["publicSlug"]),429)
+        self.assertEqual(get("/obs/"+ev["publicSlug"],"127.0.0.2"),200)
+    def test_retention_sweep_expires_idem_receipts_tokens_and_usage(self):
+        self.call("PATCH","/me/safety",self.creator,{"hiddenWords":["banana"]},idem="safety-retention-01")
+        self.call("PATCH","/me/safety",self.creator,{"hiddenWords":[]},idem="safety-retention-02")
+        old=int(time.time())-8*86400
+        self.app.db.execute("UPDATE idem SET created=? WHERE key='safety-retention-01'",(old,))
+        qid=self.send(visibility="private")["id"]
+        self.app.db.execute("INSERT INTO receipts VALUES(?,?,?)",("expired-fixture",qid,old))
+        self.app.db.execute("INSERT INTO used_guest_tokens VALUES(?,?)",("expired-jti",old))
+        self.app.db.execute("INSERT INTO usage VALUES(?,?,?,?)",(utc_day()-8,"global","normal",1))
+        self.call("GET","/feed",self.other)
+        self.assertIsNone(self.app.row("SELECT key FROM idem WHERE key='safety-retention-01'"))
+        self.assertIsNotNone(self.app.row("SELECT key FROM idem WHERE key='safety-retention-02'"))
+        self.assertEqual(self.app.count("SELECT count(*) FROM receipts"),0)
+        self.assertEqual(self.app.count("SELECT count(*) FROM used_guest_tokens"),0)
+        self.assertEqual(self.app.count("SELECT count(*) FROM usage WHERE day<?",utc_day()-7),0)
 if __name__=="__main__":unittest.main(verbosity=2)

@@ -13,7 +13,7 @@ export default function SafetyControls({enabled,phrase,req,online}){
  const [words,setWords]=useState([]),[saved,setSaved]=useState([]),[draft,setDraft]=useState('');
  const [blocks,setBlocks]=useState([]),[cursor,setCursor]=useState(null),[confirm,setConfirm]=useState(null);
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
- const active=useRef(true),request=useRef(req),retry=useRef(null);
+ const active=useRef(true),request=useRef(req),retry=useRef(null),feedback=useRef(null),addInput=useRef(null);
  request.current=req;
  const same=JSON.stringify(saved)===JSON.stringify(words);
  const errText=error=>({
@@ -56,7 +56,7 @@ export default function SafetyControls({enabled,phrase,req,online}){
   finally{if(active.current)setBusy(false)}
  }
  function save(){return mutate('/v1/me/safety','PATCH',{hiddenWords:words},r=>{setSaved(r.hiddenWords);setWords(r.hiddenWords);setNotice('words_saved')})}
- function unblock(value){return mutate('/v1/me/blocks/'+encodeURIComponent(value)+'/unblock','POST',{},()=>{setBlocks(prev=>prev.filter(x=>x.blockToken!==value));setConfirm(null);setNotice('unblocked')})}
+ function unblock(value){return mutate('/v1/me/blocks/'+encodeURIComponent(value)+'/unblock','POST',{},()=>{setBlocks(prev=>prev.filter(x=>x.blockToken!==value));setConfirm(null);setNotice('unblocked');feedback.current?.focus()})}
  async function more(){
   if(busy||!online||!cursor)return;clear();setBusy(true);
   try{const r=await request.current('GET','/v1/me/blocks?limit=20&cursor='+encodeURIComponent(cursor));if(active.current){setBlocks(prev=>[...prev,...r.items.filter(x=>!prev.some(p=>p.blockToken===x.blockToken))]);setCursor(r.nextCursor)}}
@@ -67,7 +67,7 @@ export default function SafetyControls({enabled,phrase,req,online}){
   <h3 id="personal-safety-heading">{phrase('تحكمات إضافية في الأمان','Additional safety controls')}</h3>
   {loading?<p role="status">{phrase('جارٍ تحميل اختياراتك…','Loading your preferences…')}</p>:null}
   {!loading&&!ready&&<><p className="notice" role="alert">{errText(error)}</p><button type="button" disabled={!online} onClick={load}>{phrase('حاول تاني','Try again')}</button></>}
-  {!loading&&ready&&<><div className="safety-feedback" aria-live="polite">
+  {!loading&&ready&&<><div className="safety-feedback" aria-live="polite" tabIndex={-1} ref={feedback}>
    {error&&<p className="notice" role="alert">{errText(error)}</p>}
    {notice&&<p className="notice" role="status">{notice==='words_saved'?phrase('اتحفظت قائمة الكلمات.','Hidden words saved.'):phrase('اتلغى الحظر. ده مش بيرجّع الرسائل القديمة.','Block removed. Earlier messages will not return.')}</p>}
   </div>
@@ -76,8 +76,8 @@ export default function SafetyControls({enabled,phrase,req,online}){
    <h4>{phrase('الكلمات المخفية','Hidden words')}</h4>
    <p className="small">{phrase('أي رسالة جديدة بتحتوي كلمة أو عبارة من قائمتك مش هتظهر عندك. مسح الكلمة مش بيرجع رسائل قديمة.','Matching new messages won’t appear in your inbox. Removing a word doesn’t restore earlier messages.')}</p>
    <small>{phrase('تطابق كلمات وعبارات كاملة مع توحيد الكتابة، مش فلترة ذكية. القائمة خاصة بحسابك ومشفرة في السيرفر.','Matches complete words and phrases with normalized spelling, not AI filtering. Your list is private and encrypted on the server.')}</small>
-   {words.length===0?<p className="safety-empty">{phrase('مفيش كلمات مضافة لسه.','No hidden words added yet.')}</p>:<ul className="hidden-word-list">{words.map((w,i)=><li key={w}><bdi dir="auto">{w}</bdi><button type="button" disabled={busy} aria-label={phrase('احذف ','Remove ')+w} onClick={()=>edit(words.filter((_,j)=>i!==j))}>{phrase('حذف','Remove')}</button></li>)}</ul>}
-   <form className="safety-add" onSubmit={add}><label>{phrase('كلمة أو عبارة جديدة','New word or phrase')}<input dir="auto" value={draft} disabled={busy||words.length>=20} onChange={e=>setDraft(e.target.value)} autoComplete="off" spellCheck="false"/></label><button disabled={busy||!draft.trim()||words.length>=20}>{phrase('إضافة','Add')}</button></form>
+   {words.length===0?<p className="safety-empty">{phrase('مفيش كلمات مضافة لسه.','No hidden words added yet.')}</p>:<ul className="hidden-word-list">{words.map((w,i)=><li key={w}><bdi dir="auto">{w}</bdi><button type="button" disabled={busy} aria-label={phrase('احذف ','Remove ')+w} onClick={()=>{edit(words.filter((_,j)=>i!==j));addInput.current?.focus()}}>{phrase('حذف','Remove')}</button></li>)}</ul>}
+   <form className="safety-add" onSubmit={add}><label>{phrase('كلمة أو عبارة جديدة','New word or phrase')}<input dir="auto" ref={addInput} value={draft} disabled={busy||words.length>=20} onChange={e=>setDraft(e.target.value)} autoComplete="off" spellCheck="false"/></label><button disabled={busy||!draft.trim()||words.length>=20}>{phrase('إضافة','Add')}</button></form>
    <small><bdi>{words.length}/20</bdi> · {phrase('حد أقصى 40 حرف لكل عبارة.','Up to 40 characters per phrase.')}</small>
    <div className="actions"><button type="button" className="primary" onClick={save} disabled={busy||!online||same}>{phrase('حفظ قائمة الكلمات','Save hidden words')}</button><button type="button" onClick={()=>edit(saved)} disabled={busy||same}>{phrase('تراجع عن التعديلات','Discard edits')}</button></div>
    {!same&&<small role="status">{phrase('عندك تعديلات لسه متحفظتش.','You have unsaved edits.')}</small>}

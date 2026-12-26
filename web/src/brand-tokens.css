@@ -20,3 +20,9 @@
  --preview-bg:#252D3D;--empty-border:#8290AD;--dialog-backdrop:#05070CCB;--dialog-shadow:#0008;--shadow:#0003;--dot:#AAB9FF;
  --accent-text:#AAB9FF;--success-bg:#29453A;--success-ink:#C8E9D3;--success-dot:#83CE9D;--private-bg:#343D51;--private-ink:#D4DCEB;
 }
+
+
+/* Visual polish tokens: identity colors above are unchanged. color-scheme keeps
+   native scrollbars/form controls in step with the chosen theme. */
+:root{color-scheme:light;--radius-control:10px;--radius-card:12px;--radius-panel:16px;--radius-pill:999px;--tap:48px}
+:root[data-theme="dark"]{color-scheme:dark}
