@@ -1,4 +1,5 @@
 """Text-only Arabic-first social Q&A laboratory. Local synthetic identities only."""
+import datetime
 import base64, hashlib,hmac,json,os,re,secrets,sqlite3,threading,time,unicodedata,uuid
 from pathlib import Path
 from urllib.parse import urlsplit,parse_qs
@@ -57,6 +58,26 @@ def triage(t):
     if any(v in s for v in ("غبي","حمار","اكرهك","idiot","hate you","كسم","shut up","شتيمه")):return "normal","abuse_indicator"
     if "<" in t or ">" in t:return "normal","markup_indicator"
     return None,None
+# Recipient-only matching. Arabic/English whole word/phrase; no fuzzy AI claim.
+def hidden_normalized(text):
+    s=unicodedata.normalize("NFD",unicodedata.normalize("NFKC",text).lower())
+    s="".join(c for c in s if unicodedata.category(c)!="Mn" and c!="ـ")
+    s=s.translate(str.maketrans("أإآىؤئ٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹","ااايوي01234567890123456789"))
+    return " ".join("".join(c if unicodedata.category(c)[0] in ("L","N") else " " for c in s).split())
+def validate_hidden_words(words):
+    check(isinstance(words,list) and len(words)<=20,400,"invalid_hidden_words")
+    out=[];seen=set()
+    for item in words:
+        check(isinstance(item,str) and 1<=len(item.strip())<=40 and not any(unicodedata.category(c) in ("Cc","Cf","Cs","Co") for c in item) and len(item.encode("utf-8"))<=160,400,"invalid_hidden_word")
+        raw=item.strip();norm=hidden_normalized(raw)
+        check(1<=len(norm)<=40,400,"invalid_hidden_word")
+        check(norm not in seen,400,"duplicate_hidden_word")
+        seen.add(norm);out.append(raw)
+    return out
+def hidden_match(words,text):
+    normalized_text=" "+hidden_normalized(text)+" "
+    return any(" "+hidden_normalized(word)+" " in normalized_text for word in words)
+
 def public_safe(t):
     # Explicit review still mandatory; safety floor is conservative.
     return triage(t)[0] is None
@@ -87,6 +108,15 @@ class App:
         self.cipher=Cipher(key);self.sign=Signed(hmac.new(key,b"qna-lab-synthetic-sign-v1",hashlib.sha256).digest())
         self.db=sqlite3.connect(path,isolation_level=None,check_same_thread=False);self.db.row_factory=sqlite3.Row;self.lock=threading.RLock();self.attempt_window={};self.attempt_lock=threading.Lock()
         self.db.executescript((Path(__file__).parent/"schema.sql").read_text())
+        # Local persisted DB upgrade. Existing block rows gain opaque non-identifying handles.
+        with self.tx():
+            if not any(r[1]=="handle" for r in self.db.execute("PRAGMA table_info(blocks)")):
+                self.db.execute("ALTER TABLE blocks ADD COLUMN handle TEXT NOT NULL DEFAULT ''")
+            self.db.execute("UPDATE blocks SET handle=lower(hex(randomblob(32))) WHERE handle=''")
+            self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS blocks_handle_idx ON blocks(handle)")
+            if not any(r[1]=="recipient_filtered" for r in self.db.execute("PRAGMA table_info(questions)")):
+                self.db.execute("ALTER TABLE questions ADD COLUMN recipient_filtered INTEGER NOT NULL DEFAULT 0 CHECK(recipient_filtered IN (0,1))")
+
     @contextmanager
     def tx(self):
         with self.lock:
@@ -193,6 +223,26 @@ class App:
         cols={"allowAnonymous":"allow_anonymous","allowGuest":"allow_guest","acceptQuestions":"accept_questions"}
         for k,v in b.items():self.db.execute(f"UPDATE profiles SET {cols[k]}=? WHERE uid=?",(v,id))
         self.audit("u:"+id,"settings",id);return self.me(id)["settings"]
+    def hidden_words(self,id):
+        r=self.row("SELECT hidden_words FROM recipient_safety WHERE uid=?",id)
+        return self.cipher.unbox(r["hidden_words"],"hidden_words:"+id) if r else []
+    def safety(self,id):
+        return {"hiddenWords":self.hidden_words(id),"matchingMode":"normalized_word_or_phrase","appliesTo":"future_incoming","advancedFilterAvailable":False,**self.me(id)["settings"]}
+    def update_safety(self,id,b):
+        keys(b,["hiddenWords"]);words=validate_hidden_words(b["hiddenWords"])
+        if words:self.db.execute("INSERT INTO recipient_safety VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET hidden_words=excluded.hidden_words",(id,self.cipher.box(words,"hidden_words:"+id)))
+        else:self.db.execute("DELETE FROM recipient_safety WHERE uid=?",(id,))
+        self.audit("u:"+id,"hidden_words_changed","settings")
+        return self.safety(id)
+    def blocks(self,id,cursor,limit):
+        actor="u:"+id;before=self.cursor(cursor,"blocks",id)
+        rows=self.db.execute("SELECT rowid AS seq,handle FROM blocks WHERE src=? AND rowid<? ORDER BY rowid DESC LIMIT ?",(actor,before,limit+1)).fetchall()
+        return self.page(rows,limit,"blocks",id,lambda r:{"blockToken":r["handle"],"labelKey":"blocked_sender"})
+    def unblock_token(self,id,token,b):
+        keys(b,[]);check(isinstance(token,str) and re.fullmatch("[0-9a-f]{64}",token),404,"block_not_found")
+        row=self.row("SELECT dst FROM blocks WHERE src=? AND handle=?","u:"+id,token)
+        check(row is not None,404,"block_not_found")
+        return self.block_principal("u:"+id,row["dst"],False)
     def follow(self,id,username,b):
         keys(b,["follow"]);check(boolean(b["follow"]),400,"invalid_follow")
         dst=self.profile(username)["uid"];check(id!=dst and not self.blocked("u:"+id,"u:"+dst),403,"follow_unavailable")
@@ -204,7 +254,7 @@ class App:
     def qtext(self,q):return self.cipher.unbox(q["body"],"question:"+q["id"])
     def qanswer(self,q):return self.cipher.unbox(q["answer"],"answer:"+q["id"]) if q["answer"] else None
     def public_visible(self,q,viewer=None):
-        if not(q["status"]=="published" and q["visibility"]=="public" and q["public_consent"] and q["kind"]=="question" and q["moderation"]=="approved" and self.eligible_pair(q["sender"],q["recipient"])):return False
+        if not(not q["recipient_filtered"] and q["status"]=="published" and q["visibility"]=="public" and q["public_consent"] and q["kind"]=="question" and q["moderation"]=="approved" and self.eligible_pair(q["sender"],q["recipient"])):return False
         if viewer and (self.blocked("u:"+viewer,q["sender"]) or self.blocked("u:"+viewer,"u:"+q["recipient"])):return False
         return True
     def dto(self,q,held=False,public=False):
@@ -221,7 +271,7 @@ class App:
         return {"items":[dto(r) for r in rows[:limit]],"nextCursor":self.sign.issue("cursor",{"scope":scope,"actor":actor,"before":rows[limit-1]["seq"]},3600) if len(rows)>limit else None}
     def inbox(self,id,cursor,limit):
         before=self.cursor(cursor,"inbox",id)
-        rows=self.db.execute("""SELECT q.* FROM questions q WHERE q.recipient=? AND q.seq<? AND q.status NOT IN ('hidden','rejected')
+        rows=self.db.execute("""SELECT q.* FROM questions q WHERE q.recipient=? AND q.seq<? AND q.recipient_filtered=0 AND q.status NOT IN ('hidden','rejected')
           AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.actor=? AND r.target_id=q.id)
           AND NOT EXISTS(SELECT 1 FROM blocked_principals s WHERE s.principal=q.sender)
           AND (substr(q.sender,1,2)<>'u:' OR EXISTS(SELECT 1 FROM accounts sa WHERE sa.id=substr(q.sender,3) AND sa.active=1 AND sa.adult_verified=1 AND sa.terms_accepted=1))
@@ -233,7 +283,7 @@ class App:
         # Filtering before pagination, no unbounded scans or sender leakage.
         rows=self.db.execute("""SELECT q.* FROM questions q JOIN follows f ON f.dst=q.recipient AND f.src=?
             JOIN accounts a ON a.id=q.recipient AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1
-            WHERE q.seq<? AND q.status='published' AND q.visibility='public' AND q.public_consent=1 AND q.kind='question' AND q.moderation='approved'
+            WHERE q.seq<? AND q.recipient_filtered=0 AND q.status='published' AND q.visibility='public' AND q.public_consent=1 AND q.kind='question' AND q.moderation='approved'
               AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.actor=? AND r.target_id=q.id)
               AND NOT EXISTS(SELECT 1 FROM blocked_principals s WHERE s.principal=q.sender OR s.principal='u:'||q.recipient)
               AND (substr(q.sender,1,2)<>'u:' OR EXISTS(SELECT 1 FROM accounts sa WHERE sa.id=substr(q.sender,3) AND sa.active=1 AND sa.adult_verified=1 AND sa.terms_accepted=1))
@@ -248,7 +298,7 @@ class App:
         r=self.profile(username);owner=r["uid"];owner_p="u:"+owner
         check(not self.blocked(viewer,owner_p) and not self.principal_suspended(viewer),404,"profile_not_found")
         scope="answers:"+owner;before=self.cursor(cursor,scope,viewer);reporter=viewer[2:] if viewer.startswith("u:") else "-"
-        rows=self.db.execute("""SELECT q.* FROM questions q WHERE q.recipient=? AND q.seq<? AND q.status='published' AND q.visibility='public' AND q.public_consent=1 AND q.kind='question' AND q.moderation='approved'
+        rows=self.db.execute("""SELECT q.* FROM questions q WHERE q.recipient=? AND q.seq<? AND q.recipient_filtered=0 AND q.status='published' AND q.visibility='public' AND q.public_consent=1 AND q.kind='question' AND q.moderation='approved'
           AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.actor=? AND r.target_id=q.id)
           AND NOT EXISTS(SELECT 1 FROM blocked_principals s WHERE s.principal=q.sender OR s.principal='u:'||q.recipient)
           AND (substr(q.sender,1,2)<>'u:' OR EXISTS(SELECT 1 FROM accounts sa WHERE sa.id=substr(q.sender,3) AND sa.active=1 AND sa.adult_verified=1 AND sa.terms_accepted=1))
@@ -290,11 +340,11 @@ class App:
         if b["visibility"]=="public":
             self.use("global","public_submit",PUBLIC_DAILY)
             check(self.count("SELECT count(*) FROM cases WHERE status='open' AND kind IN('publication','event_publication','screen')")<PUBLIC_PENDING,429,"moderation_backlog")
-        body=plain(b["text"]);priority,reason=triage(body);id=uid();status="held" if priority else "pending";mod="held" if priority else "screened"
-        self.db.execute("INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,event_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",(id,recipient,sender,self.cipher.box(body,"question:"+id),b["kind"],b["visibility"],b["anonymous"],b["consentToPublic"],status,mod,now(),b.get("eventId")))
+        body=plain(b["text"]);priority,reason=triage(body);id=uid();filtered=hidden_match(self.hidden_words(recipient),body);status="hidden" if filtered else ("held" if priority else "pending");mod="filtered" if filtered else ("held" if priority else "screened")
+        self.db.execute("INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,event_id,event_state,recipient_filtered) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",(id,recipient,sender,self.cipher.box(body,"question:"+id),b["kind"],b["visibility"],b["anonymous"],b["consentToPublic"],status,mod,now(),b.get("eventId"),"rejected" if filtered else "pending",int(filtered)))
         if priority:self.new_case("screen",id,reason,priority)
         self.audit(sender,"submission",id)
-        out={"id":id,"status":status}
+        out={"id":id,"status":"pending" if filtered else status}
         if guest:
             raw=opaque();self.db.execute("INSERT INTO receipts VALUES(?,?,?)",(sha(raw),id,now()+7*86400));out["receiptToken"]=raw
         return out
@@ -317,7 +367,7 @@ class App:
     def receipt(self,raw):
         check(isinstance(raw,str) and len(raw)==43,404,"receipt_not_found")
         r=self.row("SELECT q.* FROM receipts z JOIN questions q ON q.id=z.qid WHERE z.token_hash=? AND z.expires>?",sha(raw),now());check(r is not None,404,"receipt_not_found")
-        return {"status":r["status"],"published":self.dto(r,public=True) if self.public_visible(r) else None}
+        return {"status":"pending" if r["recipient_filtered"] else r["status"],"published":self.dto(r,public=True) if self.public_visible(r) else None}
     def publish(self,owner,id,b):
         keys(b,["answer","confirmPublic"]);check(b["confirmPublic"] is True,400,"explicit_public_confirmation_required")
         q=self.question(id);check(q["recipient"]==owner,404,"question_not_found")
@@ -343,7 +393,7 @@ class App:
     def block_principal(self,actor,target,blocked):
         check(actor!=target,400,"invalid_block")
         if blocked:
-            self.db.execute("INSERT OR IGNORE INTO blocks VALUES(?,?)",(actor,target))
+            self.db.execute("INSERT OR IGNORE INTO blocks(src,dst,handle) VALUES(?,?,?)",(actor,target,secrets.token_hex(32)))
             if actor.startswith("u:") and target.startswith("u:"):
                 self.db.execute("DELETE FROM follows WHERE (src=? AND dst=?) OR (src=? AND dst=?)",(actor[2:],target[2:],target[2:],actor[2:]))
             self.db.execute("UPDATE questions SET status='hidden',moderation='rejected',event_state='rejected' WHERE (sender=? AND 'u:'||recipient=?) OR (sender=? AND 'u:'||recipient=?)",(actor,target,target,actor))
@@ -371,8 +421,8 @@ class App:
         self.audit("u:"+id,"report",case);return {"caseId":case,"status":"received","hiddenForYou":True}
     def export_me(self,id,cursor,limit):
         before=self.cursor(cursor,"export",id)
-        rows=self.db.execute("SELECT * FROM questions WHERE (recipient=? OR sender=?) AND seq<? ORDER BY seq DESC LIMIT ?",(id,"u:"+id,before,limit+1)).fetchall()
-        return {"account":self.me(id),**self.page(rows,limit,"export",id,lambda q:{**self.dto(q,held=q["recipient"]==id and q["status"]=="held"),"direction":"received" if q["recipient"]==id else "sent"})}
+        rows=self.db.execute("SELECT * FROM questions WHERE ((recipient=? AND recipient_filtered=0) OR sender=?) AND seq<? ORDER BY seq DESC LIMIT ?",(id,"u:"+id,before,limit+1)).fetchall()
+        return {"account":self.me(id),**self.page(rows,limit,"export",id,lambda q:{**self.dto(q,held=q["recipient"]==id and q["status"]=="held"),**({"status":"pending","moderation":"screened"} if q["recipient_filtered"] else {}),"direction":"received" if q["recipient"]==id else "sent"})}
     def purge_questions(self,where,params):
         # Internal constant predicates only; atomic content removal and visibility tombstone.
         check(where in ("id=?","recipient=? OR sender=?"),500,"invalid_purge")
@@ -409,6 +459,7 @@ class App:
         self.db.execute("DELETE FROM report_keys WHERE actor=?",(id,))
         self.db.execute("UPDATE cases SET status='closed',decision='target_removed' WHERE kind='profile' AND target_id=? AND status='open'",(id,))
         self.db.execute("DELETE FROM profile_drafts WHERE uid=?",(id,))
+        self.db.execute("DELETE FROM recipient_safety WHERE uid=?",(id,))
         self.db.execute("DELETE FROM profiles WHERE uid=?",(id,))
         self.db.execute("UPDATE username_history SET uid='deleted_account' WHERE uid=?",(id,))
         self.db.execute("DELETE FROM events WHERE owner=?",(id,))
@@ -434,7 +485,7 @@ class App:
     def event_queue(self,id,event,cursor,limit):
         ev=self.event_owner(id,event);scope="event:"+event;before=self.cursor(cursor,scope,id)
         # No private content belongs in the event queue, even for the owner.
-        rows=self.db.execute("""SELECT q.* FROM questions q WHERE q.event_id=? AND q.recipient=? AND q.visibility='public' AND q.kind='question' AND q.public_consent=1 AND q.status NOT IN ('hidden','rejected','held') AND q.seq<?
+        rows=self.db.execute("""SELECT q.* FROM questions q WHERE q.event_id=? AND q.recipient=? AND q.visibility='public' AND q.kind='question' AND q.public_consent=1 AND q.recipient_filtered=0 AND q.status NOT IN ('hidden','rejected','held') AND q.seq<?
           AND NOT EXISTS(SELECT 1 FROM blocked_principals s WHERE s.principal=q.sender)
           AND (substr(q.sender,1,2)<>'u:' OR EXISTS(SELECT 1 FROM accounts sa WHERE sa.id=substr(q.sender,3) AND sa.active=1 AND sa.adult_verified=1 AND sa.terms_accepted=1))
           AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.src=q.sender AND b.dst='u:'||q.recipient) OR (b.dst=q.sender AND b.src='u:'||q.recipient))
@@ -467,7 +518,7 @@ class App:
         ev=self.row("SELECT * FROM events WHERE slug=? AND active=1",slug);check(ev is not None,404,"obs_not_found")
         if not ev["selected"] or not public_safe(ev["title"]):return {"question":None}
         q=self.row("SELECT * FROM questions WHERE id=? AND event_id=?",ev["selected"],ev["id"])
-        if not q or q["event_state"]!="published" or q["kind"]!="question" or q["visibility"]!="public" or not q["public_consent"] or q["status"] in ("held","rejected","hidden") or not self.eligible_pair(q["sender"],ev["owner"]) or not public_safe(self.qtext(q)):return {"question":None}
+        if not q or q["recipient_filtered"] or q["event_state"]!="published" or q["kind"]!="question" or q["visibility"]!="public" or not q["public_consent"] or q["status"] in ("held","rejected","hidden") or not self.eligible_pair(q["sender"],ev["owner"]) or not public_safe(self.qtext(q)):return {"question":None}
         # Strict minimal projection. Never expose sender/user/recipient IDs, raw private messages or answers.
         return {"question":{"text":self.qtext(q)},"eventTitle":ev["title"]}
     def case_dto(self,c):
@@ -482,12 +533,32 @@ class App:
                 if c["kind"]=="event_publication":
                     ev=self.row("SELECT title FROM events WHERE id=?",q["event_id"]);preview["eventTitle"]=ev["title"] if ev else None
         return {"id":c["id"],"kind":c["kind"],"targetId":c["target_id"],"reason":c["reason"],"priority":c["priority"],"status":c["status"],"preview":preview if c["status"]=="open" else None,"createdAt":c["created"]}
-    def mod_cases(self,id,cursor,limit,priority=None):
-        scope="mod:"+(priority or "all");before=self.cursor(cursor,scope,id)
+    def case_summary(self,c):
+        # Safe overview queue: no internal target/principal IDs; no private/report/profile/screen preview.
+        out={"id":c["id"],"kind":c["kind"],"reason":c["reason"],"priority":c["priority"],"status":c["status"],"preview":None,"previewMode":"metadata_only","createdAt":c["created"]}
+        if c["status"]!="open" or c["kind"] not in ("publication","event_publication"):return out
+        q=self.row("SELECT * FROM questions WHERE id=? AND recipient_filtered=0 AND kind='question' AND visibility='public' AND public_consent=1",c["target_id"])
+        if not q or q["status"] in ("held","rejected","hidden"):return out
+        text=self.qtext(q)
+        if not public_safe(text):return out
+        preview={"text":text,"kind":"question","visibility":"public","answer":None}
+        if c["kind"]=="publication":
+            if q["status"]!="review" or not q["answer"]:return out
+            answer=self.qanswer(q)
+            if not public_safe(answer):return out
+            preview["answer"]=answer
+        else:
+            if q["event_state"]!="review":return out
+            ev=self.row("SELECT title FROM events WHERE id=? AND owner=? AND active=1",q["event_id"],q["recipient"])
+            if not ev or not public_safe(ev["title"]):return out
+            preview["eventTitle"]=ev["title"]
+        out["preview"]=preview;out["previewMode"]="consented_public";return out
+    def mod_cases(self,id,cursor,limit,priority=None,summary=False):
+        scope=("mod-summary:" if summary else "mod:")+(priority or "all");before=self.cursor(cursor,scope,id)
         if priority:check(priority in ("high","normal"),400,"invalid_priority")
         if priority:rows=self.db.execute("SELECT * FROM cases WHERE status='open' AND priority=? AND seq<? ORDER BY seq DESC LIMIT ?",(priority,before,limit+1)).fetchall()
         else:rows=self.db.execute("SELECT * FROM cases WHERE status='open' AND seq<? ORDER BY seq DESC LIMIT ?",(before,limit+1)).fetchall()
-        return self.page(rows,limit,scope,id,self.case_dto)
+        return self.page(rows,limit,scope,id,self.case_summary if summary else self.case_dto)
     def mod_decide(self,admin,caseid,b):
         keys(b,["decision"],["note"]);d=b["decision"]
         check(d in ("approve","reject","hide","dismiss","suspend"),400,"invalid_decision")
@@ -555,9 +626,26 @@ class App:
         # Moderation actor is accountable; hidden senders/reporter identities never returned.
         return self.page(rows,limit,"mod_audit",id,lambda r:{"action":r["action"],"targetId":r["target"],"reviewerId":r["actor"][2:] if r["actor"].startswith("u:") else None,"createdAt":r["created"]})
     def aggregate(self):
-        return {"openCases":self.count("SELECT count(*) FROM cases WHERE status='open'"),"highPriority":self.count("SELECT count(*) FROM cases WHERE status='open' AND priority='high'"),
-            "normalUsed":self.count("SELECT coalesce(sum(amount),0) FROM usage WHERE day=? AND actor='global' AND bucket='normal'",utc_day()),"normalLimit":MAX_NORMAL,
-            "safetyUsed":self.count("SELECT coalesce(sum(amount),0) FROM usage WHERE day=? AND actor='global' AND bucket='safety'",utc_day()),"safetyLimit":MAX_SAFETY}
+        # Existing admin route, aggregate-only. Covering index bounds scan to retained cases;
+        # no account, profile, question, sender, receipt, body or case-preview projection.
+        snapshot=now();day=snapshot//86400
+        kinds={k:0 for k in ("screen","publication","event_publication","report","profile")}
+        priorities={"high":0,"normal":0};oldest=None
+        rows=self.db.execute("SELECT kind,priority,count(*) AS n,min(created) AS oldest FROM cases INDEXED BY cases_overview_idx WHERE status='open' GROUP BY kind,priority").fetchall()
+        for r in rows:
+            check(r["kind"] in kinds and r["priority"] in priorities,503,"overview_unavailable")
+            kinds[r["kind"]]+=r["n"];priorities[r["priority"]]+=r["n"]
+            oldest=r["oldest"] if oldest is None else min(oldest,r["oldest"])
+        closed=self.count("SELECT count(*) FROM cases INDEXED BY cases_overview_idx WHERE status='closed'")
+        limits={"normal":MAX_NORMAL,"safety":MAX_SAFETY,"public_submit":PUBLIC_DAILY,"guest_submit":GUEST_DAILY,"guest_challenge":GUEST_DAILY*2}
+        amounts={r["bucket"]:r["amount"] for r in self.db.execute("SELECT bucket,amount FROM usage WHERE day=? AND actor='global' AND bucket IN ('normal','safety','public_submit','guest_submit','guest_challenge')",(day,))}
+        def quota(bucket):
+            used=amounts.get(bucket,0);limit=limits[bucket];return {"used":used,"limit":limit,"remaining":max(0,limit-used)}
+        q={"normal":quota("normal"),"safety":quota("safety"),"publicSubmissions":quota("public_submit"),"guestSubmissions":quota("guest_submit"),"guestChallenges":quota("guest_challenge"),"resetAt":(day+1)*86400,"countsAsOf":"before_overview_read"}
+        return {"openCases":sum(kinds.values()),"highPriority":priorities["high"],
+            "normalUsed":q["normal"]["used"],"normalLimit":q["normal"]["limit"],"safetyUsed":q["safety"]["used"],"safetyLimit":q["safety"]["limit"],
+            "schemaVersion":2,"dataMode":"synthetic_local","asOf":snapshot,"utcDay":datetime.datetime.fromtimestamp(day*86400,datetime.timezone.utc).date().isoformat(),
+            "queue":{"byKind":kinds,"byPriority":priorities,"oldestOpenCreatedAt":oldest,"closedTotal":closed},"quota":q,"controls":self.config_dto()}
 
 def serve(app,port=0):
     class Handler(BaseHTTPRequestHandler):
@@ -570,11 +658,12 @@ def serve(app,port=0):
         def run(self):
             try:
                 p=urlsplit(self.path);path=p.path;parts=path.strip("/").split("/");method=self.command
-                app.attempt(self.client_address[0],(len(parts)>1 and parts[1]=="admin") or parts[-1] in ("report","reports","block","block-sender","hide","reject","close","delete","export"))
+                app.attempt(self.client_address[0],(len(parts)>1 and parts[1]=="admin") or parts[-1] in ("report","reports","block","block-sender","hide","reject","close","delete","export","safety","blocks","unblock"))
                 check(len(path)<=400 and not p.fragment,400,"invalid_path")
-                try:q=parse_qs(p.query,keep_blank_values=False,max_num_fields=6)
+                try:q_raw=parse_qs(p.query,keep_blank_values=True,max_num_fields=6)
                 except ValueError:raise Error(400,"invalid_query") from None
-                check(all(len(v)==1 for v in q.values()),400,"invalid_query")
+                check(all(len(v)==1 for v in q_raw.values()),400,"invalid_query")
+                q={k:v for k,v in q_raw.items() if v[0]!=""}
                 cursor=q.get("cursor",[None])[0]
                 try:limit=int(q.get("limit",["20"])[0])
                 except ValueError:raise Error(400,"invalid_limit") from None
@@ -611,25 +700,29 @@ def serve(app,port=0):
                         out=app.guest_send(parts[2],body,idem)
                     else:
                         isadmin=len(parts)>1 and parts[1]=="admin";id=app.auth(bearer,isadmin);actor="u:"+id
-                        safety=isadmin or (parts[-1] in ("report","reports","block","block-sender","hide","reject","close","delete","export"))
+                        safety=isadmin or (parts[-1] in ("report","reports","block","block-sender","hide","reject","close","delete","export","safety","blocks","unblock"))
                         if method=="GET":
-                            app.budget(actor,safety)
+                            if path!="/v1/admin/overview":app.budget(actor,safety)
                             if path=="/v1/me":out=app.me(id)
                             elif path=="/v1/me/export":out=app.export_me(id,cursor,limit)
+                            elif path=="/v1/me/safety":out=app.safety(id)
+                            elif path=="/v1/me/blocks":out=app.blocks(id,cursor,limit)
                             elif path=="/v1/feed":out=app.feed(id,cursor,limit)
                             elif path=="/v1/discover":out=app.discover(id,q.get("prefix",[""])[0],cursor,limit)
                             elif path=="/v1/inbox":out=app.inbox(id,cursor,limit)
                             elif path=="/v1/creator/events":out=app.events(id,cursor,limit)
                             elif len(parts)==5 and parts[1:3]==["creator","events"] and parts[4]=="queue":out=app.event_queue(id,parts[3],cursor,limit)
-                            elif path=="/v1/admin/reports":out=app.mod_cases(id,cursor,limit,q.get("priority",[None])[0])
+                            elif path=="/v1/admin/reports":
+                                summary=q_raw.get("summary",[None])[0];check(summary in (None,"1"),400,"invalid_summary");out=app.mod_cases(id,cursor,limit,q.get("priority",[None])[0],summary=="1")
                             elif path=="/v1/admin/config":out=app.config_dto()
-                            elif path=="/v1/admin/overview":out=app.aggregate()
+                            elif path=="/v1/admin/overview":out=app.aggregate();app.budget(actor,safety)
                             elif path=="/v1/admin/audit":out=app.mod_audit(id,cursor,limit)
                             else:raise Error(404,"not_found")
                         else:
                             def action():
                                 if method=="PATCH" and path=="/v1/me/profile":return app.patch_profile(id,body)
                                 if method=="PATCH" and path=="/v1/me/settings":return app.settings(id,body)
+                                if method=="PATCH" and path=="/v1/me/safety":return app.update_safety(id,body)
                                 if method=="PATCH" and path=="/v1/admin/config":return app.update_config(id,body)
                                 check(method=="POST",404,"not_found")
                                 if path=="/v1/questions":
@@ -637,6 +730,7 @@ def serve(app,port=0):
                                     return app.submit(actor,body["recipientUsername"],{k:v for k,v in body.items() if k!="recipientUsername"})
                                 if path=="/v1/reports":return app.report(id,body)
                                 if path=="/v1/me/delete":return app.delete_account(id,body)
+                                if len(parts)==5 and parts[1:3]==["me","blocks"] and parts[4]=="unblock":return app.unblock_token(id,parts[3],body)
                                 if path=="/v1/creator/events":return app.create_event(id,body)
                                 if len(parts)==4 and parts[1]=="profiles":
                                     if parts[3]=="follow":return app.follow(id,parts[2],body)

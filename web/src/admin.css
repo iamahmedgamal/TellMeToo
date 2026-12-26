@@ -1,0 +1,41 @@
+.admin-space{min-width:0}
+.admin-heading{border-block-end:1px solid var(--line);padding-block:5px 15px;margin-block-end:18px}
+.admin-heading p,.admin-tools small{color:var(--muted)}
+.admin-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.admin-sections{display:flex;flex-wrap:wrap;gap:7px;margin-block-end:18px}
+.admin-sections button{flex:1 1 auto;min-width:0}
+.admin-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-block-end:16px}
+.admin-metric{padding:15px;background:var(--paper);border:1px solid var(--line);border-inline-start:3px solid var(--stripe);min-width:0}
+.admin-metric strong{font-size:32px;font-weight:800;color:var(--green);line-height:1.2;display:block;margin-bottom:5px;overflow-wrap:anywhere}
+.admin-metric span{display:block;font-weight:700;color:var(--ink)}
+.admin-metric small{margin-block-start:5px}
+.admin-detail h2,.admin-detail h3{margin-block-end:12px}
+.admin-detail .section-title{margin-block-start:0}
+.admin-breakdown{border-block-start:1px solid var(--line);margin-block:12px}
+.admin-breakdown>div,.admin-control-row{display:flex;justify-content:space-between;align-items:center;gap:12px;min-width:0;padding:12px 0;border-block-end:1px solid var(--line)}
+.admin-control-row strong,.admin-breakdown strong{color:var(--green);white-space:nowrap}
+.admin-control-row .paused-indicator{color:var(--rust)}
+.admin-control-row small{margin-block:8px}
+.admin-detail button{margin-block-start:10px}
+.quota-row{padding:13px 0;border-block-end:1px solid var(--line)}
+.quota-row>div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.quota-row strong{color:var(--ink)}
+.quota-row progress{width:100%;height:10px;display:block;margin-block:9px;accent-color:var(--action-bg)}
+.admin-filters{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}
+.admin-filters button{flex:1 1 auto}
+.admin-queue-row button{flex:none}
+.admin-queue-row small{overflow-wrap:anywhere}
+.admin-queue-row>div{min-width:0}
+.admin-detail[hidden],.admin-overview[hidden]{display:none!important}
+@media(max-width:350px){.admin-metrics{gap:7px}.admin-metric{padding:10px}.admin-metric strong{font-size:26px}.admin-metric span{font-size:14px}.admin-sections button,.admin-filters button{flex:1 1 42%;padding:8px;font-size:13px}.admin-queue-row button{width:100%}}
+
+/* Operational data has a compact ledger hierarchy rather than decorative panels.
+   Progress is still the native element: rendered width remains actual usage. */
+.admin-detail{box-shadow:none;border-radius:8px}
+.admin-metric{background:transparent;border-inline-start:0;border-inline-end:0;border-block-start:2px solid var(--stripe)}
+.admin-metric strong{font-variant-numeric:tabular-nums}
+.quota-row progress{appearance:none;border:0;height:8px;background:var(--line);border-radius:2px;overflow:hidden}
+.quota-row progress::-webkit-progress-bar{background:var(--line)}
+.quota-row progress::-webkit-progress-value{background:var(--action-bg)}
+.quota-row progress::-moz-progress-bar{background:var(--action-bg)}
+@media(min-width:1120px){.admin-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}.admin-metric{padding:10px 8px}}

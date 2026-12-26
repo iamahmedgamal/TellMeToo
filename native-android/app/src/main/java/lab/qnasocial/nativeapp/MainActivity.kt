@@ -10,6 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -29,17 +33,6 @@ import lab.qnasocial.core.LabStore
 import java.time.Clock
 import java.util.UUID
 
-private val Paper = Color(0xFFF8F5F0)
-private val Ink = Color(0xFF242721)
-private val Petrol = Color(0xFF225C51)
-private val Line = Color(0xFFD6DAD2)
-private val Day = lightColorScheme(primary=Petrol,onPrimary=Color.White,background=Paper,
-    surface=Color(0xFFFFFCF8),onSurface=Ink,onBackground=Ink,outline=Line,
-    secondary=Color(0xFF70502E),error=Color(0xFF9A2631))
-private val Night = darkColorScheme(primary=Color(0xFF98D6C3),onPrimary=Color(0xFF123A30),
-    background=Color(0xFF151A18),surface=Color(0xFF202923),onSurface=Color(0xFFECEFE7),
-    onBackground=Color(0xFFECEFE7),outline=Color(0xFF59655C),error=Color(0xFFFFA9AA))
-
 class MainActivity : ComponentActivity() {
     // Retained for this Activity only. Deliberately no real identity or private content persisted.
     private val domain = LabStore(Clock.systemUTC())
@@ -51,10 +44,15 @@ class MainActivity : ComponentActivity() {
 
 private data class Copy(val ar:Boolean) { fun t(a:String,b:String)=if(ar)a else b }
 private enum class Tab { FEED, INBOX, CREATE, PROFILE }
-private val tabs = Tab.values()
+private fun tabsFor(actor:String)=when(actor){
+    LabStore.RECEIVER -> listOf(Tab.INBOX,Tab.FEED,Tab.CREATE,Tab.PROFILE)
+    LabStore.MODERATOR -> listOf(Tab.INBOX,Tab.PROFILE)
+    else -> listOf(Tab.FEED,Tab.INBOX,Tab.CREATE,Tab.PROFILE)
+}
+private fun initialTab(actor:String)=if(actor==LabStore.VISITOR)Tab.FEED else Tab.INBOX
 private fun Copy.title(tab:Tab)=when(tab){
     Tab.FEED->t("المتابَعون","Following")
-    Tab.INBOX->t("الصندوق","Inbox")
+    Tab.INBOX->t("الرسائل","Inbox")
     Tab.CREATE->t("اللايف","Live")
     Tab.PROFILE->t("حسابي","Profile")
 }
@@ -66,8 +64,8 @@ private fun Copy.role(role:String)=when(role){
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun LabApp(store:LabStore){
-    var arabic by remember { mutableStateOf(true) }
-    var dark by remember { mutableStateOf(false) }
+    var arabic by rememberSaveable { mutableStateOf(true) }
+    var themeMode by rememberSaveable { mutableStateOf(BrandThemeMode.SYSTEM) }
     var actor by remember { mutableStateOf<String?>(null) }
     var accepted by remember { mutableStateOf(false) }
     var tab by remember { mutableStateOf(Tab.FEED) }
@@ -80,26 +78,24 @@ private fun Copy.role(role:String)=when(role){
         catch(e:IllegalArgumentException){ error=errorText(c,e.message) }
     }
     CompositionLocalProvider(LocalLayoutDirection provides if(arabic) LayoutDirection.Rtl else LayoutDirection.Ltr){
-        MaterialTheme(colorScheme=if(dark) Night else Day) {
+        BrandTheme(themeMode) {
             Surface(modifier=Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                 if(actor==null || !accepted){
-                    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.spacedBy(18.dp)) {
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                            Text("Q&A / LAB",style=MaterialTheme.typography.labelLarge,fontWeight=FontWeight.Black)
+                            BrandLockup(c.t("مختبر داخلي","Internal lab"),modifier=Modifier.weight(1f))
                             TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("English","العربية"))}
                         }
-                        Spacer(Modifier.height(32.dp))
-                        Text(c.t("مساحة تتكلم فيها براحتك","Make room for honest questions"),style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold)
-                        Text(c.t("الأسئلة العامة منفصلة عن المصارحات الخاصة. اللي خاص يفضل خاص.","Public questions and private confessions stay separate."),style=MaterialTheme.typography.bodyLarge)
+                        BrandThemeControl(themeMode,arabic,{themeMode=themeMode.next()})
+                        EditorialIntro(c.t("اسأل براحتك.","Ask freely."),c.t("الأسئلة العامة منفصلة عن المصارحات الخاصة. اللي خاص يفضل خاص.","Public questions and private confessions stay separate."))
                         HorizontalDivider()
                         Text(c.t("مختبر داخلي فقط. الأدوار في هذه الصفحة اصطناعية ومخزنة محلياً.","Internal lab only. Roles on this screen are synthetic and local."),style=MaterialTheme.typography.bodyMedium)
                         if(BuildConfig.DEBUG) OutlinedButton(onClick={context.startActivity(Intent().setClassName(context,"lab.qnasocial.nativeapp.DebugWireActivity"))},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(c.t("اختبار الخادم المحلي الحقيقي","Test real local backend"))}
-                        Row(verticalAlignment=Alignment.CenterVertically){
-                            Checkbox(checked=accepted,onCheckedChange={accepted=it; if(!it) actor=null})
-                            Text(c.t("أنا 18 سنة أو أكبر، وموافق على تجربة البيانات الاصطناعية.","I am 18 or older and agree to test synthetic data."))
-                        }
+                        ConsentRow(accepted,{accepted=it; if(!it) actor=null},c.t("أنا 18 سنة أو أكبر، وموافق على تجربة البيانات الاصطناعية.","I am 18 or older and agree to test synthetic data."))
                         listOf(LabStore.RECEIVER,LabStore.VISITOR,LabStore.MODERATOR).forEach { role ->
-                            OutlinedButton(onClick={store.confirmAdult(role,true);actor=role;accepted=true;tab=Tab.FEED;epoch++},enabled=accepted,modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text(c.role(role)) }
+                            val enter:()->Unit={store.confirmAdult(role,true);actor=role;accepted=true;tab=initialTab(role);epoch++}
+                            if(role==LabStore.RECEIVER) FullButton(c.t("ابدأ كصاحب صفحة","Start as creator"),accepted,enter)
+                            else Secondary(c.role(role),accepted,enter)
                         }
                     }
                 } else {
@@ -107,24 +103,28 @@ private fun Copy.role(role:String)=when(role){
                     Scaffold(
                         containerColor=MaterialTheme.colorScheme.background,
                         topBar={ Column {
-                            TopAppBar(title={Column {Text(c.title(tab),fontWeight=FontWeight.Bold);Text(c.role(user),style=MaterialTheme.typography.labelSmall)}},
-                                actions={TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("English","العربية"))}; TextButton(onClick={dark=!dark}){Text(c.t(if(dark)"فاتح" else "داكن",if(dark)"Light" else "Dark"))}},
-                                colors=TopAppBarDefaults.topAppBarColors(containerColor=MaterialTheme.colorScheme.background))
-                            Text(c.t("نسخة داخلية • بيانات اصطناعية فقط","Internal lab • synthetic data only"),
-                                modifier=Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal=16.dp,vertical=8.dp),
-                                style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSecondaryContainer)
+                            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=16.dp,vertical=6.dp)){
+                                Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                                    BrandLockup(c.t("نسخة داخلية","Internal lab"),modifier=Modifier.weight(1f))
+                                    TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=48.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("EN","عربي"))}
+                                    BrandThemeControl(themeMode,arabic,{themeMode=themeMode.next()})
+                                }
+                                Text(c.title(tab),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
+                                Text(c.role(user)+" · "+c.t("بيانات اصطناعية فقط","Synthetic data only"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
                         }},
-                        bottomBar={NavigationBar {
-                            tabs.forEach { item->
+                        bottomBar={NavigationBar(containerColor=MaterialTheme.colorScheme.surface) {
+                            tabsFor(user).forEach { item->
                                 NavigationBarItem(selected=tab==item,onClick={tab=item;error=null},
-                                    icon={Text(when(item){Tab.FEED->"01";Tab.INBOX->"02";Tab.CREATE->"03";Tab.PROFILE->"04"},fontWeight=FontWeight.SemiBold)},
-                                    label={Text(c.title(item),maxLines=1)})
+                                    icon={ConversationGlyph(when(item){Tab.FEED->ConversationIcon.FEED;Tab.INBOX->ConversationIcon.INBOX;Tab.CREATE->ConversationIcon.LIVE;Tab.PROFILE->ConversationIcon.PROFILE})},
+                                    label={Text(c.title(item),maxLines=2)})
                             }
                         }}
                     ){ insets->
-                        Column(Modifier.fillMaxSize().padding(insets).verticalScroll(key(user,tab) { rememberScrollState() }).padding(horizontal=16.dp,vertical=16.dp),
-                            verticalArrangement=Arrangement.spacedBy(16.dp)){
-                            error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                        Column(Modifier.fillMaxSize().padding(insets).verticalScroll(key(user,tab) { rememberScrollState() }).padding(horizontal=16.dp,vertical=12.dp),
+                            verticalArrangement=Arrangement.spacedBy(12.dp)){
+                            error?.let{LocalStatus(it,true)}
                             // epoch invalidates observable projection after synchronous demo-domain mutations.
                             val version=epoch
                             key(user,tab){
@@ -152,46 +152,55 @@ private fun errorText(c:Copy,code:String?)=when(code){
     "invalid_answer","invalid_input","invalid_profile","invalid_reaction"->c.t("راجع النص والطول؛ الروابط وبيانات التواصل غير مسموح بها.","Check the text and length; links and contact details are not allowed.")
     else->c.t("الإجراء غير متاح في الحالة دي.","That action isn't available in this state.")
 }
-@Composable private fun Head(text:String,detail:String){
-    Column(verticalArrangement=Arrangement.spacedBy(6.dp)){Text(text,style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold);Text(detail,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-}
-@Composable private fun Panel(content:@Composable ColumnScope.()->Unit){
-    Surface(modifier=Modifier.fillMaxWidth(),shape=MaterialTheme.shapes.medium,border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline),color=MaterialTheme.colorScheme.surface){
-        Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp),content=content)
+@Composable internal fun ConsentRow(checked:Boolean,onChange:(Boolean)->Unit,label:String,enabled:Boolean=true){
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=checked,enabled=enabled,role=Role.Checkbox,onValueChange=onChange),
+        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        Checkbox(checked=checked,onCheckedChange=null,enabled=enabled)
+        Text(label,modifier=Modifier.weight(1f).padding(vertical=6.dp))
     }
 }
+@Composable private fun Head(text:String,detail:String){
+    SectionHeading(text,detail)
+}
+@Composable private fun Panel(content:@Composable ColumnScope.()->Unit){
+    ConversationSurface(content)
+}
 @Composable private fun FullButton(text:String,enabled:Boolean=true,onClick:()->Unit){
-    Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text)}
+    Button(onClick=onClick,enabled=enabled,colors=brandActionColors(),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text)}
 }
 @Composable private fun Secondary(text:String,enabled:Boolean=true,onClick:()->Unit){
     OutlinedButton(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text)}
 }
 @Composable private fun FeedScreen(store:LabStore,actor:String,c:Copy,version:Int,change:(()->Unit)->Unit){
     val feed=remember(actor,version){store.feed(actor)}
-    Head(c.t("من الناس اللي بتتابعهم","From people you follow"),c.t("هنا الإجابات العامة اللي اتراجعت واتنشرت فقط.","Only reviewed, published answers appear here."))
+    EditorialIntro(c.t("من الناس اللي بتتابعهم","From people you follow"),c.t("هنا الإجابات العامة اللي اتراجعت واتنشرت فقط.","Only reviewed, published answers appear here."))
     if(actor!=LabStore.RECEIVER && actor!=LabStore.MODERATOR){
         Panel {
             Text(c.t("صفحة تجريبية: Studio","Synthetic profile: Studio"),fontWeight=FontWeight.SemiBold)
             val following=store.following(actor,LabStore.RECEIVER)
             Secondary(c.t(if(following)"إلغاء المتابعة" else "متابعة",if(following)"Unfollow" else "Follow")){change{store.follow(actor,LabStore.RECEIVER,!following)}}
         }
-        ComposeQuestion(store,actor,c,change)
     }
-    if(feed.isEmpty()) Text(c.t("لسه مفيش إجابات عامة من اللي بتتابعهم.","No public answers from followed profiles yet."))
+    if(feed.isEmpty()) EmptyConversation(ConversationIcon.FEED,c.t("لسه مفيش إجابات","No answers yet"),c.t("الإجابات العامة بعد المراجعة هتظهر هنا.","Reviewed public answers from followed profiles appear here."))
     feed.forEach { p->
         Panel {
-            Text(p.recipientDisplayName,style=MaterialTheme.typography.labelMedium)
-            Text(p.senderDisplayName?:c.t("سؤال بدون اسم","Anonymous question"),style=MaterialTheme.typography.labelSmall)
-            Text(p.text,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
-            Text(p.answer)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                InitialAvatar(p.recipientDisplayName,Modifier)
+                Text(p.recipientDisplayName,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+            }
+            QuestionInset(p.senderDisplayName?:c.t("سؤال بدون اسم","Anonymous question"),p.text)
+            Text(c.t("الرد","Answer"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(p.answer,style=MaterialTheme.typography.bodyLarge)
+            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
             Text(c.t("تقدير","Hearts")+" "+p.hearts+"   "+c.t("دعم","Support")+" "+p.support)
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                TextButton(onClick={change{store.react(actor,p.id,"heart")}}){Text(c.t("تقدير","Heart"))}
-                TextButton(onClick={change{store.react(actor,p.id,"none")}}){Text(c.t("إزالة","Remove"))}
-                TextButton(onClick={change{store.report(actor,p.id,"synthetic report")}}){Text(c.t("بلاغ","Report"))}
+                TextButton(onClick={change{store.react(actor,p.id,"heart")}},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(4.dp)){Text(c.t("تقدير","Heart"))}
+                TextButton(onClick={change{store.react(actor,p.id,"none")}},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(4.dp)){Text(c.t("إزالة","Remove"))}
+                TextButton(onClick={change{store.report(actor,p.id,"synthetic report")}},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(4.dp)){Text(c.t("بلاغ","Report"))}
             }
         }
     }
+    if(actor!=LabStore.RECEIVER && actor!=LabStore.MODERATOR) ComposeQuestion(store,actor,c,change)
 }
 @Composable private fun ComposeQuestion(store:LabStore,actor:String,c:Copy,change:(()->Unit)->Unit,eventId:String?=null){
     var privateMode by remember { mutableStateOf(false) }
@@ -203,16 +212,22 @@ private fun errorText(c:Copy,code:String?)=when(code){
         Text(c.t(if(eventId==null)"ابعت لـ Studio" else "اسأل في الجلسة",if(eventId==null)"Message Studio" else "Ask in the session"),fontWeight=FontWeight.SemiBold)
         if(eventId==null) {
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                FilterChip(selected=!privateMode,onClick={privateMode=false;consent=false;sent=false},label={Text(c.t("سؤال عام","Public question"))})
-                FilterChip(selected=privateMode,onClick={privateMode=true;consent=false;sent=false},label={Text(c.t("مصارحة خاصة","Private confession"))})
+                ChoiceBlock(!privateMode,{privateMode=false;consent=false;sent=false},c.t("سؤال ممكن يتنشر","Question · may be published"),Modifier.weight(1f))
+                ChoiceBlock(privateMode,{privateMode=true;consent=false;sent=false},c.t("مصارحة خاصة","Private confession"),Modifier.weight(1f))
             }
         }
         Text(if(privateMode)c.t("المصارحة لا تظهر في البروفايل أو البث. المراجعة اللازمة للأمان قد تؤخر وصولها.","Confessions never appear on profiles or broadcasts. Safety review may delay delivery.")
             else c.t("السؤال ممكن يتنشر بعد اختيار صاحب الصفحة ومراجعة المنصة.","May be published after the owner chooses and the platform reviews."))
         OutlinedTextField(value=text,onValueChange={if(it.length<=1000){text=it;sent=false}},label={Text(c.t("اكتب نص تجريبي","Synthetic text only"))},minLines=3,maxLines=6,modifier=Modifier.fillMaxWidth())
         Text("${text.length}/1000",style=MaterialTheme.typography.labelSmall)
-        Row(verticalAlignment=Alignment.CenterVertically){Checkbox(anonymous,{anonymous=it});Text(c.t("بدون اسم","Anonymous to recipient"))}
-        if(!privateMode) Row(verticalAlignment=Alignment.CenterVertically){Checkbox(consent,{consent=it});Text(c.t("موافق إن السؤال ممكن يتنشر","I consent to possible publication"))}
+        if(text.isBlank()&&!sent){
+            Text(c.t("ممكن تبدأ بسؤال","Need a starting point?"),style=MaterialTheme.typography.labelMedium)
+            TextButton(onClick={text=if(privateMode)c.t("حبيت أقولك حاجة كويسة.","I wanted to tell you something kind.") else c.t("إيه أكتر حاجة اتعلمتها السنة دي؟","What did you learn most this year?")},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+                Text(c.t("استخدم اقتراح قابل للتعديل","Use an editable suggestion"))
+            }
+        }
+        ConsentRow(anonymous,{anonymous=it},c.t("اسمي مش هيظهر لصاحب الصفحة","Hide my name from the recipient"))
+        if(!privateMode) ConsentRow(consent,{consent=it},c.t("موافق إن السؤال ممكن يتنشر بعد المراجعة","I consent to possible publication after review"))
         FullButton(c.t("إرسال تجريبي","Test submit"),text.isNotBlank()&&(privateMode||consent)){
             change{
                 store.submit(actor,LabStore.RECEIVER,text,if(privateMode)LabStore.Kind.CONFESSION else LabStore.Kind.QUESTION,
@@ -228,35 +243,46 @@ private fun errorText(c:Copy,code:String?)=when(code){
     val list=remember(actor,version,privateOnly){store.inbox(actor).filter{(it.visibility==LabStore.Visibility.PRIVATE)==privateOnly}}
     Head(c.t("رسائلك مش كلها للنشر","Not every message is for sharing"),c.t("افتح الصندوق المناسب. اللي خاص لا يتحول إلى منشور عام.","Private items never turn into public posts."))
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        FilterChip(selected=!privateOnly,onClick={privateOnly=false},label={Text(c.t("أسئلة عامة","Public questions"))})
-        FilterChip(selected=privateOnly,onClick={privateOnly=true},label={Text(c.t("مصارحات خاصة","Private confessions"))})
+        ChoiceBlock(!privateOnly,{privateOnly=false},c.t("أسئلة ممكن تتنشر","Questions · may be published"),Modifier.weight(1f))
+        ChoiceBlock(privateOnly,{privateOnly=true},c.t("مصارحات خاصة • مش للنشر","Private confessions"),Modifier.weight(1f))
     }
-    if(list.isEmpty()) Text(c.t("الصندوق فاضي.","Nothing in this inbox."))
+    Text(if(privateOnly)c.t("المصارحات لا تظهر للناس أو في البث؛ قد تمر بمراجعة أمان.","Confessions never appear publicly or on a stream; safety review may apply.") else c.t("مش منشورة تلقائيًا. أنت تختار السؤال، والمنصة تراجع طلب النشر.","Never published automatically. You choose the question; moderation reviews the request."),style=MaterialTheme.typography.bodyMedium)
+    if(list.isEmpty()) EmptyConversation(ConversationIcon.INBOX,if(privateOnly)c.t("لسه مفيش مصارحات خاصة.","No private confessions yet.") else c.t("لسه مفيش أسئلة في الصندوق.","No questions in your inbox yet."),
+        c.t("الرسائل هتظهر هنا من غير ما تتنشر تلقائيًا.","Messages appear here without automatic publication."))
     list.forEach { item -> key(item.id){
         var answer by remember { mutableStateOf("") }
         var confirmed by remember { mutableStateOf(false) }
         var confirmBlock by remember { mutableStateOf(false) }
         Panel {
-            Text(if(item.visibility==LabStore.Visibility.PRIVATE)c.t("خاص • لا يظهر للعلن","Private • never public") else c.t("سؤال عام","Public question"),style=MaterialTheme.typography.labelMedium,fontWeight=FontWeight.SemiBold)
-            Text(item.displaySender?:c.t("بدون اسم","Anonymous"))
-            if(!item.screened) Text(c.t("النص محجوز للمراجعة","Text held for safety review"),color=MaterialTheme.colorScheme.error)
-            else Text(item.text,style=MaterialTheme.typography.bodyLarge)
-            Text(when{
+            StateLabel(if(item.visibility==LabStore.Visibility.PRIVATE)c.t("خاص • لا يظهر للعلن","Private • never public") else c.t("سؤال ممكن يتنشر","Public-permitted question"))
+            if(!item.screened) LocalStatus(c.t("النص محجوز للمراجعة","Text held for safety review"),true)
+            else QuestionInset(item.displaySender?:c.t("بدون اسم","Anonymous"),item.text)
+            StateLabel(when{
                 !item.screened -> c.t("قيد فحص الأمان","Held")
                 item.review==LabStore.Review.REQUESTED -> c.t("طلب النشر قيد المراجعة","Publication under review")
                 item.status==LabStore.Status.PUBLISHED -> c.t("منشور","Published")
                 item.status==LabStore.Status.REJECTED -> c.t("مرفوض","Rejected")
                 else -> c.t("مستلم","Received")
-            },style=MaterialTheme.typography.labelMedium)
+            },positive=item.status==LabStore.Status.PUBLISHED,held=!item.screened)
             if(item.kind==LabStore.Kind.QUESTION&&item.visibility==LabStore.Visibility.PUBLIC&&item.consentToPublic&&item.screened&&item.status==LabStore.Status.PENDING&&item.review==LabStore.Review.NONE){
                 OutlinedTextField(answer,{if(it.length<=1000)answer=it},label={Text(c.t("إجابة للنشر العام","Answer for publication"))},modifier=Modifier.fillMaxWidth(),minLines=2)
-                Row(verticalAlignment=Alignment.CenterVertically){Checkbox(confirmed,{confirmed=it});Text(c.t("تأكيد طلب النشر العام","Confirm public review request"))}
+                if(answer.isNotBlank()){
+                    HorizontalDivider()
+                    Text(c.t("معاينة محلية قبل طلب النشر","Local preview before review"),style=MaterialTheme.typography.labelMedium)
+                    Text(item.text,fontWeight=FontWeight.SemiBold)
+                    Text(answer)
+                    HorizontalDivider()
+                }
+                ConsentRow(confirmed,{confirmed=it},c.t("أطلب نشر السؤال وإجابتي بعد المراجعة","Request publication of this question and answer after review"))
                 FullButton(c.t("اطلب مراجعة النشر","Request publication"),answer.isNotBlank()&&confirmed){change{store.requestPublish(actor,item.id,answer,confirmed);answer="";confirmed=false}}
             }
             if(item.status==LabStore.Status.PENDING){
-                Secondary(c.t("رفض","Decline")){change{store.reject(actor,item.id)}}
-                Secondary(c.t("بلاغ","Report")){change{store.report(actor,item.id,"synthetic report")}}
-                Secondary(c.t("حظر المرسل","Block sender")){confirmBlock=true}
+                HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    TextButton(onClick={change{store.reject(actor,item.id)}},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(5.dp)){Text(c.t("رفض","Decline"))}
+                    TextButton(onClick={change{store.report(actor,item.id,"synthetic report")}},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(5.dp)){Text(c.t("بلاغ","Report"))}
+                    TextButton(onClick={confirmBlock=true},modifier=Modifier.weight(1f).heightIn(min=48.dp),contentPadding=PaddingValues(5.dp)){Text(c.t("حظر المرسل","Block sender"))}
+                }
             }
         }
         if(confirmBlock) AlertDialog(onDismissRequest={confirmBlock=false},title={Text(c.t("حظر المرسل؟","Block sender?"))},text={Text(c.t("هتتخفى الرسائل السابقة من المرسل ده، من غير كشف اسمه.","Prior content from this sender is hidden without revealing identity."))},
@@ -291,7 +317,7 @@ private fun errorText(c:Copy,code:String?)=when(code){
     if(actor==LabStore.MODERATOR){ModerationScreen(store,c,version,change);return}
     var title by remember{mutableStateOf("")}
     val events=remember(actor,version){store.events(actor)}
-    Head(c.t("جهز حلقتك","Prepare your session"),c.t("الأسئلة العامة المراجعة فقط، ومفيش بث حقيقي في المختبر.","Reviewed public questions only. No real broadcast in this lab."))
+    EditorialIntro(c.t("جهز حلقتك","Prepare your session"),c.t("الأسئلة العامة المراجعة فقط، ومفيش بث حقيقي في المختبر.","Reviewed public questions only. No real broadcast in this lab."))
     OutlinedTextField(title,{if(it.length<=80)title=it},label={Text(c.t("عنوان الجلسة","Session title"))},modifier=Modifier.fillMaxWidth())
     FullButton(c.t("جلسة تجريبية جديدة","New test session"),title.isNotBlank()){change{store.createEvent(actor,title);title=""}}
     events.forEach{e->key(e.id){
@@ -301,19 +327,20 @@ private fun errorText(c:Copy,code:String?)=when(code){
         val overlay=remember(version,e.id){store.overlay(e.id)}
         Panel {
             Text(e.title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-            Text(if(e.open)c.t("مفتوحة","Open") else c.t("مقفولة","Closed"))
+            StateLabel(if(e.open)c.t("جلسة مفتوحة","Session open") else c.t("جلسة مقفولة","Session closed"),positive=e.open)
             if(e.open){
                 Secondary(c.t("انسخ رقم الاختبار","Copy synthetic ID")){
                     val clipboard=context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("Synthetic session",e.id))
                 }
                 Text(e.id,style=MaterialTheme.typography.labelSmall)
-                Text(c.t("جاهز للعرض","Ready to display"),fontWeight=FontWeight.SemiBold)
-                if(queue.isEmpty())Text(c.t("لا توجد أسئلة موافق عليها.","No approved questions."))
+                Text(c.t("أسئلة وافق عليها المشرف","Moderator-approved questions"),fontWeight=FontWeight.SemiBold)
+                Text(c.t("اختيار السؤال مش معناه إنه ظهر. اضغط عرض بعد المراجعة.","Selecting a question does not display it. Review, then tap Display."),style=MaterialTheme.typography.bodyMedium)
+                if(queue.isEmpty()) EmptyConversation(ConversationIcon.LIVE,c.t("لا توجد أسئلة موافق عليها.","No approved questions."),c.t("الأسئلة اللي المشرف وافق عليها هتظهر للاختيار.","Moderator-approved questions appear here for selection."))
                 queue.forEach{item->
-                    Row(verticalAlignment=Alignment.CenterVertically){
-                        RadioButton(selected=selected==item.id,onClick={selected=item.id})
-                        Text(item.text)
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).selectable(selected=selected==item.id,onClick={selected=item.id},role=Role.RadioButton),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        RadioButton(selected=selected==item.id,onClick=null)
+                        Text(item.text,modifier=Modifier.weight(1f))
                     }
                 }
                 FullButton(c.t("عرض السؤال المختار","Display selected question"),selected!=null&&queue.any{it.id==selected}){
@@ -323,8 +350,8 @@ private fun errorText(c:Copy,code:String?)=when(code){
                 Secondary(c.t("قفل الجلسة","Close session")){change{store.hideLive(actor,e.id,true)}}
             }
             HorizontalDivider()
-            Text(c.t("معاينة Overlay محلية","Local overlay preview"),style=MaterialTheme.typography.labelMedium)
-            if(overlay==null)Text(c.t("العرض فاضي","Display is blank"))
+            Text(c.t("العرض المحلي الحالي (مش بث حقيقي)","Current local display (not a real broadcast)"),style=MaterialTheme.typography.labelMedium)
+            if(overlay==null) EmptyConversation(ConversationIcon.LIVE,c.t("العرض فاضي","Display is blank"),c.t("مفيش سؤال مختار للعرض.","No question selected for display."))
             else Surface(color=MaterialTheme.colorScheme.inverseSurface,shape=MaterialTheme.shapes.small){
                 Text(overlay.text,color=MaterialTheme.colorScheme.inverseOnSurface,modifier=Modifier.padding(18.dp),style=MaterialTheme.typography.titleMedium)
             }
@@ -338,19 +365,41 @@ private fun errorText(c:Copy,code:String?)=when(code){
     var logoutConfirm by remember{mutableStateOf(false)}
     Head(c.t("صفحتك","Your page"),c.t("بروفايل اصطناعي. مزود تسجيل الدخول غير متصل.","Synthetic profile. No identity provider is connected."))
     Panel {
-        Text("@"+profile.username,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            InitialAvatar(profile.displayName.ifBlank{profile.username})
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                Text(profile.displayName,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                Text("@"+profile.username,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if(profile.bio.isNotBlank()) Text(profile.bio,style=MaterialTheme.typography.bodyMedium)
+        HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+        Text(c.t("معاينة دعوة للصفحة","Profile invitation preview"),style=MaterialTheme.typography.labelMedium)
+        Surface(color=MaterialTheme.colorScheme.primaryContainer,modifier=Modifier.fillMaxWidth()){
+            Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text("@"+profile.username,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(c.t("اسألني من غير ما اسمك يظهر لي","Ask me without showing me your name"),style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
+        Text(c.t("معاينة فقط؛ مفيش رابط عام أو مشاركة حقيقية في المختبر.","Preview only; there is no public link or real sharing in this lab."),style=MaterialTheme.typography.bodySmall)
+    }
+    SectionHeading(c.t("تعديل الصفحة","Edit profile"))
+    Panel {
         OutlinedTextField(name,{if(it.length<=64)name=it},label={Text(c.t("اسم العرض","Display name"))},modifier=Modifier.fillMaxWidth())
         OutlinedTextField(bio,{if(it.length<=160)bio=it},label={Text(c.t("نبذة","Bio"))},modifier=Modifier.fillMaxWidth())
         FullButton(c.t("حفظ في المختبر","Save in lab"),name.isNotBlank()){change{store.updateProfile(actor,name,bio)}}
-        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()){
-            Text(c.t("استقبال رسائل","Accept messages"))
+    }
+    SectionHeading(c.t("خصوصية الرسائل","Message privacy"))
+    Panel {
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+            Text(c.t("استقبال رسائل","Accept messages"),modifier=Modifier.weight(1f))
             Switch(checked=store.receiving(actor),onCheckedChange={enabled->change{store.receiving(actor,enabled)}})
         }
     }
     val published=remember(version){store.publicProfile(actor)}
     Text(c.t("إجابات منشورة","Published answers"),style=MaterialTheme.typography.titleLarge)
-    if(published.isEmpty())Text(c.t("لسه مفيش إجابات عامة.","No public answers yet."))
-    published.forEach{p->Panel{Text(p.text,fontWeight=FontWeight.Bold);Text(p.answer)}}
+    if(published.isEmpty()) EmptyConversation(ConversationIcon.FEED,c.t("لسه مفيش إجابات عامة.","No public answers yet."),c.t("الخاص يفضل خاص؛ المنشور بعد المراجعة يظهر هنا.","Private stays private; reviewed public answers appear here."))
+    published.forEach{p->ConversationSurface{QuestionInset(c.t("السؤال","Question"),p.text);Text(p.answer,style=MaterialTheme.typography.bodyLarge)}}
     Secondary(c.t("تبديل دور الاختبار","Switch synthetic role")){logoutConfirm=true}
     if(logoutConfirm) AlertDialog(onDismissRequest={logoutConfirm=false},title={Text(c.t("تبديل الدور؟","Switch role?"))},
         text={Text(c.t("تفاصيل المختبر تبقى في الذاكرة لحد إغلاق التطبيق. مفيش تسجيل خروج حقيقي أو حفظ خاص.","Lab records stay in memory until the app closes. No real account or private persistence."))},

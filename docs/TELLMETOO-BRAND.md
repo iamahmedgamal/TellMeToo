@@ -1,0 +1,16 @@
+# TellMeToo — approved visual direction, source system
+Owner approved the cobalt blue direction for the product name **TellMeToo**. Product name remains the exact proper noun in Arabic and English (Latin wordmark, UI translated). No package ID, web address, account namespace, deployment or release changes are implied.
+
+## Identity
+- Core four colors: cobalt **#2748CF**, ink **#12151C**, warm off-white **#F7F7F2**, cool grey **#E4E8F0**.
+- Tagline: **Ask. Tell. Connect.** / **اسأل. صارح. اتواصل.**
+- The two overlapping speech bubbles carry the question mark: cobalt question in front; ink second bubble for conversation. On dark background the front is warm off-white, second bubble accessible periwinkle, and mark ink; app tile retains cobalt field/white motif in both themes. No gradients, illustrations, raster board or brand baked into screenshots.
+- The standalone wordmark is a deterministic path outline of Manrope Bold 700 glyphs from the locally available font (Manrope Project Authors, SIL Open Font License 1.1; no font binary distributed). Never stretch it. Body copy remains accessible system font including Arabic fallback. The Latin wordmark stays LTR; surrounding navigation mirrors naturally.
+- Vector files under `web/public`: `mark.svg` app tile; `brand-mark-light.svg` / `brand-mark-dark.svg` 128×128 symbol; `wordmark-light.svg` / `wordmark-dark.svg` 348.692×64; `brand-lockup-light.svg` / `brand-lockup-dark.svg` combined 420.692×64. Theme-compatible React `BrandMark`, `BrandWordmark`, `BrandLockup` use same vector assets; PNG share preview uses same deterministic motif geometry on warm paper. Canvas brand name is fixed, never user-overridable.
+- Mark geometry in `src/brand.mjs` is reusable by native. Do not introduce new icon variants without checking 24px and launcher tile output. Relative clearspace: 8% of 128 unit artboard around symbol; prefer 30–42px mark in compact header, 70px on gate. Wordmark header max width 137px desktop/101px at 320px; gate max 300px. Mark and wordmark align, no squashing.
+
+## Semantic tokens
+The complete light/dark tokens (including legacy compatibility aliases) are in `web/src/brand-tokens.css`. Core colors remain constant; dark surfaces #12151C/#1B202B, action cobalt unchanged with off-white text, dark accessible link accent #AAB9FF. Apart from selected/primary/link states and the thin share header stripe, use neutral ink and grey surfaces. Blue is not the universal semantic color.
+- Public-consented and success status use actual text labels plus green success tokens; private inbox uses cool-grey background/ink and its own border. Warnings/held/high priority use amber/rust text and containers, separate from private state; never rely on color to identify privacy or consent.
+- Light/dark/system are all functional; explicit user theme wins, system follows OS change. Neither typography hierarchy nor safety rules change with theme. Keep 48px touch targets, focus outline, no new animation.
+- Existing product functionality, backend, sign-in, publication rules, quotas, access restrictions and test-fixture labels preserved. Content is still fictional local lab. Approved visual identity does not turn this into a production service.

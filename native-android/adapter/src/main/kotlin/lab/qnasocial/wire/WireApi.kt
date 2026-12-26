@@ -1,6 +1,7 @@
 package lab.qnasocial.wire
 
 import org.json.JSONObject
+import org.json.JSONArray
 import java.net.URLEncoder
 import java.util.UUID
 
@@ -16,6 +17,13 @@ class ProtocolError:RuntimeException("Invalid API response")
 data class Profile(val id:String,val username:String,val displayName:String,val avatar:String,val bio:String)
 data class PublicAuthor(val username:String,val displayName:String)
 data class Settings(val allowAnonymous:Boolean,val allowGuest:Boolean,val acceptQuestions:Boolean)
+data class RecipientSafety(val hiddenWords:List<String>,val settings:Settings)
+data class BlockEntry(val token:String){override fun toString()="BlockEntry(<opaque>)"}
+const val MAX_HIDDEN_WORDS=20
+internal fun validHiddenWord(word:String):Boolean =
+    word.isNotBlank()&&word==word.trim()&&word.codePointCount(0,word.length) in 1..40&&word.toByteArray(Charsets.UTF_8).size<=160&&
+        word.codePoints().allMatch{cp->Character.getType(cp) !in setOf(Character.CONTROL.toInt(),Character.FORMAT.toInt(),Character.SURROGATE.toInt(),Character.PRIVATE_USE.toInt())}
+private val blockTokenPattern=Regex("[a-f0-9]{64}")
 data class Session(val profile:Profile,val role:String,val settings:Settings,val profilePending:Boolean)
 data class PublicProfile(val profile:Profile,val acceptQuestions:Boolean,val allowAnonymous:Boolean,val allowGuest:Boolean,val following:Boolean)
 enum class Kind(val wire:String){ QUESTION("question"), CONFESSION("confession") }
@@ -54,6 +62,27 @@ private fun session(o:JSONObject)=Session(profile(o.getJSONObject("profile")),o.
 private fun profile(o:JSONObject)=Profile(o.getString("id"),o.getString("username"),o.getString("displayName"),o.getString("avatar"),o.getString("bio"))
 private fun author(o:JSONObject)=PublicAuthor(o.getString("username"),o.getString("displayName"))
 private fun settings(o:JSONObject)=Settings(o.getBoolean("allowAnonymous"),o.getBoolean("allowGuest"),o.getBoolean("acceptQuestions"))
+private fun recipientSafety(o:JSONObject):RecipientSafety {
+    if(o.keysSet()!=setOf("hiddenWords","matchingMode","appliesTo","advancedFilterAvailable","acceptQuestions","allowAnonymous","allowGuest") ||
+        o.opt("matchingMode")!="normalized_word_or_phrase" || o.opt("appliesTo")!="future_incoming" ||
+        o.opt("advancedFilterAvailable")!=false || listOf("acceptQuestions","allowAnonymous","allowGuest").any{o.opt(it) !is Boolean})throw ProtocolError()
+    val array=o.optJSONArray("hiddenWords")?:throw ProtocolError()
+    if(array.length()>MAX_HIDDEN_WORDS)throw ProtocolError()
+    val words=List(array.length()){array.opt(it) as? String?:throw ProtocolError()}
+    if(words.any{!validHiddenWord(it)}||words.distinct().size!=words.size)throw ProtocolError()
+    return RecipientSafety(words,settings(o))
+}
+private fun blockPage(o:JSONObject):Page<BlockEntry> {
+    if(o.keysSet()!=setOf("items","nextCursor")||(!o.isNull("nextCursor")&&o.opt("nextCursor") !is String))throw ProtocolError()
+    val result=page(o){row->
+        if(row.keysSet()!=setOf("blockToken","labelKey")||row.opt("labelKey")!="blocked_sender")throw ProtocolError()
+        val token=row.opt("blockToken") as? String?:throw ProtocolError()
+        if(!blockTokenPattern.matches(token))throw ProtocolError()
+        BlockEntry(token)
+    }
+    if(result.items.distinctBy{it.token}.size!=result.items.size)throw ProtocolError()
+    return result
+}
 private fun inbox(o:JSONObject):InboxItem {
     val anonymous=o.getBoolean("anonymous"); val state=o.getString("status"); val sender=o.objectOrNull("sender")?.let(::author)
     val text=o.stringOrNull("text");val answer=o.stringOrNull("answer")
@@ -107,6 +136,17 @@ class WireApi(private val transport:Transport,private val getToken:()->String?){
     }
     fun updateProfile(value:Profile,key:String):String=call("PATCH","me/profile",json("username" to value.username,"displayName" to value.displayName,"avatar" to value.avatar,"bio" to value.bio),key).getString("status")
     fun updateSettings(value:Settings,key:String):Settings=settings(call("PATCH","me/settings",json("allowAnonymous" to value.allowAnonymous,"allowGuest" to value.allowGuest,"acceptQuestions" to value.acceptQuestions),key))
+    fun recipientSafety():RecipientSafety=lab.qnasocial.wire.recipientSafety(call("GET","me/safety"))
+    fun updateHiddenWords(words:List<String>,key:String):RecipientSafety {
+        require(words.size<=MAX_HIDDEN_WORDS&&words.all(::validHiddenWord)&&words.distinct().size==words.size)
+        return lab.qnasocial.wire.recipientSafety(call("PATCH","me/safety",json("hiddenWords" to JSONArray(words)),key))
+    }
+    fun blockedSenders(cursor:String?=null,limit:Int=20):Page<BlockEntry> = blockPage(call("GET","me/blocks"+query(cursor,limit)))
+    fun unblockSender(token:String,key:String) {
+        require(blockTokenPattern.matches(token))
+        val response=call("POST","me/blocks/"+segment(token)+"/unblock",JSONObject(),key)
+        if(response.keysSet()!=setOf("blocked")||response.opt("blocked")!=false)throw ProtocolError()
+    }
     fun follow(username:String,follow:Boolean,key:String):Boolean=call("POST","profiles/"+segment(username)+"/follow",json("follow" to follow),key).getBoolean("following")
     fun submit(d:QuestionDraft,key:String):Submission=call("POST","questions",draft(d).put("recipientUsername",segment(d.recipientUsername)),key).let{Submission(it.getString("id"),it.getString("status"))}
     fun inbox(cursor:String?=null,limit:Int=20):Page<InboxItem> = page(call("GET","inbox"+query(cursor,limit))){lab.qnasocial.wire.inbox(it)}
