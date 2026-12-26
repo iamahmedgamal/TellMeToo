@@ -17,7 +17,7 @@ fun main(args:Array<String>){
         val factory=KtPsiFactory(env.project,false)
         var errors=0
         for(path in args){
-            val src=File(path); val psi=factory.createFile(src.name,src.readText())
+            val src=File(path); val psi=factory.createFile(src.name,src.readText().replace("\r\n","\n").replace("\r","\n"))
             val found=PsiTreeUtil.collectElementsOfType(psi,PsiErrorElement::class.java)
             errors+=found.size
             if(found.isEmpty())println("PASS Kotlin compiler PSI: "+src.name)

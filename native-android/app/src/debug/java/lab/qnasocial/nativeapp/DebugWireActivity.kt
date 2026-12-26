@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -61,6 +62,7 @@ class DebugWireActivity:ComponentActivity(){
 private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW }
 @Composable private fun WireLabScreen(back:()->Unit){
     var arabic by remember{mutableStateOf(true)}
+    var themeMode by rememberSaveable { mutableStateOf(BrandThemeMode.SYSTEM) }
     var adult by remember{mutableStateOf(false)}
     var tokenInput by remember{mutableStateOf("")}
     var session by remember{mutableStateOf<Session?>(null)}
@@ -89,11 +91,12 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
         }
     }
     CompositionLocalProvider(LocalLayoutDirection provides if(arabic)LayoutDirection.Rtl else LayoutDirection.Ltr){
-        MaterialTheme{
+        BrandTheme(themeMode){
             Surface(Modifier.fillMaxSize()){
                 Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                    BrandLockup(tr("مختبر محلي","Local lab"))
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                        Text("Q&A / LOCAL",fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f),maxLines=1)
+                        BrandThemeControl(themeMode,arabic,{themeMode=themeMode.next()})
                         TextButton(onClick={arabic=!arabic;notice=null;error=null},enabled=!busy,modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=tr("Switch to English","التبديل للعربية") }){Text(tr("English","العربية"))}
                         TextButton(onClick=back,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("رجوع","Back"))}
                     }
@@ -104,7 +107,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                     if(session==null){
                         ConsentRow(adult,{adult=it},tr("18+ وموافق على اختبار اصطناعي","18+ and agree to synthetic testing"),!busy)
                         OutlinedTextField(tokenInput,{if(it.length<=2048)tokenInput=it},label={Text(tr("رمز حساب الاختبار","Synthetic bearer token"))},modifier=Modifier.fillMaxWidth(),visualTransformation=PasswordVisualTransformation(),singleLine=true,enabled=!busy)
-                        Button(onClick={
+                        Button(colors=brandActionColors(),onClick={
                             // Capture token in a local immutable closure before clearing input.
                             val bearer=tokenInput.trim()
                             val candidateApi=WireApi(AndroidLoopbackTransport()){bearer}
@@ -135,7 +138,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                     OutlinedTextField(name,{if(it.length<=48)name=it},label={Text(tr("اسم العرض","Display name"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
                                     OutlinedTextField(username,{if(it.length<=24)username=it},label={Text(tr("اسم الحساب","Username"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
                                     OutlinedTextField(bio,{if(it.length<=160)bio=it},label={Text(tr("نبذة","Bio"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-                                    Button(onClick={request{val value=withContext(Dispatchers.IO){client.updateProfile(me.profile.copy(displayName=name,username=username,bio=bio),WireApi.key())};session=withContext(Dispatchers.IO){client.me()};notice=tr("حالة التعديل: ","Update status: ")+value}},enabled=!busy&&name.isNotBlank()&&!me.profilePending,modifier=Modifier.fillMaxWidth()){Text(tr("طلب مراجعة البروفايل","Request profile review"))}
+                                    Button(colors=brandActionColors(),onClick={request{val value=withContext(Dispatchers.IO){client.updateProfile(me.profile.copy(displayName=name,username=username,bio=bio),WireApi.key())};session=withContext(Dispatchers.IO){client.me()};notice=tr("حالة التعديل: ","Update status: ")+value}},enabled=!busy&&name.isNotBlank()&&!me.profilePending,modifier=Modifier.fillMaxWidth()){Text(tr("طلب مراجعة البروفايل","Request profile review"))}
                                     if(me.profilePending)Text(tr("التعديل قيد المراجعة","Profile change pending review"))
                                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                                         Text(tr("استقبال الرسائل","Accept messages"));Switch(me.settings.acceptQuestions,{v->request{val result=withContext(Dispatchers.IO){client.updateSettings(me.settings.copy(acceptQuestions=v),WireApi.key())};session=me.copy(settings=result)}},enabled=!busy)
@@ -152,7 +155,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                     var items by remember{mutableStateOf<Page<PublicAnswer>?>(null)}
                                     OutlinedTextField(username,{if(it.length<=24)username=it},label={Text(tr("اسم حساب للمتابعة","Username to follow"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
                                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        Button(onClick={request{withContext(Dispatchers.IO){client.follow(username,true,WireApi.key())};items=withContext(Dispatchers.IO){client.feed()}}},enabled=!busy&&username.isNotBlank()){Text(tr("تابع","Follow"))}
+                                        Button(colors=brandActionColors(),onClick={request{withContext(Dispatchers.IO){client.follow(username,true,WireApi.key())};items=withContext(Dispatchers.IO){client.feed()}}},enabled=!busy&&username.isNotBlank()){Text(tr("تابع","Follow"))}
                                         OutlinedButton(onClick={request{withContext(Dispatchers.IO){client.follow(username,false,WireApi.key())};items=withContext(Dispatchers.IO){client.feed()}}},enabled=!busy&&username.isNotBlank()){Text(tr("إلغاء","Unfollow"))}
                                     }
                                     OutlinedButton(onClick={request{items=withContext(Dispatchers.IO){client.feed()} }},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("حمّل من الخادم","Load from server"))}
@@ -185,7 +188,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                         ConsentRow(consent,{consent=it},tr("أوافق على إمكانية النشر بعد المراجعة","Consent to possible reviewed publication"),!busy)
                                         OutlinedTextField(eventId,{if(it.length<=100)eventId=it},label={Text(tr("رقم جلسة اختياري","Optional session ID"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
                                     }
-                                    Button(onClick={request{
+                                    Button(colors=brandActionColors(),onClick={request{
                                         val draft=QuestionDraft(recipient,text,if(privateMode)Kind.CONFESSION else Kind.QUESTION,if(privateMode)Visibility.PRIVATE else Visibility.PUBLIC,anonymous,!privateMode&&consent,eventId.ifBlank{null})
                                         withContext(Dispatchers.IO){client.submit(draft,WireApi.key())}
                                         notice=tr("الخادم استلم الطلب. وصول الرسالة مش مؤكد.","Server accepted the submission. Delivery is not confirmed.");text="";consent=false
@@ -215,7 +218,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                                 Text(m.text.orEmpty(),fontWeight=FontWeight.SemiBold);Text(answer)
                                             }
                                             ConsentRow(confirm,{confirm=it},tr("أطلب نشر السؤال وإجابتي بعد المراجعة","Request publication of this question and answer after review"),!busy)
-                                            Button(onClick={request{val result=withContext(Dispatchers.IO){client.publish(m.id,answer,confirm,WireApi.key())};notice=result.status;items=withContext(Dispatchers.IO){client.inbox()}}},enabled=!busy&&confirm&&answer.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(tr("اطلب مراجعة","Request review"))}
+                                            Button(colors=brandActionColors(),onClick={request{val result=withContext(Dispatchers.IO){client.publish(m.id,answer,confirm,WireApi.key())};notice=result.status;items=withContext(Dispatchers.IO){client.inbox()}}},enabled=!busy&&confirm&&answer.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(tr("اطلب مراجعة","Request review"))}
                                         }
                                         OutlinedButton(onClick={request{withContext(Dispatchers.IO){client.reject(m.id,WireApi.key())};items=withContext(Dispatchers.IO){client.inbox()}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("رفض","Decline"))}
                                         var blockConfirm by remember{mutableStateOf(false)}
@@ -234,7 +237,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                     var overlay by remember{mutableStateOf<Overlay?>(null)}
                                     var title by remember{mutableStateOf("")}
                                     OutlinedTextField(title,{if(it.length<=80)title=it},label={Text(tr("عنوان الجلسة","Session title"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-                                    Button(onClick={request{selected=withContext(Dispatchers.IO){client.createEvent(title,WireApi.key())};events=withContext(Dispatchers.IO){client.events()};title="";queue=null;overlay=null}},enabled=!busy&&title.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(tr("جلسة جديدة","New session"))}
+                                    Button(colors=brandActionColors(),onClick={request{selected=withContext(Dispatchers.IO){client.createEvent(title,WireApi.key())};events=withContext(Dispatchers.IO){client.events()};title="";queue=null;overlay=null}},enabled=!busy&&title.isNotBlank(),modifier=Modifier.fillMaxWidth()){Text(tr("جلسة جديدة","New session"))}
                                     OutlinedButton(onClick={request{events=withContext(Dispatchers.IO){client.events()}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("حمّل الجلسات","Load sessions"))}
                                     events?.items?.forEach{e->OutlinedButton(onClick={selected=e;queue=null;overlay=null},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(e.title+" • "+if(e.active)tr("مفتوحة","Open")else tr("مقفولة","Closed"))}}
                                     selected?.let{e->
@@ -243,7 +246,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                             OutlinedButton(onClick={request{queue=withContext(Dispatchers.IO){client.queue(e.id)}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("حمّل الأسئلة","Load queue"))}
                                             queue?.page?.items?.forEach{q->Text(q.message.text?:tr("محجوز","Held"));Text(q.eventState)
                                                 if(q.eventState=="pending")OutlinedButton(onClick={request{withContext(Dispatchers.IO){client.eventDecision(e.id,q.message.id,"approve",false,WireApi.key())};queue=withContext(Dispatchers.IO){client.queue(e.id)} }},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("جهّز للمراجعة","Approve candidate"))}
-                                                if(q.eventState=="approved")Button(onClick={request{withContext(Dispatchers.IO){client.eventDecision(e.id,q.message.id,"publish",true,WireApi.key())};queue=withContext(Dispatchers.IO){client.queue(e.id)}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("اطلب مراجعة العرض العام","Request public display review"))}
+                                                if(q.eventState=="approved")Button(colors=brandActionColors(),onClick={request{withContext(Dispatchers.IO){client.eventDecision(e.id,q.message.id,"publish",true,WireApi.key())};queue=withContext(Dispatchers.IO){client.queue(e.id)}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("اطلب مراجعة العرض العام","Request public display review"))}
                                                 if(q.eventState!="rejected")OutlinedButton(onClick={overlay=null;request{withContext(Dispatchers.IO){client.eventDecision(e.id,q.message.id,"reject",false,WireApi.key())};queue=withContext(Dispatchers.IO){client.queue(e.id)}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("رفض سؤال الجلسة","Reject event question"))}
                                             }
                                             // Do not retain a stale overlay on a failed refresh/hide.
@@ -264,7 +267,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                     if(cases==null)Text(tr("لم يتم التحميل","Not loaded"))
                                     cases?.items?.forEach{case->HorizontalDivider();Text(case.kind+" / "+case.priority);val preview=case.preview;Text(preview?.text?:tr("لا توجد معاينة سؤال","No question preview"));preview?.answer?.let{Text(it)};preview?.eventTitle?.let{Text(it)}
                                         preview?.username?.let{Text("@"+it)};preview?.displayName?.let{Text(it)};preview?.bio?.let{Text(it)};preview?.avatar?.let{Text(it)}
-                                        if(case.kind!="report"&&preview!=null&&(case.kind!="profile"||preview.displayName!=null))Button(onClick={request{withContext(Dispatchers.IO){client.moderate(case.id,"approve",WireApi.key())};cases=withContext(Dispatchers.IO){client.moderation()}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("موافقة تجريبية بعد المراجعة","Test approve after review"))}
+                                        if(case.kind!="report"&&preview!=null&&(case.kind!="profile"||preview.displayName!=null))Button(colors=brandActionColors(),onClick={request{withContext(Dispatchers.IO){client.moderate(case.id,"approve",WireApi.key())};cases=withContext(Dispatchers.IO){client.moderation()}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("موافقة تجريبية بعد المراجعة","Test approve after review"))}
                                         OutlinedButton(onClick={request{withContext(Dispatchers.IO){client.moderate(case.id,"reject",WireApi.key())};cases=withContext(Dispatchers.IO){client.moderation()}}},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(tr("رفض","Reject"))}
                                     }
                                 }
