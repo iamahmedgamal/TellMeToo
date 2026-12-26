@@ -1,4 +1,4 @@
-# Q&A Social Lab — Android internal
+# TellMeToo — Android internal lab
 Native Android Kotlin/Compose, no network permission, no provider, no deployment. Only synthetic roles and in-memory fixtures (empty inbox/feed before user sends). Never use real private content. Read docs/API-CONTRACT.md and ROADMAP.md.
 ## Run
 - Host domain: scripts/check-core.sh, 40 contract checks at initial checkpoint (actual Java entry point executing same app domain).

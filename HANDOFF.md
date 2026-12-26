@@ -39,6 +39,12 @@ never become public/OBS content. No fake messages, no paid sender reveal, 18+ pi
   NOT taken (no Chromium on this VM) — re-shoot guest compose 320 dark AR,
   profile 320 EN, share modal 320 before claiming visual closure.
 
+- Docs de-staled after branch audit: README test count/checkpoint, TellMeToo
+  titles (was Masaha/Q&A Social), launch-checklist identity line + literal
+  `\n` escapes, staging guide now includes migration `0004` (blob
+  `506867f…`, 7 explicit indexes, 4 migration files) so an operator cannot
+  under-apply schema.
+
 ## Not done / launch gates (do not fake)
 Real Firebase sign-in + staging, real age assurance (not a checkbox), staffed
 moderation, hosted Worker/D1 quota measurement on the shared Cloudflare account,
