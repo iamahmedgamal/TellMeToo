@@ -18,18 +18,24 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
+    providers.gradleProperty("qnaDebugKeystore").orNull?.let { localDebugKey ->
+        signingConfigs.getByName("debug").apply {
+            storeFile = file(localDebugKey)
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
     buildTypes { release { isMinifyEnabled = false } }
 }
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core"))
-    implementation(platform("androidx.compose:compose-bom:2026.09.00"))
-    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
+    implementation("androidx.activity:activity-compose:1.9.1")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    debugImplementation("androidx.compose.ui:ui-tooling")
 }
 
 // Adapter and loopback transport are intentionally debug-only.
@@ -41,4 +47,19 @@ dependencies {
 // No release variant can be assembled in this lab until the owner approves an integrated release plan.
 androidComponents {
     beforeVariants(selector().withBuildType("release")) { it.enable = false }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.4")
+    implementation("androidx.lifecycle:lifecycle-process:2.8.4")
+    implementation("androidx.annotation:annotation:1.8.0")
+}
+configurations.configureEach {
+    resolutionStrategy.force("androidx.core:core:1.13.1","androidx.core:core-ktx:1.13.1","androidx.annotation:annotation:1.8.0",
+        "androidx.lifecycle:lifecycle-common:2.8.4","androidx.lifecycle:lifecycle-common-java8:2.8.4",
+        "androidx.lifecycle:lifecycle-runtime:2.8.4","androidx.lifecycle:lifecycle-runtime-ktx:2.8.4",
+        "androidx.lifecycle:lifecycle-viewmodel:2.8.4","androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.4",
+        "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.8.4","androidx.lifecycle:lifecycle-process:2.8.4")
 }
