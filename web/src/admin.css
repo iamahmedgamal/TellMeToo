@@ -28,3 +28,14 @@
 .admin-queue-row>div{min-width:0}
 .admin-detail[hidden],.admin-overview[hidden]{display:none!important}
 @media(max-width:350px){.admin-metrics{gap:7px}.admin-metric{padding:10px}.admin-metric strong{font-size:26px}.admin-metric span{font-size:14px}.admin-sections button,.admin-filters button{flex:1 1 42%;padding:8px;font-size:13px}.admin-queue-row button{width:100%}}
+
+/* Operational data has a compact ledger hierarchy rather than decorative panels.
+   Progress is still the native element: rendered width remains actual usage. */
+.admin-detail{box-shadow:none;border-radius:8px}
+.admin-metric{background:transparent;border-inline-start:0;border-inline-end:0;border-block-start:2px solid var(--stripe)}
+.admin-metric strong{font-variant-numeric:tabular-nums}
+.quota-row progress{appearance:none;border:0;height:8px;background:var(--line);border-radius:2px;overflow:hidden}
+.quota-row progress::-webkit-progress-bar{background:var(--line)}
+.quota-row progress::-webkit-progress-value{background:var(--action-bg)}
+.quota-row progress::-moz-progress-bar{background:var(--action-bg)}
+@media(min-width:1120px){.admin-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}.admin-metric{padding:10px 8px}}

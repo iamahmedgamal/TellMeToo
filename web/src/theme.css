@@ -106,3 +106,80 @@ button.primary:hover{border-color:var(--action-hover)}
  .sidebar .brand-mark{width:30px;height:30px}
 }
 @media(max-width:350px){.sidebar .brand-name strong{max-width:101px}.sidebar-bottom button{padding:5px}.sidebar .brand-name{max-width:101px}.gate-card h1.gate-brand{width:100%}}
+
+/* Editorial interaction surface: content first, one cobalt action, no ornamental
+   hero, no shadow stack of cards. Existing role/privacy/status semantics remain. */
+.gate-card{border-top:4px solid var(--action-bg);border-radius:16px;box-shadow:0 10px 26px var(--shadow)}
+.gate-card>.eyebrow,.gate-card>h1.gate-brand{text-align:center}
+.gate-card>h1.gate-brand+p{text-align:center;margin-block-end:6px}
+.feature{min-height:0;padding:20px 24px;border-radius:0 10px 10px 0;border-inline-start:4px solid var(--action-bg);margin-block-end:18px}
+[dir=rtl] .feature{border-radius:10px 0 0 10px}
+.feature>div:first-child{max-width:100%}
+.feature h2{font-size:clamp(23px,3vw,30px);margin-block-end:8px}
+.feature p{margin-block-end:8px}
+.feature .quote-mark{display:none}
+.post,.person,.panel,.profileHero{box-shadow:none}
+.post,.person{border-radius:8px}
+.posthead{margin-block-end:12px}
+.question{border-radius:4px;padding:12px 14px}
+.question p{font-size:19px;line-height:1.63}
+.answer{padding:13px 3px 2px}
+.answer p{line-height:1.64}
+.inbox-section .post{border-radius:6px}
+.inbox-section .question-text{line-height:1.65}
+.intake-control{border-inline-start:2px solid var(--stripe);padding-inline:12px}
+.profileHero>.avatar.xl{width:72px;height:72px;font-size:34px}
+.profileHero h2{margin-block:8px 5px}
+.profileHero .actions.center{margin-block-start:8px}
+.modal>.row{display:grid;grid-template-columns:minmax(0,1fr) 48px;align-items:start;gap:12px}
+.modal>.row>h2{overflow-wrap:anywhere;min-width:0}
+.modal>.row>button{width:48px;min-width:48px;min-height:48px}
+.modal{overscroll-behavior:contain}
+.guest-top .brand{flex:0 1 auto}
+.guest-top .brand-name strong{width:clamp(104px,18vw,137px);max-width:none}
+.guest-top .brand .brand-wordmark{width:100%;height:auto}
+.guest-top .brand .brand-mark{width:40px;height:40px}
+button:not(:disabled):active{transform:translateY(1px)}
+@media(min-width:681px){
+ .rail-box{border-radius:0 0 8px 8px;box-shadow:none}
+ .inbox-section .section-title{border-block-start:1px solid var(--line);padding-block-start:14px;margin-block-start:18px}
+}
+@media(max-width:680px){
+ .main{padding-block-start:8px}
+ .top{padding-block-end:8px}
+ .labline{margin-block:9px 14px}
+ .feature{padding:15px 14px;margin-block-end:12px}
+ .feature h2{font-size:24px}
+ .feature>div:first-child{max-width:100%}
+ .section-title{margin-block:16px 8px}
+ .section-title h2{font-size:19px}
+ .intro{font-size:14px;line-height:1.6;margin-block-end:14px}
+ .inbox-tools{gap:6px;margin-block-end:10px}
+ .inbox-tools button{flex:1 1 0;min-width:0;padding:7px 5px;line-height:1.28;font-size:12px;gap:4px}
+ .inbox-tools button svg{flex:none;width:16px;height:16px}
+ .intake-control{margin-block-end:12px;padding:10px 8px;gap:7px}
+ .intake-control button{width:100%}
+ .inbox-filters{gap:5px;flex-wrap:nowrap}
+ .inbox-filters button{flex:1 1 0;min-width:0;padding:6px 4px;font-size:12px;line-height:1.18;flex-direction:column;gap:3px;overflow-wrap:anywhere}
+ .count-note{margin-block-end:9px}
+ .profileHero{padding:18px 14px}
+ .profileHero>.avatar.xl{width:64px;height:64px;font-size:30px}
+ .profileHero>small{margin-block-start:10px}
+ .profileHero .actions.center button{flex:1 1 120px;min-width:0;padding-inline:9px}
+ .profileHero .profile-link{margin-block:12px 8px;gap:6px}
+ .guest-top .brand .brand-mark{width:34px;height:34px}
+ .guest-top .brand-name strong{width:106px}
+ .guest-top .brand .brand-wordmark{width:100%;height:auto}
+ .guest-main{margin-block-start:20px}
+ .question p{font-size:18px}
+}
+@media(max-width:350px){
+ .inbox-tools button{flex-wrap:wrap;align-content:center}
+ .guest-top{display:grid;grid-template-columns:minmax(0,1fr) auto}
+ .guest-top .brand{gap:5px}
+ .guest-top .brand-name strong{width:97px}
+ .guest-top .top-actions{gap:4px;flex-wrap:nowrap}
+ .guest-top .theme-choice{padding-inline:3px}
+ .guest-top .top-actions button{padding-inline:7px}
+}
+@media(prefers-reduced-motion:reduce){button:not(:disabled):active{transform:none}}
