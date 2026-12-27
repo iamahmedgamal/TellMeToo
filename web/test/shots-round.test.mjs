@@ -34,11 +34,11 @@ test('fallback notice is a quiet line; Urdu underline clears Nastaliq',()=>{
 });
 
 // Guards for round-6 lane C defects (own Chromium shots 320/390/1280).
-test('app header has no tagline eyebrow; feed is one safety line, no hero stack',()=>{
+test('app header has no tagline eyebrow; feed uses compact discover action, no hero stack',()=>{
  assert.ok(!main.includes('<span className="eyebrow">{t.sub}</span>'));
- assert.ok(main.includes('className="feed-note"'));
+ assert.ok(main.includes('className="feed-discovery-inline"'));
  assert.ok(!main.includes('Answers published after review'));
- assert.ok(main.includes('Private messages never show up here; answers publish after review.'));
+ assert.ok(main.includes('Private stays private. Publication requires your request and review.')&&main.includes('safety-settings'));
  assert.ok(!main.includes('Straight talk'));
 });
 test('header controls are quiet, focus ring unified, bio aligns to row start',()=>{

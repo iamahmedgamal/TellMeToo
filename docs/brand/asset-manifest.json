@@ -110,6 +110,26 @@
       "file": "web/public/visuals/empty-inbox.svg",
       "sha256": "3bfa053772cc16b3464fd5def1202a33af0ab16830c5be9f995a4dee2cf96fa1",
       "usage": "contextual decorative art"
+    },
+    {
+      "file": "docs/brand/mark-dark-color.svg",
+      "sha256": "5c2cf7f95b66d75cd36c9fe0d765d500b14f9c58f6bfa186093ea0eeb2d302ae",
+      "usage": "dark colored variant, reference geometry identical; cobalt front, cream question/rear/wordmark and narrow cream contrast boundary"
+    },
+    {
+      "file": "docs/brand/lockup-dark-color.svg",
+      "sha256": "a0d9c72e3a1aaf2fd56402a784577de85acd12ffee14a18949bcb223a3ef0ea2",
+      "usage": "dark colored variant, reference geometry identical; cobalt front, cream question/rear/wordmark and narrow cream contrast boundary"
+    },
+    {
+      "file": "docs/brand/mark-dark-color-512.png",
+      "sha256": "c574733642054b0309faa0cdd9d903cb6f0c4c8aa6287dbd40cbb8bd43ea5f41",
+      "usage": "approved dark colored transparent PNG for native/browser parity"
+    },
+    {
+      "file": "docs/brand/lockup-dark-color-1200.png",
+      "sha256": "ebd70135d0ebd036894a3656b163a595abaed3c272dfd82e29987d843027eacf",
+      "usage": "approved dark colored transparent PNG for native/browser parity"
     }
   ]
 }

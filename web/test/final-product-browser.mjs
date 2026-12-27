@@ -1,0 +1,38 @@
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const base=new URL(process.env.QA_URL||'http://127.0.0.1:4299');assert.equal(base.hostname,'127.0.0.1');
+const b=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
+const out=process.env.QA_OUTPUT||'evidence';await fs.mkdir(out,{recursive:true});
+try{
+ const ctx=await b.newContext({viewport:{width:320,height:900},locale:'en-US',colorScheme:'dark',permissions:['clipboard-read','clipboard-write']});
+ const p=await ctx.newPage();await p.goto(new URL('/?trial=1',base).href);await p.locator('.gate-card').waitFor();await p.locator('.language-picker select').selectOption('en');
+ await p.locator('.gate-card input[type=checkbox]').check();await p.locator('.gate-card button.primary').click();await p.locator('.sidebar nav').waitFor();
+ assert.equal(await p.locator('.sidebar select,.sidebar .theme-choice,header.top select').count(),0);
+ assert.equal(await p.locator('.sidebar nav button').count(),5);
+ await p.locator('.sidebar nav button').filter({hasText:'My profile'}).click();
+ await p.locator('.profile-link-compact').waitFor();
+ assert.equal(await p.locator('.profile-link-compact input').count(),0);
+ assert.ok((await p.locator('.profile-link-compact bdi').innerText()).startsWith('@'));
+ const handle=(await p.locator('.profile-link-compact bdi').innerText()).slice(1);
+ await p.locator('.profile-link-compact button').click();
+ const copied=await p.evaluate(()=>navigator.clipboard.readText());
+ assert.equal(copied,base.origin+'/u/'+encodeURIComponent(handle)+'?trial=1');
+ await p.screenshot({path:out+'/polished-profile-copy-en-dark-320.png'});
+ await p.locator('.sidebar nav button').filter({hasText:'Inbox'}).click();
+ const privateRow=p.locator('[data-inbox-group=private] .inbox-message-open').first();await privateRow.click();let d=p.getByRole('dialog');await d.waitFor();
+ assert.ok(await d.getByText('This message stays private. It is never public or on a stream.').count());
+ assert.equal(await d.locator('textarea').count(),0);await p.keyboard.press('Escape');await d.waitFor({state:'hidden'});
+ const pub=p.locator('[data-inbox-group=public] .inbox-message-open').first();await pub.click();d=p.getByRole('dialog');await d.waitFor();
+ assert.equal(await d.getByRole('heading',{name:'Request answer publication'}).count(),1);
+ await d.locator('textarea').fill('Synthetic reply for test only');
+ assert.equal(await d.locator('button[type=submit]').isDisabled(),true);
+ await d.getByRole('checkbox').check();assert.equal(await d.locator('button[type=submit]').isDisabled(),false);
+ await p.screenshot({path:out+'/polished-answer-en-dark-320.png'});await p.keyboard.press('Escape');await d.waitFor({state:'hidden'});
+ await p.locator('.sidebar nav button').filter({hasText:'My profile'}).click();await p.getByRole('button',{name:'Settings',exact:true}).click();
+ assert.ok(await p.getByRole('switch',{name:'Allow anonymous messages'}).count());
+ assert.ok(await p.getByRole('button',{name:'Sign out'}).count());
+ assert.equal(await p.locator('header.top select,.sidebar select').count(),0);
+ console.log('PASS 5 destinations, no header controls, exact real clipboard link, private detail read-only, public reply consent, accessible settings switch, session controls only in Settings');
+}finally{await b.close()}
