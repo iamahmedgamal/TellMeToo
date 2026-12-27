@@ -1,0 +1,38 @@
+{
+  "source": "Original project-specific generated 3D studio objects, 2026-12-27, approved reference by project owner via Dot; not competitor art or actual people.",
+  "sourceImage": "TellMeToo-3D-Objects.png",
+  "sourceSha256": "eab4c5e0b9925b07c077a0e4c5047f19883809dbd19b9f011d4465034f52b7d9",
+  "sourceDimensions": [
+    2172,
+    724
+  ],
+  "reference": "docs/tellmetoo-studio-reference.webp",
+  "referenceSha256": "3d8c03c61cfbf81a3f2797a0980a6922fd5d3721d3afb4499b482fcbf31abb7f",
+  "derivation": "Three equally spaced source crops, downsampled with Lanczos and equal transparent 16px padding. Original alpha retained. No modification to logo.",
+  "assets": [
+    {
+      "id": "envelope",
+      "file": "envelope.webp",
+      "width": 512,
+      "height": 512,
+      "sha256": "804fdac83d17c5d701ca1c53493e2933ce3f35cd189dcb42472fb9b0fbfb1169",
+      "size": 23888
+    },
+    {
+      "id": "conversation",
+      "file": "conversation.webp",
+      "width": 512,
+      "height": 512,
+      "sha256": "4f810dbbcd21ead269696d110de08b5d01590e82ae76a9017866d989cb99652d",
+      "size": 32326
+    },
+    {
+      "id": "inbox-tray",
+      "file": "inbox-tray.webp",
+      "width": 512,
+      "height": 512,
+      "sha256": "2606b449904c8f33dbb139fd309e00bb1634abac9d33fec4a213e3b90498a5ea",
+      "size": 26658
+    }
+  ]
+}
