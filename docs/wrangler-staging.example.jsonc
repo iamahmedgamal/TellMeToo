@@ -8,6 +8,14 @@
   // Keep workers_dev/preview_urls false, add no routes/domains/triggers,
   // and keep "main" pointing at the deny-all placeholder until Ahmed
   // explicitly authorises a staging Worker deploy as its own step.
+  // Later, only under that separate go (docs/STAGING-GATES-CHECKLIST.md
+  // §5b): exactly one hourly Cron Trigger, AI off until a free-tier key is
+  // set as a secret. Workers Free = 5 cron triggers per ACCOUNT (shared
+  // with other apps) — count existing triggers first. Shape only:
+  //   "triggers": { "crons": ["0 * * * *"] },
+  //   "vars": { "QNA_CRON_DRY_RUN": "1", "QNA_CRON_AI_BATCH": "10",
+  //             "AI_TRIAGE_ENABLED": "0" }
+  //   secrets via CLI only: wrangler secret put AI_TRIAGE_API_KEY
   "name": "<STAGING_WORKER_NAME>",
   "account_id": "<APPROVED_CLOUDFLARE_ACCOUNT_ID>",
   "main": "<DENY_ALL_PLACEHOLDER_ENTRY>",

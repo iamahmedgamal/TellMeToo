@@ -202,6 +202,9 @@ class AiTriageTest(unittest.TestCase):
             self.assertEqual(r["priority"], "high")
             self.assertTrue(r["crisis"])
             self.assertIsNone(r["crisisResources"]["verifiedLocalContacts"])
+            self.assertEqual(
+                r["crisisResources"]["globalDirectory"]["url"],
+                "https://findahelpline.com/")
             self.assertTrue(r["humanReviewRequired"])
             self.assertFalse(r["autoPublish"])
             self.assertIsNone(r["visibilityChange"])

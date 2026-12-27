@@ -6,16 +6,17 @@ exact tree being launched — proof from an older checkpoint (see the
 historical reviews in `docs/README.md`) never transfers. `HANDOFF.md` holds
 the current proof state; this file holds what still blocks launch.
 
-## Checkpoint `2fef20d`, 2026-12-27 (per HANDOFF.md round 4)
+## Checkpoint `d871e33`, 2026-12-27 (per HANDOFF.md round 6)
 
-Proven on this tree, synthetic data only: backend full discovery 299/299 OK;
-web 68/68 Node tests + Vite build; worker-d1 78/78; auth-verifier 92/92;
-native textual checks pass (brand, entry 15, safety UI 11, UX 11).
+Proven on this tree, synthetic data only: web 108/108 Node tests + Vite
+build; worker-d1 115/115; auth-verifier 102/102; backend discovery 328 ran
+with 1 alias-assertion failure since fixed, targeted competitor suite 7/7
+(full backend rerun owed for an exact claim); native textual checks pass.
 
-Not proven on this tree: real screenshots (guest compose 320 dark AR,
-profile 320 EN, share modal 320 — DOM snapshots in `visual-proof/` are not
-screenshots), APK compile (no Java/Android SDK on the Muse VM), browser
-suites, anything hosted.
+Not proven on this tree: round-6 screenshots, APK compile (no
+Java/Android SDK on the Muse VM), browser suites, anything hosted,
+native-speaker review of the 14 added locales, moderation staffing per
+language.
 Identity is owner-approved: TellMeToo, cobalt `#2748CF`
 ([TELLMETOO-BRAND.md](TELLMETOO-BRAND.md)); approved identity is not a
 launch claim.
@@ -63,9 +64,11 @@ route). If evidence and this checklist disagree, the gate is open.
   rehearsed on a synthetic case. **Ahmed/operator decision; no legal claim
   is made in these docs.**
 - [ ] Crisis resources in-product and an imminent-threat procedure; staff
-  welfare/rotation. Evidence: resources visible in AR+EN staging build,
-  procedure in the runbook. Never promise rescue or 24h monitoring that is
-  not staffed.
+  welfare/rotation. Global fallback is prepared in code (Find A Helpline /
+  IASP directory, verified 2026-12-27, AR+EN copy); verified local contacts
+  per pilot jurisdiction are still Ahmed/operator-supplied. Evidence:
+  resources visible in AR+EN staging build, procedure in the runbook.
+  Never promise rescue or 24h monitoring that is not staffed.
 - [ ] Support/appeal channel published (or an explicit no-appeal pilot
   statement in the terms), decision-notice wording AR/EN. Evidence: live
   contact tested with a synthetic request. **Ahmed decision.**
@@ -110,7 +113,7 @@ route). If evidence and this checklist disagree, the gate is open.
 
 ### Platform, quota, cost
 - [ ] Hosted staging proven isolated: deny-all until authorised, no public
-  route/preview, migrations 0001–0006 applied exactly once and verified by
+  route/preview, migrations 0001–0007 applied exactly once and verified by
   `verify-staging-schema.sql`, rollback = provider disabled + Worker back to
   deny-all, test data deleted. Evidence: staging evidence record
   ([STAGING-SETUP.md](STAGING-SETUP.md) §8), no secrets in it.

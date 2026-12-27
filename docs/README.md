@@ -21,7 +21,7 @@ final legal wording are open TODOs, not settled text.
 1. [PRODUCT-LAUNCH-CHECKLIST.md](PRODUCT-LAUNCH-CHECKLIST.md) — the exact
    P0/P1 gates. Nothing launches by vibes: each gate names its pass evidence.
 2. [STAGING-SETUP.md](STAGING-SETUP.md) — isolated staging checklist
-   (deny-all Worker, placeholder identifiers, migration order 0001–0006,
+   (deny-all Worker, placeholder identifiers, migration order 0001–0007,
    stop/abort rules, evidence record). Auth wiring sequence:
    `../auth-verifier/STAGING-WIRING-CHECKLIST.md`.
 3. [MODERATION-SAFETY-RUNBOOK.md](MODERATION-SAFETY-RUNBOOK.md) — queue
@@ -29,7 +29,7 @@ final legal wording are open TODOs, not settled text.
    pre-pilot gate checklist.
 4. [STAGING-GATES-CHECKLIST.md](STAGING-GATES-CHECKLIST.md) — consolidated
    gate board (Firebase/staging, age proof, human moderation, Cloudflare
-   quota, privacy/deletion pages) with Ahmed-vs-Muse owners and zero-cost
+   quota, privacy/deletion pages, automations/AI) with Ahmed-vs-Muse owners and zero-cost
    routes, quota/cost guardrails, rollback matrix and evidence template.
    [visual-proof/](visual-proof/README.md) — 2026-12-27 re-shoot
    attempt: no renderer on the VM, so labelled DOM snapshots only, not

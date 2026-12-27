@@ -37,10 +37,10 @@ function box(text,qid){ // mirror worker crypt().box for seeding only
  const enc=Buffer.concat([c.update(JSON.stringify(text),'utf8'),c.final()]);
  return Buffer.concat([iv,enc,c.getAuthTag()]);
 }
-function addCase(db,{id,kind='screen',priority='normal',created=NOW-60,status='open',text='سؤال تجريبي',visibility='public'}){
+function addCase(db,{id,kind='screen',priority='normal',created=NOW-60,status='open',text='سؤال تجريبي',visibility='public',filtered=0}){
  const qid='q-'+id;
- db.raw.prepare("INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,recipient_filtered) VALUES(?,'u1','g:x',?,'question',?,1,?,'held','held',?,0)")
-  .run(qid,box(text,qid),visibility,visibility==='public'?1:0,created);
+ db.raw.prepare("INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,recipient_filtered) VALUES(?,'u1','g:x',?,'question',?,1,?,'held','held',?,?)")
+  .run(qid,box(text,qid),visibility,visibility==='public'?1:0,created,filtered);
  db.raw.prepare("INSERT INTO cases(id,kind,target_id,reason,priority,status,created) VALUES(?,?,?,'test',?,?,?)")
   .run(id,kind,qid,priority,status,created);
  return qid;
@@ -127,6 +127,7 @@ test('aiTriage fallback: disabled, unconfigured, bad url',async()=>{
   assert.equal(r.fallbackReason,reason);assert.equal(r.source,'rules');
   assert.equal(r.priority,'high');assert.equal(r.crisis,true);
   assert.ok(r.crisisResources.ar&&r.crisisResources.verifiedLocalContacts===null);
+  assert.equal(r.crisisResources.globalDirectory.url,'https://findahelpline.com/');
   assert.equal(r.humanReviewRequired,true);assert.equal(r.autoPublish,false);
   assert.equal(r.visibilityChange,null);assert.equal(r.decision,null);
  }
@@ -193,4 +194,20 @@ test('cron AI daily budget cap is enforced in usage table',async()=>{
   {now:NOW,fetchImpl:async(...a)=>{calls++;return okFetch({priority:'normal',labels:[],confidence:0.5})(...a)}});
  assert.equal(calls,1);assert.equal(s.ai.providerCalls,1);assert.equal(s.ai.fallbacks,1);
  assert.equal(db.raw.prepare("SELECT amount FROM usage WHERE actor='automation' AND bucket='ai_triage'").get().amount,1);
+});
+
+test('recipient-filtered text never leaves for AI provider; rules fallback only',async()=>{
+ const db=await seeded();
+ addCase(db,{id:'filtered-public',text:'banana idiot fixture',visibility:'public',filtered:1});
+ let calls=0;
+ let s=await runScheduledAutomations({...envFor(db),AI_TRIAGE_ENABLED:'1',AI_TRIAGE_API_KEY:'x',AI_TRIAGE_URL:'https://provider.invalid/v1',AI_TRIAGE_MODEL:'m'},
+  {now:NOW,fetchImpl:async()=>{calls++;throw Error('must not call provider for filtered text')}});
+ assert.equal(calls,0);
+ assert.equal(s.ai.candidates,1);assert.equal(s.ai.reviewed,1);
+ assert.equal(s.ai.providerCalls,0);assert.equal(s.ai.skippedPrivate,1);
+ assert.equal(s.ai.fallbacks,1);assert.equal(s.ai.errors,0);
+ // Deterministic rules still ran locally; case stays open for a human,
+ // priority unchanged (abuse indicator is normal), nothing published.
+ let c=db.raw.prepare("SELECT status,priority FROM cases WHERE id='filtered-public'").get();
+ assert.deepEqual([c.status,c.priority],['open','normal']);
 });

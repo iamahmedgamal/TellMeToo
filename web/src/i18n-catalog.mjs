@@ -55,7 +55,7 @@ const en = [
  'This is a test space: no real sign-up, no messages to real people.',
  "Sign-in didn't work. Check your details and try again.",
  'Skip to content',
- "This screen isn't available in {language} yet, so the whole screen is shown in English. The start and guest screens are available in {language}.",
+ "Not in {language} yet — shown in English. The start and guest screens are in {language}.",
  'Guest',
  'No account needed','Send a question or private note',
  'Local lab · fictional data',

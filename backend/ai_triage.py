@@ -17,9 +17,10 @@ Hard rules, enforced here and covered by ``test_automations.py``:
   sender/recipient. Private-visibility text is not sent to an external
   provider by the caller unless the operator explicitly opts in
   (``AI_TRIAGE_INCLUDE_PRIVATE=1``); local rules still run on it.
-* Crisis content routes to a human at high priority plus resources copy.
-  No hotline number is invented here; the operator must insert verified
-  local crisis contacts before launch.
+* Crisis content routes to a human at high priority plus resources copy
+  with the verified global Find A Helpline / IASP directory. No local
+  hotline number is invented here; the operator must insert verified
+  local crisis contacts for pilot jurisdictions before launch.
 """
 import json
 import os
@@ -33,8 +34,16 @@ AI_LABELS = ("crisis", "threat", "harassment", "hate", "sexual",
              "child_safety", "doxxing", "spam", "contact_or_link", "abuse",
              "markup", "other")
 CRISIS_COPY = {
-    "ar": "لو في خطر فوري على حياتك، اتصل برقم الطوارئ المحلي أو روح لأقرب طوارئ، وكلم شخص تثق فيه دلوقتي. إحنا بنراجع البلاغ ده بأولوية عالية وبشكل بشري.",
-    "en": "If you are in immediate danger, call your local emergency number or go to the nearest emergency department, and contact someone you trust now. A human reviewer is prioritising this case.",
+    "ar": "لو في خطر فوري على حياتك، اتصل برقم الطوارئ المحلي أو روح لأقرب طوارئ، وكلم شخص تثق فيه دلوقتي. تقدر تلاقي خط مساعدة موثّق في بلدك من دليل Find A Helpline. إحنا بنراجع البلاغ ده بأولوية عالية وبشكل بشري.",
+    "en": "If you are in immediate danger, call your local emergency number or go to the nearest emergency department, and contact someone you trust now. Find a verified helpline in your country via the Find A Helpline directory. A human reviewer is prioritising this case.",
+    # Global directory verified 2026-12-27 (IASP partners with ThroughLine's
+    # Find A Helpline, 150+ countries); local contacts still Ahmed/operator.
+    "globalDirectory": {
+        "name": "Find A Helpline",
+        "url": "https://findahelpline.com/",
+        "iasp": "https://www.iasp.info/crisis-centres-helplines/",
+        "verified": "2026-12-27",
+    },
     "verifiedLocalContacts": None,
     "operatorAction": "insert_verified_local_crisis_contacts_before_launch",
 }

@@ -113,10 +113,14 @@ maximum time a public incident may stay visible — do not pilot without this.
 ## 5. Self-harm, threats, crisis / إيذاء النفس والتهديدات
 Triage holds self-harm/threat indicators for human review; the product has no
 crisis-response feature, no user contact channel, and anonymous senders cannot
-be reached. **TODO (blocking before pilot):** jurisdiction-appropriate crisis
-resources shown in-product, what a moderator does on a credible imminent-threat
-case (law-enforcement route), and staff welfare/rotation for exposure to
-abusive content. Never promise rescue or 24h monitoring that is not staffed.
+be reached. Prepared in code (2026-12-27): crisis resources copy AR+EN with
+the verified global directory — Find A Helpline (https://findahelpline.com/),
+IASP partner, verified helplines in 150+ countries — as the fallback for any
+country. **TODO (blocking before pilot):** verified local crisis contacts for
+each pilot jurisdiction shown in-product (global directory alone does not
+close this), what a moderator does on a credible imminent-threat case
+(law-enforcement route), and staff welfare/rotation for exposure to abusive
+content. Never promise rescue or 24h monitoring that is not staffed.
 
 ## 6. Staffing, hours, SLAs / الفريق والساعات والمهل
 Nothing is staffed today. **TODO (blocking before pilot):** moderator roster

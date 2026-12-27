@@ -228,9 +228,11 @@ await test('validation types and decision order match backend errors',async()=>{
  assert.deepEqual([r.status,r.body.error],[409,'event_unavailable']);
 });
 await test('safety-word usernames do not burn safety reserve on public or guest routes',async()=>{
- let normal=await usage('global','normal'),safety=await usage('global','safety'),ops=await usage(publicProfileActor(),'ops');
+ let normal=await usage('global','normal'),safety=await usage('global','safety'),ops=await usage(publicProfileActor(),'ops'),publicRead=await usage('global','public_read');
  assert.equal((await get(null,'/v1/profiles/export',{'CF-Connecting-IP':'203.0.113.9'})).profile.username,'export');
- assert.equal(await usage('global','normal'),normal+1);
+ // Unauthenticated profile read charges isolated public_read, not normal.
+ assert.equal(await usage('global','normal'),normal);
+ assert.equal(await usage('global','public_read'),publicRead+1);
  assert.equal(await usage('global','safety'),safety);
  assert.equal(await usage(publicProfileActor(),'ops'),ops+1);
  await ok('delete','/v1/me/settings','PATCH',{allowGuest:true});

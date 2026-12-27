@@ -73,9 +73,11 @@ def run_automations(db, env=None, dry_run=False, now=None, unbox=None,
     summary["dryRun"] = dry_run
     batch = _clamp(batch if batch is not None else env.get("TELLMETOO_CRON_BATCH"),
                    200, 1, 500)
+    # Mirror of the Worker cap: 10/tick keeps one Cron invocation inside the
+    # Workers Free 50-subrequest limit (~11 fixed queries + <=3 per case).
     ai_batch = _clamp(
         ai_batch if ai_batch is not None else env.get("TELLMETOO_CRON_AI_BATCH"),
-        20, 0, 50)
+        10, 0, 10)
     escalate_after = _clamp(env.get("TELLMETOO_CRON_ESCALATE_AFTER_SECONDS"),
                             86400, 3600, 7 * 86400)
     overdue_after = _clamp(env.get("TELLMETOO_CRON_OVERDUE_HIGH_SECONDS"),

@@ -23,7 +23,7 @@ content; no fake messages or fake activity; no sender reveal, paid or free;
   staging traffic is an open decision (see
   `auth-verifier/STAGING-WIRING-CHECKLIST.md` §4).
 - `worker-d1/` — local Worker + D1 implementation with migrations
-  `0001`–`0006`. Local only: no deployed bindings, no real Firebase, invalid-
+  `0001`–`0007`. Local only: no deployed bindings, no real Firebase, invalid-
   attempt limits are per-isolate, not distributed edge protection. Backend
   parity for export masking, safety caps, retention sweep, independent
   reviewer, suspended/ineligible data rights and delete-scrub landed in

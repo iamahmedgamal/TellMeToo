@@ -1,7 +1,7 @@
 /** Local-only D1 port. No external network, real identity, seed endpoint or deployment config. */
 const te=new TextEncoder(), td=new TextDecoder(), strictTd=new TextDecoder('utf-8',{fatal:true});
 const now=()=>Math.floor(Date.now()/1000);
-const BUDGET=Object.freeze({normal:6000,safety:1500,safety_actor:500,public_submit:80,guest_submit:200,guest_challenge:400});
+const BUDGET=Object.freeze({normal:6000,safety:1500,safety_actor:500,public_read:6000,public_submit:80,guest_submit:200,guest_challenge:400});
 const RETENTION_SECONDS=7*86400;
 // Fresh-auth (recent sign-in) gate for sensitive actions. auth_time, not iat:
 // a silently refreshed ID token keeps its old auth_time, so only a real
@@ -155,6 +155,11 @@ class Store{
  }
  async prof(username){check(stringId(username,64),404,'profile_not_found');const p=await this.row(`SELECT p.* FROM profiles p JOIN accounts a ON a.id=p.uid WHERE username=? AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||p.uid)`,username);check(p,404,'profile_not_found');return p}
  pd(p){return {id:p.uid,username:p.username,displayName:p.display_name,avatar:p.avatar,bio:p.bio}}
+ // Another account's stable internal uid is never public data (backend
+ // other_prof_dto parity): username is the public handle, and uid
+ // correlation must not reach unauthenticated readers or discover browsers.
+ // Only /me (own account) keeps pd() with id.
+ opd(p){return {username:p.username,displayName:p.display_name,avatar:p.avatar,bio:p.bio}}
  settings(p){return {allowAnonymous:!!p.allow_anonymous,allowGuest:!!p.allow_guest,acceptQuestions:!!p.accept_questions}}
  async me(id){let p=await this.row('SELECT p.*,a.role FROM profiles p JOIN accounts a ON p.uid=a.id WHERE p.uid=?',id);check(p,404,'profile_not_found');return {profile:this.pd(p),role:p.role,settings:this.settings(p),profilePending:!!await this.row('SELECT uid FROM profile_drafts WHERE uid=?',id)}}
  async hiddenWords(id){let r=await this.row('SELECT hidden_words FROM recipient_safety WHERE uid=?',id);return r?await this.c.unbox(r.hidden_words,'hidden_words:'+id):[]}
@@ -195,9 +200,17 @@ class Store{
  if(b.visibility==='public'){await this.use('global','public_submit',BUDGET.public_submit);await this.backlog()}
  let body=plain(b.text),[priority,reason]=triage(body),qid=uuid(),filtered=hiddenMatch(await this.hiddenWords(owner),body),status=filtered?'hidden':priority?'held':'pending';
  this.add('INSERT INTO questions(id,recipient,sender,body,kind,visibility,anonymous,public_consent,status,moderation,created,event_id,event_state,recipient_filtered) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',qid,owner,sender,await this.c.box(body,'question:'+qid),b.kind,b.visibility,+b.anonymous,+b.consentToPublic,status,filtered?'filtered':priority?'held':'screened',now(),eventId,filtered?'rejected':'pending',+filtered);
- if(priority)await this.case('screen',qid,reason,priority);this.audit(sender,'submission',qid);let out={id:qid,status:filtered?'pending':status};if(guest){let raw=b64(crypto.getRandomValues(new Uint8Array(32)));this.add('INSERT INTO receipts VALUES(?,?,?)',await sha(raw),qid,now()+604800);out.receiptToken=raw}return out;
+ // A recipient-filtered row can never be released to the recipient, so a
+ // normal-priority screen case would only expose its private text in an
+ // admin preview and consume the public backlog (backend submit parity).
+ // High priority still gets a safety case (suspend/reject decisions).
+ if(priority&&(!filtered||priority==='high'))await this.case('screen',qid,reason,priority);this.audit(sender,'submission',qid);let out={id:qid,status:filtered?'pending':status};if(guest){let raw=b64(crypto.getRandomValues(new Uint8Array(32)));this.add('INSERT INTO receipts VALUES(?,?,?)',await sha(raw),qid,now()+604800);out.receiptToken=raw}return out;
  }
- async publish(id,qid,b){keys(b,['answer','confirmPublic']);check(b.confirmPublic===true,400,'explicit_public_confirmation_required');let q=await this.q(qid);check(q.recipient===id,404,'question_not_found');check(q.status==='pending'&&q.kind==='question'&&q.visibility==='public'&&q.public_consent&&await this.eligible(qid),409,'publication_not_allowed');check(!(await this.cfg()).publication_paused,503,'publication_paused');await this.backlog();let a=plain(b.answer),[p,r]=triage(a);this.add("UPDATE questions SET answer=?,status='review',moderation='review' WHERE id=?",await this.c.box(a,'answer:'+qid),qid);let caseId=await this.case('publication',qid,r||'public_review',p||'normal');this.audit('u:'+id,'publish_requested',qid);return {id:qid,status:'review',caseId}}
+ async publish(id,qid,b){keys(b,['answer','confirmPublic']);check(b.confirmPublic===true,400,'explicit_public_confirmation_required');let q=await this.q(qid);check(q.recipient===id,404,'question_not_found');
+ // Content the owner reported is hidden for them everywhere else
+ // (inbox/feed/answers/export/react); publishing must not resurrect it
+ // into the public feed. Masked as not found (backend publish parity).
+ check(!await this.row('SELECT 1 FROM report_keys WHERE actor=? AND target_id=?',id,qid),404,'question_not_found');check(q.status==='pending'&&q.kind==='question'&&q.visibility==='public'&&q.public_consent&&await this.eligible(qid),409,'publication_not_allowed');check(!(await this.cfg()).publication_paused,503,'publication_paused');await this.backlog();let a=plain(b.answer),[p,r]=triage(a);this.add("UPDATE questions SET answer=?,status='review',moderation='review' WHERE id=?",await this.c.box(a,'answer:'+qid),qid);let caseId=await this.case('publication',qid,r||'public_review',p||'normal');this.audit('u:'+id,'publish_requested',qid);return {id:qid,status:'review',caseId}}
  hide(qid,status='hidden'){this.add("UPDATE questions SET status=?,moderation='rejected',event_state='rejected' WHERE id=?",status,qid);this.add('UPDATE events SET selected=NULL WHERE selected=?',qid)}
  async report(id,b){keys(b,['targetId','reason']);check(stringId(b.targetId),404,'question_not_found');check(['harassment','hate','threat','doxxing','sexual','child_safety','spam','other'].includes(b.reason),400,'invalid_report_reason');let q=await this.q(b.targetId);check(q.recipient===id||await this.visible(q.id,id),404,'question_not_found');let prior=await this.row('SELECT case_id FROM report_keys WHERE actor=? AND target_id=?',id,q.id);if(prior)return {caseId:prior.case_id,status:'received',hiddenForYou:true};let high=['threat','doxxing','sexual','child_safety'].includes(b.reason);let caseId=await this.case('report',q.id,b.reason,high?'high':'normal',true);this.add('INSERT INTO report_keys VALUES(?,?,?)',id,q.id,caseId);if(high)this.hide(q.id);this.audit('u:'+id,'report',caseId);return {caseId,status:'received',hiddenForYou:true}}
  async block(id,target,blocked){let a='u:'+id;check(a!==target,400,'invalid_block');if(blocked){this.add('INSERT OR IGNORE INTO blocks(src,dst,handle) VALUES(?,?,?)',a,target,hex(crypto.getRandomValues(new Uint8Array(32))));if(target.startsWith('u:'))this.add('DELETE FROM follows WHERE (src=? AND dst=?) OR (src=? AND dst=?)',id,target.slice(2),target.slice(2),id);this.add("UPDATE questions SET status='hidden',moderation='rejected',event_state='rejected' WHERE (sender=? AND 'u:'||recipient=?) OR (sender=? AND 'u:'||recipient=?)",a,target,target,a);this.add("UPDATE events SET selected=NULL WHERE selected IN(SELECT id FROM questions WHERE status='hidden')")}else this.add('DELETE FROM blocks WHERE src=? AND dst=?',a,target);this.audit(a,blocked?'block':'unblock','principal');return {blocked}}
@@ -251,13 +264,13 @@ class Store{
  eventDto(e){let t=now(),opens=e.opens_at??null,closes=e.closes_at??null;return {id:e.id,title:e.title,publicSlug:e.slug,active:!!e.active,selectedId:e.selected,createdAt:e.created,opensAt:opens,closesAt:closes,startsAt:opens,endsAt:closes,windowState:opens!==null&&t<opens?'scheduled':closes!==null&&t>=closes?'closed':'open'}}
  async eventOwner(id,eid){let e=await this.row('SELECT * FROM events WHERE owner=? AND id=? AND active=1',id,eid);check(e,404,'event_not_found');return e}
  async createEvent(id,b){keys(b,['title'],['opensAt','closesAt','startsAt','endsAt']);let title=plain(b.title,80);check(!triage(title)[0],400,'unsafe_event_title');let opens=b.opensAt??b.startsAt??null,closes=b.closesAt??b.endsAt??null,t=now(),bound=t+366*86400;check(opens===null||Number.isSafeInteger(opens)&&opens>=0&&opens<=bound,400,'invalid_event_window');check(closes===null||Number.isSafeInteger(closes)&&closes>t&&closes<=bound,400,'invalid_event_window');check(opens===null||closes===null||closes>opens,400,'invalid_event_window');check(await this.count('SELECT count(*) FROM events WHERE owner=? AND active=1',id)<5&&await this.count('SELECT count(*) FROM events')<1000,429,'event_capacity');let e={id:uuid(),owner:id,title,slug:b64(crypto.getRandomValues(new Uint8Array(32))),active:1,selected:null,created:t,opens_at:opens,closes_at:closes};if(opens===null&&closes===null)this.add('INSERT INTO events(id,owner,title,slug,created) VALUES(?,?,?,?,?)',e.id,id,title,e.slug,e.created);else this.add('INSERT INTO events(id,owner,title,slug,created,opens_at,closes_at) VALUES(?,?,?,?,?,?,?)',e.id,id,title,e.slug,e.created,opens,closes);this.audit('u:'+id,'event_created',e.id);return this.eventDto(e)}
- async eventDecision(id,eid,qid,b){keys(b,['decision'],['confirmPublic']);let ev=await this.eventOwner(id,eid);let q=await this.q(qid);check(q.recipient===id&&q.event_id===eid&&q.kind==='question'&&q.visibility==='public'&&q.public_consent&&!['held','rejected','hidden'].includes(q.status)&&await this.eligible(qid),404,'event_question_not_found');let result;
+ async eventDecision(id,eid,qid,b){keys(b,['decision'],['confirmPublic']);let ev=await this.eventOwner(id,eid);let q=await this.q(qid);check(q.recipient===id&&q.event_id===eid&&q.kind==='question'&&q.visibility==='public'&&q.public_consent&&!['held','rejected','hidden'].includes(q.status)&&await this.eligible(qid)&&!await this.row('SELECT 1 FROM report_keys WHERE actor=? AND target_id=?',id,qid),404,'event_question_not_found');let result;
  if(b.decision==='reject'){result='rejected';this.add('UPDATE events SET selected=NULL WHERE id=? AND selected=?',eid,qid)}
  else if(b.decision==='approve'){check(q.event_state==='pending',409,'event_transition_invalid');result='approved'}
  else if(b.decision==='publish'){check(b.confirmPublic===true,400,'explicit_public_confirmation_required');check(this.eventWindowOpen(ev),409,'event_not_open');check(q.event_state==='approved',409,'creator_approval_required');check(!(await this.cfg()).publication_paused,503,'publication_paused');await this.backlog();await this.case('event_publication',qid,'event_public_review','normal');result='review'}
  else bad(400,'invalid_decision');this.add('UPDATE questions SET event_state=? WHERE id=?',result,qid);this.audit('u:'+id,'creator_'+result,qid);return {id:qid,eventState:result}}
  async eventHide(id,eid,close){let e=await this.eventOwner(id,eid);if(e.selected)this.add("UPDATE questions SET event_state='approved' WHERE id=? AND event_state='published'",e.selected);this.add('UPDATE events SET selected=NULL,active=? WHERE id=?',close?0:1,eid);this.audit('u:'+id,close?'event_closed':'event_hidden',eid);return {id:eid,selectedId:null,active:!close}}
- async obs(slug){check(/^[A-Za-z0-9_-]{43}$/.test(slug),404,'obs_not_found');let e=await this.row('SELECT * FROM events WHERE slug=? AND active=1',slug);check(e,404,'obs_not_found');if(!e.selected||!this.eventWindowOpen(e)||triage(e.title)[0]||(await this.cfg()).publication_paused)return {question:null};let q=await this.row(`SELECT q.* FROM questions q WHERE q.id=? AND q.event_id=? AND q.event_state='published' AND q.kind='question' AND q.visibility='public' AND q.public_consent=1 AND q.recipient_filtered=0 AND q.status NOT IN ('held','rejected','hidden') AND ${eligibleSQL}`,e.selected,e.id);if(!q)return {question:null};let text=await this.c.unbox(q.body,'question:'+q.id);return triage(text)[0]?{question:null}:{question:{text},eventTitle:e.title}}
+ async obs(slug){check(/^[A-Za-z0-9_-]{43}$/.test(slug),404,'obs_not_found');let e=await this.row('SELECT * FROM events WHERE slug=? AND active=1',slug);check(e,404,'obs_not_found');if(!e.selected||!this.eventWindowOpen(e)||triage(e.title)[0]||(await this.cfg()).publication_paused)return {question:null};let q=await this.row(`SELECT q.* FROM questions q WHERE q.id=? AND q.event_id=? AND q.event_state='published' AND q.kind='question' AND q.visibility='public' AND q.public_consent=1 AND q.recipient_filtered=0 AND q.status NOT IN ('held','rejected','hidden') AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.actor=? AND r.target_id=q.id) AND ${eligibleSQL}`,e.selected,e.id,e.owner);if(!q)return {question:null};let text=await this.c.unbox(q.body,'question:'+q.id);return triage(text)[0]?{question:null}:{question:{text},eventTitle:e.title}}
  // --- Competitor round 6: creator polls + creator stats (migration 0007).
  // One vote per account, changeable while open; the voter id is never
  // projected. Aggregate counts (per-option and total) are suppressed for
@@ -341,14 +354,14 @@ async function route(s,a,req,url,b){
  let id=a.id,path=url.pathname,m=req.method,p='u:'+id,x;
  if(path.startsWith('/v1/admin/'))check(a.role==='admin',403,'admin_required');
  if(m==='GET'&&path==='/v1/me')return s.me(id);
- if(m==='GET'&&(x=path.match(/^\/v1\/profiles\/([^/]+)$/))){let q=await s.prof(x[1]);check(!await s.blocked(p,'u:'+q.uid),404,'profile_not_found');return {profile:s.pd(q),...s.settings(q),allowGuest:!!q.allow_guest&&!(await s.cfg()).guests_paused,following:!!await s.row('SELECT 1 FROM follows WHERE src=? AND dst=?',id,q.uid)}}
+ if(m==='GET'&&(x=path.match(/^\/v1\/profiles\/([^/]+)$/))){let q=await s.prof(x[1]);check(!await s.blocked(p,'u:'+q.uid),404,'profile_not_found');return {profile:s.opd(q),...s.settings(q),allowGuest:!!q.allow_guest&&!(await s.cfg()).guests_paused,following:!!await s.row('SELECT 1 FROM follows WHERE src=? AND dst=?',id,q.uid)}}
  if(m==='GET'&&path==='/v1/me/safety')return s.safety(id);
  if(m==='PATCH'&&path==='/v1/me/safety')return s.updateSafety(id,b);
  if(m==='GET'&&path==='/v1/me/blocks')return s.page(url,id,'blocks','SELECT rowid AS seq,handle FROM blocks WHERE src=? AND rowid<? ORDER BY rowid DESC LIMIT ?',[p],r=>({blockToken:r.handle,labelKey:'blocked_sender'}));
  if(m==='POST'&&(x=path.match(/^\/v1\/me\/blocks\/([^/]+)\/unblock$/)))return s.unblockToken(id,x[1],b);
  if(m==='PATCH'&&path==='/v1/me/settings'){keys(b,[],['allowAnonymous','allowGuest','acceptQuestions']);check(Object.keys(b).length&&Object.values(b).every(bool),400,'invalid_settings');let q=await s.me(id),map={allowAnonymous:'allow_anonymous',acceptQuestions:'accept_questions',allowGuest:'allow_guest'};for(let k of Object.keys(b))s.add('UPDATE profiles SET '+map[k]+'=? WHERE uid=?',+b[k],id);s.audit(p,'settings',id);return {...q.settings,...b}}
  if(m==='POST'&&(x=path.match(/^\/v1\/profiles\/([^/]+)\/follow$/))){keys(b,['follow']);check(bool(b.follow),400,'invalid_follow');let dst=(await s.prof(x[1])).uid;check(id!==dst&&!await s.blocked(p,'u:'+dst),403,'follow_unavailable');s.add(b.follow?'INSERT OR IGNORE INTO follows VALUES(?,?)':'DELETE FROM follows WHERE src=? AND dst=?',id,dst);return {following:b.follow}}
- if(m==='GET'&&path==='/v1/discover'){let prefix=url.searchParams.get('prefix')||'';check(!prefix||/^[a-z0-9_]{2,24}$/.test(prefix),400,'invalid_prefix');return s.page(url,id,'discover:'+prefix,`SELECT p.rowid AS seq,p.* FROM profiles p JOIN accounts a ON a.id=p.uid WHERE p.username LIKE ? ESCAPE '!' AND p.uid<>? AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.src=? AND b.dst='u:'||p.uid) OR (b.dst=? AND b.src='u:'||p.uid)) AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||p.uid) AND p.rowid<? ORDER BY p.rowid DESC LIMIT ?`,[prefix.replace(/_/g,'!_')+'%',id,p,p],q=>s.pd(q))}
+ if(m==='GET'&&path==='/v1/discover'){let prefix=url.searchParams.get('prefix')||'';check(!prefix||/^[a-z0-9_]{2,24}$/.test(prefix),400,'invalid_prefix');return s.page(url,id,'discover:'+prefix,`SELECT p.rowid AS seq,p.* FROM profiles p JOIN accounts a ON a.id=p.uid WHERE p.username LIKE ? ESCAPE '!' AND p.uid<>? AND a.role='user' AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.src=? AND b.dst='u:'||p.uid) OR (b.dst=? AND b.src='u:'||p.uid)) AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||p.uid) AND p.rowid<? ORDER BY p.rowid DESC LIMIT ?`,[prefix.replace(/_/g,'!_')+'%',id,p,p],q=>s.opd(q))}
  if(m==='POST'&&path==='/v1/questions')return s.submit(id,b);
  if(m==='GET'&&path==='/v1/inbox')return s.page(url,id,'inbox',`SELECT q.* FROM questions q WHERE q.recipient=? AND q.recipient_filtered=0 AND q.status NOT IN('hidden','rejected') AND ${eligibleSQL} AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.actor=? AND r.target_id=q.id) AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[id,id],q=>s.dto(q));
  if(m==='GET'&&path==='/v1/feed')return s.page(url,id,'feed',`SELECT q.* FROM questions q JOIN follows f ON f.dst=q.recipient AND f.src=? WHERE ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[id,id,p,p],q=>s.dto(q));
@@ -376,7 +389,7 @@ async function route(s,a,req,url,b){
  if(m==='GET'&&path==='/v1/admin/overview')return s.overview();
  if(m==='POST'&&path==='/v1/creator/events')return s.createEvent(id,b);
  if(m==='GET'&&path==='/v1/creator/events')return s.page(url,id,'events','SELECT * FROM events WHERE owner=? AND seq<? ORDER BY seq DESC LIMIT ?',[id],e=>s.eventDto(e));
- if(m==='GET'&&(x=path.match(/^\/v1\/creator\/events\/([^/]+)\/queue$/))){let e=await s.eventOwner(id,x[1]);return {event:s.eventDto(e),...await s.page(url,id,'event:'+e.id,`SELECT q.* FROM questions q WHERE q.event_id=? AND q.recipient=? AND q.visibility='public' AND q.kind='question' AND q.public_consent=1 AND q.recipient_filtered=0 AND q.status NOT IN('hidden','rejected','held') AND ${eligibleSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[e.id,id],async q=>({...await s.dto(q),eventState:q.event_state}))}}
+ if(m==='GET'&&(x=path.match(/^\/v1\/creator\/events\/([^/]+)\/queue$/))){let e=await s.eventOwner(id,x[1]);return {event:s.eventDto(e),...await s.page(url,id,'event:'+e.id,`SELECT q.* FROM questions q WHERE q.event_id=? AND q.recipient=? AND q.visibility='public' AND q.kind='question' AND q.public_consent=1 AND q.recipient_filtered=0 AND q.status NOT IN('hidden','rejected','held') AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.actor=? AND r.target_id=q.id) AND ${eligibleSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[e.id,id,id],async q=>({...await s.dto(q),eventState:q.event_state}))}}
  if(m==='POST'&&(x=path.match(/^\/v1\/creator\/events\/([^/]+)\/questions\/([^/]+)\/decision$/)))return s.eventDecision(id,x[1],x[2],b);
  if(m==='POST'&&(x=path.match(/^\/v1\/creator\/events\/([^/]+)\/(hide|close)$/))){keys(b,[]);return s.eventHide(id,x[1],x[2]==='close')}
  if(m==='POST'&&path==='/v1/creator/polls')return s.createPoll(id,b);
@@ -402,7 +415,14 @@ function attempt(safety){let slot=Math.floor(now()/60);if(slot!==attemptSlot){at
 // it through the edge; X-Forwarded-For is deliberately never trusted. The
 // raw source is only ever HMAC-digested into the usage actor, never stored.
 function sourceOf(req){let ip=req.headers.get('CF-Connecting-IP')||'';return /^[0-9a-fA-F.:]{3,45}$/.test(ip)?ip:'local'}
-async function readCommit(s,revision,actor,safety,out){s.purgeExpired();await s.use('global',safety?'safety':'normal',safety?BUDGET.safety:BUDGET.normal);await s.use(actor,safety?'safety_ops':'ops',safety?BUDGET.safety_actor:160);try{await s.db.batch([s.stmt('UPDATE revision SET rev=CASE WHEN rev=? THEN rev ELSE -1 END WHERE id=1',revision),...s.w])}catch(e){if(await s.rev()!==revision)bad(409,'retry_conflict');if(String(e?.message||'').includes('usage_limit'))bad(429,'quota_exhausted');bad(503,'storage_unavailable')}return json(out)}
+// Unauthenticated public reads charge the isolated public_read global
+// bucket, never the normal budget authenticated work relies on (or vice
+// versa); per-actor ops cap still applies (backend budget parity). The
+// cap is checked before the handler, as backend budget() runs first, but
+// only committed on success: a 404 read rolls its unit back there, and
+// here readCommit is simply never reached on handler error.
+async function checkPublicRead(s){let r=await s.row("SELECT amount FROM usage WHERE day=? AND actor='global' AND bucket='public_read'",Math.floor(now()/86400));check((r?.amount??0)<BUDGET.public_read,429,'quota_public_read')}
+async function readCommit(s,revision,actor,safety,out,publicRead=false){s.purgeExpired();await s.use('global',safety?'safety':publicRead?'public_read':'normal',safety?BUDGET.safety:publicRead?BUDGET.public_read:BUDGET.normal);await s.use(actor,safety?'safety_ops':'ops',safety?BUDGET.safety_actor:160);try{await s.db.batch([s.stmt('UPDATE revision SET rev=CASE WHEN rev=? THEN rev ELSE -1 END WHERE id=1',revision),...s.w])}catch(e){if(await s.rev()!==revision)bad(409,'retry_conflict');if(String(e?.message||'').includes('usage_limit'))bad(429,'quota_exhausted');bad(503,'storage_unavailable')}return json(out)}
 export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  // This gate has NO production verifier path. Fixture tokens are stored hashed and expire.
  if(env.QNA_LOCAL_SYNTHETIC_ONLY!=='explicit-local-test'||!env.DB||!(/^[0-9a-f]{64}$/.test(env.QNA_LOCAL_KEY||'')))return json({error:'not_available'},404);
@@ -416,12 +436,19 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  try{
  let isSafety=url.pathname.startsWith('/v1/admin/')||/\/(reports|block|block-sender|hide|reject|close|delete|export|safety|blocks|unblock)$/.test(url.pathname);attempt(isSafety);
  check(url.pathname.length<=400&&url.search.length<=4096&&!url.hash,400,'invalid_path');let qs=[...url.searchParams.keys()];check(qs.length<=6&&new Set(qs).size===qs.length,400,'invalid_query');let requestedLimit=url.searchParams.get('limit');if(requestedLimit)check(/^[+-]?\d+$/.test(requestedLimit.trim())&&Number(requestedLimit)>=1&&Number(requestedLimit)<=20,400,'invalid_limit');
+ // A present-but-malformed Authorization header fails closed on every
+ // route, incl. public OBS/receipt/guest: it must never silently
+ // downgrade to an anonymous read (backend parity). Duplicate headers
+ // are merged by the fetch Headers API into one comma-joined value,
+ // which fails this shape as 401 invalid_token (backend answers 400
+ // for duplicates it can see separately; neither path downgrades).
+ if(req.headers.has('Authorization'))check(/^Bearer [A-Za-z0-9._-]{1,4096}$/.test(req.headers.get('Authorization')),401,'invalid_token');
  let s=new Store(env.DB,await crypt(env.QNA_LOCAL_KEY),verifyFixture);
  let revision=await s.rev(),b={};
- let obs=url.pathname.match(/^\/v1\/obs\/([^/]+)$/);if(read&&obs){let out=await s.obs(obs[1]);return await readCommit(s,revision,'obs:'+(await s.c.digest(['obs',obs[1],sourceOf(req)])).slice(0,16),false,out)}
+ let obs=url.pathname.match(/^\/v1\/obs\/([^/]+)$/);if(read&&obs){await checkPublicRead(s);let out=await s.obs(obs[1]);return await readCommit(s,revision,'obs:'+(await s.c.digest(['obs',obs[1],sourceOf(req)])).slice(0,16),false,out,true)}
  let a=null;
  let guestRoute=url.pathname.match(/^\/v1\/guest\/([^/]+)(\/challenge)?$/),receiptRoute=url.pathname.match(/^\/v1\/receipts\/([^/]+)(\/delete)?$/),profileRoute=url.pathname.match(/^\/v1\/profiles\/([^/]+)(\/answers)?$/);
- if(read){let out,readActor,readSafety=isSafety;if(receiptRoute&&!receiptRoute[2]){readSafety=false;out=await s.receipt(receiptRoute[1]);readActor='receipt:'+(await s.c.digest(['receipt',receiptRoute[1],sourceOf(req)])).slice(0,16)}else if(profileRoute&&!req.headers.has('Authorization')){readSafety=false;if(profileRoute[2]){let principal=await s.guestPrincipal(req.headers.get('X-Adult-Guest-Proof'));let profile=await s.prof(profileRoute[1]);readActor=principal;check(!await s.blocked(principal,'u:'+profile.uid)&&!await s.row('SELECT 1 FROM blocked_principals WHERE principal=?',principal),404,'profile_not_found');out=await s.page(url,principal,'answers:'+profile.uid,`SELECT q.* FROM questions q WHERE q.recipient=? AND ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[profile.uid,'-',principal,principal],q=>s.dto(q))}else {let profile=await s.prof(profileRoute[1]);readActor='public_profile:'+(await s.c.digest(['public_profile',sourceOf(req)])).slice(0,16);out={profile:s.pd(profile),...s.settings(profile),allowGuest:!!profile.allow_guest&&!(await s.cfg()).guests_paused,following:false}}}else {a=await s.auth(req,url.pathname==='/v1/me/export'?'export':null,isFreshAuthRoute(m,url.pathname));readActor='u:'+a.id;out=await route(s,a,req,url,b)}return await readCommit(s,revision,readActor,readSafety,out)}
+ if(read){let out,readActor,readSafety=isSafety,publicRead=false;if(receiptRoute&&!receiptRoute[2]){readSafety=false;publicRead=true;await checkPublicRead(s);out=await s.receipt(receiptRoute[1]);readActor='receipt:'+(await s.c.digest(['receipt',receiptRoute[1],sourceOf(req)])).slice(0,16)}else if(profileRoute&&!req.headers.has('Authorization')){readSafety=false;publicRead=true;if(profileRoute[2]){let principal=await s.guestPrincipal(req.headers.get('X-Adult-Guest-Proof'));await checkPublicRead(s);let profile=await s.prof(profileRoute[1]);readActor=principal;check(!await s.blocked(principal,'u:'+profile.uid)&&!await s.row('SELECT 1 FROM blocked_principals WHERE principal=?',principal),404,'profile_not_found');out=await s.page(url,principal,'answers:'+profile.uid,`SELECT q.* FROM questions q WHERE q.recipient=? AND ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[profile.uid,'-',principal,principal],q=>s.dto(q))}else {await checkPublicRead(s);let profile=await s.prof(profileRoute[1]);readActor='public_profile:'+(await s.c.digest(['public_profile',sourceOf(req)])).slice(0,16);out={profile:s.opd(profile),...s.settings(profile),allowGuest:!!profile.allow_guest&&!(await s.cfg()).guests_paused,following:false}}}else {a=await s.auth(req,url.pathname==='/v1/me/export'?'export':null,isFreshAuthRoute(m,url.pathname));readActor='u:'+a.id;out=await route(s,a,req,url,b)}return await readCommit(s,revision,readActor,readSafety,out,publicRead)}
  let key=req.headers.get('Idempotency-Key');
  check((req.headers.get('Content-Type')||'').split(';')[0]==='application/json',415,'json_required');let reader=req.body?.getReader();
  if(reader){
@@ -505,10 +532,15 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
 const clampInt=(v,def,min,max)=>{let n=Number.parseInt(v,10);return Number.isFinite(n)?Math.min(max,Math.max(min,n)):def};
 const AI_LABELS=Object.freeze(['crisis','threat','harassment','hate','sexual','child_safety','doxxing','spam','contact_or_link','abuse','markup','other']);
 const CRISIS_COPY=Object.freeze({
- ar:'لو في خطر فوري على حياتك، اتصل برقم الطوارئ المحلي أو روح لأقرب طوارئ، وكلم شخص تثق فيه دلوقتي. إحنا بنراجع البلاغ ده بأولوية عالية وبشكل بشري.',
- en:'If you are in immediate danger, call your local emergency number or go to the nearest emergency department, and contact someone you trust now. A human reviewer is prioritising this case.',
- // Ahmed/operator must insert verified local crisis contacts before launch;
- // this code deliberately invents no hotline number.
+ ar:'لو في خطر فوري على حياتك، اتصل برقم الطوارئ المحلي أو روح لأقرب طوارئ، وكلم شخص تثق فيه دلوقتي. تقدر تلاقي خط مساعدة موثّق في بلدك من دليل Find A Helpline. إحنا بنراجع البلاغ ده بأولوية عالية وبشكل بشري.',
+ en:'If you are in immediate danger, call your local emergency number or go to the nearest emergency department, and contact someone you trust now. Find a verified helpline in your country via the Find A Helpline directory. A human reviewer is prioritising this case.',
+ // Global directory verified 2026-12-27: IASP (International Association
+ // for Suicide Prevention) partners with ThroughLine's Find A Helpline,
+ // verified helplines in 150+ countries. No local hotline number is
+ // invented; Ahmed/operator still inserts verified local contacts for the
+ // pilot jurisdictions before launch, and this directory is the fallback
+ // for every other country (TellMeToo is global, not one jurisdiction).
+ globalDirectory:Object.freeze({name:'Find A Helpline',url:'https://findahelpline.com/',iasp:'https://www.iasp.info/crisis-centres-helplines/',verified:'2026-12-27'}),
  verifiedLocalContacts:null,operatorAction:'insert_verified_local_crisis_contacts_before_launch'});
 function normalizeForRules(v){return String(v).normalize('NFKC').toLowerCase().replace(/[\p{Mn}ـ]/gu,'').replace(/[أإآىؤئ٠-٩۰-۹]/g,x=>({أ:'ا',إ:'ا',آ:'ا',ى:'ي',ؤ:'و',ئ:'ي'}[x]??String(x.charCodeAt(0)-(x.charCodeAt(0)>=1776?1776:1632)))).replace(/\s+/g,' ')}
 const CRISIS_PHRASES=['انتحر','الانتحار','عايز اموت','عاوز اموت','مش عايز اعيش','مش عاوز اعيش','انهي حياتي','اقتل نفسي','اذي نفسي','suicide','kill myself','end my life','want to die','self harm','self-harm','hurt myself'];
@@ -592,7 +624,11 @@ export async function runScheduledAutomations(env={},opts={}){
  if(!env.DB||env.QNA_LOCAL_SYNTHETIC_ONLY!=='explicit-local-test'){summary.skipped='gate_closed';return summary}
  let db=env.DB,t=opts.now??now(),dryRun=opts.dryRun??(env.QNA_CRON_DRY_RUN==='1');summary.dryRun=dryRun;
  let batch=clampInt(opts.batch??env.QNA_CRON_BATCH,200,1,500);
- let aiBatch=clampInt(opts.aiBatch??env.QNA_CRON_AI_BATCH,20,0,50);
+ // Hard cap 10 (was 50): Workers Free allows 50 subrequests/invocation and
+ // each external case costs up to 3 (provider fetch + budget reserve +
+ // priority update) on top of ~11 fixed health/sweep/ageing/audit queries,
+ // so 20-50 cases in one tick would throw mid-run on the free plan.
+ let aiBatch=clampInt(opts.aiBatch??env.QNA_CRON_AI_BATCH,10,0,10);
  let escalateAfter=clampInt(env.QNA_CRON_ESCALATE_AFTER_SECONDS,86400,3600,7*86400);
  let overdueAfter=clampInt(env.QNA_CRON_OVERDUE_HIGH_SECONDS,14400,900,7*86400);
  const job=async(name,fn)=>{try{await fn()}catch{summary.jobErrors.push(name)}};
@@ -619,7 +655,7 @@ export async function runScheduledAutomations(env={},opts={}){
  // Escalates priority only; never closes, approves, publishes or unhides.
  await job('ai_triage',async()=>{
   if(!aiBatch)return;
-  let rows=(await db.prepare(`SELECT c.id case_id,c.kind,q.id qid,q.body,q.visibility FROM cases c JOIN questions q ON q.id=c.target_id
+  let rows=(await db.prepare(`SELECT c.id case_id,c.kind,q.id qid,q.body,q.visibility,q.recipient_filtered FROM cases c JOIN questions q ON q.id=c.target_id
    WHERE c.status='open' AND c.priority='normal' AND c.kind IN ('screen','publication','event_publication','report')
    ORDER BY c.created ASC LIMIT ?`).bind(aiBatch).all()).results;
   summary.ai.candidates=rows.length;
@@ -630,7 +666,10 @@ export async function runScheduledAutomations(env={},opts={}){
   for(let row of rows){
    try{
     let text=await c.unbox(row.body,'question:'+row.qid);
-    let external=row.visibility!=='private'||env.AI_TRIAGE_INCLUDE_PRIVATE==='1';
+    // Private AND recipient-filtered text stay local (deterministic rules
+    // only) unless the operator explicitly opted in; filtered rows can
+    // never be released, so their text must not leave for a provider.
+    let external=(row.visibility!=='private'&&!row.recipient_filtered)||env.AI_TRIAGE_INCLUDE_PRIVATE==='1';
     if(!external)summary.ai.skippedPrivate++;
     let result=external?await aiTriage(text,env,{fetchImpl:opts.fetchImpl,reserve:async()=>{
       let r=await db.prepare(`INSERT INTO usage(day,actor,bucket,amount) VALUES(?,'automation','ai_triage',1)

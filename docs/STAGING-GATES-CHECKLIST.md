@@ -1,9 +1,10 @@
 # TellMeToo — staging gates checklist (owners + zero-cost routes)
 
-Internal lab, tree `2fef20d` (`muse/working`), re-verified 2026-12-27
-(round 5: migration blob IDs, schema counts, code caps and TODO counts
-checked against the tree; hosted facts remain unverified). This is the
-consolidated gate board for the five staging blockers. It does not replace
+Internal lab, tree `d871e33` (`muse/working`), re-verified 2026-12-27
+(round 6 + staging-prep lane: migration blob IDs 0001-0007, schema counts
+25 tables/12 indexes/1 trigger, code caps and TODO counts 11/16/14 checked
+against the tree; hosted facts remain unverified). This is the
+consolidated gate board for the staging blockers. It does not replace
 [STAGING-SETUP.md](STAGING-SETUP.md) (operator sequence),
 `../auth-verifier/STAGING-WIRING-CHECKLIST.md` (auth smoke matrix),
 [PRODUCT-LAUNCH-CHECKLIST.md](PRODUCT-LAUNCH-CHECKLIST.md) (P0/P1 gates) or
@@ -22,7 +23,7 @@ Owner key: **Ahmed** = only Ahmed can decide/supply it. **Muse** = Muse
 prepares/builds/tests and brings evidence. **Both** = Muse prepares the
 exact artefact, Ahmed approves before it touches a real resource or user.
 
-## Gate board (all five must pass before any real user)
+## Gate board (all must pass before any real user)
 
 | # | Gate | Owner | Pass evidence (on the launch-candidate tree) |
 |---|------|-------|----------------------------------------------|
@@ -31,6 +32,7 @@ exact artefact, Ahmed approves before it touches a real resource or user.
 | 3 | Staffed human moderation | Ahmed staffs, Muse drills | §3 roster/hours privately recorded, hours published, pause drill dated |
 | 4 | Cloudflare free-tier quota measured | Both | §4 dated dashboard readings + headroom at pilot caps; exhaustion = explicit 429/503 |
 | 5 | Privacy / terms / deletion pages live | Both | §5 TODO count zero in published copies; stable URLs; deletion reachable without the app |
+| 6 | Automations + in-app AI running zero-cost | Both | §5b dry-run + one real cron tick recorded; AI off or free-tier key as secret; crisis directory present |
 
 A gate with no recorded evidence is open. Local test counts, an approved
 brand, a merged branch, or silence from Ahmed are not evidence.
@@ -47,10 +49,10 @@ apps/providers before they arrive.
 1. [ ] **Both** — Preflight per STAGING-SETUP.md: Workers Free + Spark $0
    confirmed in dashboards, no billing attached, Worker deny-all/off
    (workers.dev OFF, previews OFF, no route/domain/trigger), source frozen
-   at a named commit, migration blob IDs 0001–0006 match.
+   at a named commit, migration blob IDs 0001–0007 match (STAGING-SETUP §1).
 2. [ ] **Both** — Schema only, only if Ahmed authorises that exact step:
-   apply migrations 0001–0006 exactly once via the official CLI, verify with
-   `verify-staging-schema.sql` (22 app tables, 10 explicit indexes, 1
+   apply migrations 0001–0007 exactly once via the official CLI, verify with
+   `verify-staging-schema.sql` (25 app tables, 12 explicit indexes, 1
    trigger). 0003 is not idempotent; partial/error = stop, no blind rerun,
    no drop/recreate. Route stays OFF afterwards.
 3. [ ] **Both** — Register Android/web apps in the dedicated Spark project
@@ -61,11 +63,13 @@ apps/providers before they arrive.
 4. [ ] **Muse** — Wire clients + serving stack to the tested auth-verifier
    boundary: verify aud/iss/signature/expiry/provider, map provider identity
    → random internal ID, revocation cutoff, terms-version + age state,
-   re-auth before export/deletion. Today the worker never calls
-   `assertAuthNotRevoked`/`assertFreshAuth` (verified by grep at `2fef20d`)
-   — wiring them, with tests, is part of this item, not assumed done.
-   Synthetic-token/fixture paths must be unreachable in staging and fail
-   closed when config is missing.
+   re-auth before export/deletion. Revocation cutoff (0006) and the 300s
+   fresh-auth gate are wired in the synthetic fixture assembly, but the
+   default Worker export injects no Firebase verifier and runs only behind
+   the synthetic lab gate — a production entrypoint + identity mapping
+   (replacing `firebase_fixture_identities`) is part of this item, not
+   assumed done. Synthetic-token/fixture paths must be unreachable in
+   staging and fail closed when config is missing.
 4b. [ ] **Both** — Suspension-survives-deletion design: current deletion
    removes the account's `blocked_principals` row on both stacks, so
    delete→re-register escapes a suspension once real auth exists. Ahmed
@@ -176,7 +180,7 @@ cannot cover the caps, shrink the caps — do not attach billing.
 
 Current state: AR+EN drafts in this folder — `PRIVACY.md`,
 `TERMS-18PLUS-PILOT.md`, `ACCOUNT-DELETION.md` — with 11/16/14 TODO markers
-respectively, re-counted at `2fef20d` (2026-12-27). They are internal
+respectively, re-counted at `d871e33` (2026-12-27; unchanged). They are internal
 drafts, not published policy. Round 5 honesty fixes already in the drafts:
 source-digest usage counters disclosed, screenshot/copy outside the app
 cannot be prevented (privacy §4 + terms §5, AR+EN), no absolute anonymity
@@ -202,10 +206,40 @@ incorrect "block identifier remains".
 Zero-cost route: static pages on the same free hosting as the web app; no
 paid CMS, analytics or consent tooling that would contradict the policy.
 
+## 5b. Automations + in-app AI (self-running, zero-cost; Ahmed key/cron go)
+
+Current state: `scheduled()` cron handler + Python mirror exist and are
+tested locally (retention sweep, queue ageing, AI/rule triage escalating
+priority only, `cron_run` audit counters); nothing runs hosted. AI is off
+by default and rules-only mode is fully functional at $0. Crisis copy now
+carries the verified global directory (Find A Helpline, IASP partner,
+150+ countries, checked 2026-12-27) as fallback; verified **local**
+contacts for pilot jurisdictions are still Ahmed/operator-supplied.
+
+1. [ ] **Ahmed** — Pick a free-tier AI provider/model or explicitly stay
+   rules-only; if AI: create the key in his account, confirm free quota +
+   data-retention terms, set it only via `wrangler secret put
+   AI_TRIAGE_API_KEY`. Decide private-text-to-provider opt-in
+   (`AI_TRIAGE_INCLUDE_PRIVATE`, default off = private stays local).
+2. [ ] **Both** — Cron slot check on the shared Cloudflare account before
+   adding anything: Workers Free allows 5 Cron Triggers **per account**
+   (all apps combined; other Ahmed apps already use slots). TellMeToo
+   needs exactly one hourly trigger (`0 * * * *`); if no slot is free,
+   Ahmed decides what consolidates — never a second account, never paid.
+3. [ ] **Muse** — Staging tick evidence: dry-run (`QNA_CRON_DRY_RUN=1`,
+   counters only, no provider quota) then one real tick with a `cron_run`
+   audit row, inside free limits (50 subrequests/invocation — AI batch is
+   hard-capped at 10/tick in code for exactly this; 10ms CPU/invocation
+   on Free must be measured on staging, not assumed).
+4. [ ] **Ahmed** — Verified local crisis contacts per pilot jurisdiction +
+   child-safety contact (gate 3); global directory alone does not close
+   the local-contact item.
+
 ## 6. Quota / cost guardrails (code caps today; hosted limits unmeasured)
 
-In-code daily caps at `2fef20d` (worker `BUDGET`, backend mirrors the safety
-side; UTC day): normal requests 6000 global / 160 per actor, safety 1500
+In-code daily caps (worker `BUDGET` and backend mirror each other; UTC
+day): normal requests 6000 global / 160 per actor, unauthenticated public
+reads 6000 global (`public_read`, isolated from normal), safety 1500
 global / 500 per actor, public submissions 80, guest sends 200, guest
 challenges 400 (10 per principal), review backlog 20 open cases, stored
 questions 5000, cases 10000 (15000 safety). These are product caps, **not**

@@ -1,0 +1,113 @@
+[
+ {
+  "shot": "gate-320-ar-dark",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "gate-390-en-dark",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "gate-320-ur-light",
+  "lang": "ur",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — آزمائشی نسخہ"
+ },
+ {
+  "shot": "feed-320-ar-dark",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "inbox-390-en-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "profile-320-en-dark",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "fallback-app-390-de-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "guest-compose-320-ur-light",
+  "lang": "ur",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — آزمائشی نسخہ"
+ },
+ {
+  "shot": "guest-verify-320-he-light",
+  "lang": "he",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — גרסת ניסיון"
+ }
+]

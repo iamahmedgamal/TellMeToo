@@ -1,0 +1,604 @@
+[
+ {
+  "shot": "gate-320-ar-dark",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "gate-320-ar-light",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "gate-390-ar-light",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "gate-320-en-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "gate-390-en-dark",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "gate-1280-ar-light",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "gate-1280-en-dark",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "gate-320-ur-light",
+  "lang": "ur",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — آزمائشی نسخہ"
+ },
+ {
+  "shot": "gate-320-he-dark",
+  "lang": "he",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — גרסת ניסיון"
+ },
+ {
+  "shot": "gate-390-fa-light",
+  "lang": "fa",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — نسخهٔ آزمایشی"
+ },
+ {
+  "shot": "gate-320-de-light",
+  "lang": "de",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Testversion"
+ },
+ {
+  "shot": "gate-320-ja-dark",
+  "lang": "ja",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — テスト版"
+ },
+ {
+  "shot": "gate-390-hi-light",
+  "lang": "hi",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — परीक्षण संस्करण"
+ },
+ {
+  "shot": "gate-320-es-light",
+  "lang": "es",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Versión de prueba"
+ },
+ {
+  "shot": "gate-320-zh-Hans-light",
+  "lang": "zh-Hans",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — 测试版"
+ },
+ {
+  "shot": "gate-390-ru-dark",
+  "lang": "ru",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Тестовая версия"
+ },
+ {
+  "shot": "feed-320-ar-dark",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "inbox-320-ar-dark",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "discover-320-ar-dark",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "profile-320-ar-dark",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "feed-390-en-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "inbox-390-en-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "discover-390-en-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "profile-390-en-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "feed-1280-ar-light",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "inbox-1280-ar-light",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "discover-1280-ar-light",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "profile-1280-ar-light",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "feed-320-en-dark",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "inbox-320-en-dark",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "discover-320-en-dark",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "profile-320-en-dark",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "fallback-app-390-de-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "fallback-app-320-ur-dark",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "guest-verify-320-ar-dark",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "guest-compose-320-ar-dark",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "guest-verify-390-en-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "guest-compose-390-en-light",
+  "lang": "en",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Internal lab"
+ },
+ {
+  "shot": "guest-verify-320-ur-light",
+  "lang": "ur",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — آزمائشی نسخہ"
+ },
+ {
+  "shot": "guest-compose-320-ur-light",
+  "lang": "ur",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — آزمائشی نسخہ"
+ },
+ {
+  "shot": "guest-verify-320-de-dark",
+  "lang": "de",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Testversion"
+ },
+ {
+  "shot": "guest-compose-320-de-dark",
+  "lang": "de",
+  "dir": "ltr",
+  "theme": "dark",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — Testversion"
+ },
+ {
+  "shot": "guest-verify-390-ja-light",
+  "lang": "ja",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — テスト版"
+ },
+ {
+  "shot": "guest-compose-390-ja-light",
+  "lang": "ja",
+  "dir": "ltr",
+  "theme": "light",
+  "scrollW": 390,
+  "innerW": 390,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — テスト版"
+ },
+ {
+  "shot": "guest-verify-320-he-light",
+  "lang": "he",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — גרסת ניסיון"
+ },
+ {
+  "shot": "guest-compose-320-he-light",
+  "lang": "he",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 320,
+  "innerW": 320,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — גרסת ניסיון"
+ },
+ {
+  "shot": "guest-verify-1280-ar-light",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — تجربة داخلية"
+ },
+ {
+  "shot": "guest-compose-1280-ar-light",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme": "light",
+  "scrollW": 1280,
+  "innerW": 1280,
+  "overflow": false,
+  "smallTargets": [
+   "INPUT::20",
+   "INPUT::20"
+  ],
+  "title": "TellMeToo — تجربة داخلية"
+ }
+]

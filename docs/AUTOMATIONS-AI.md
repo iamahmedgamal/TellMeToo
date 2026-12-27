@@ -10,9 +10,8 @@ Status: synthetic lab only, not a launch. Everything below is fail-closed
 behind the existing lab gates, costs nothing by default (AI off until an
 operator enables a free-tier key), and never touches production, accounts,
 money or secrets in the repo. No new migration: counters reuse `audit` +
-`usage`, escalation reuses `cases.priority` (`high|normal` only), so this
-lane does not collide with migration `0006` (revocation lane) and needs no
-`0007`.
+`usage`, escalation reuses `cases.priority` (`high|normal` only). (Migration
+`0007` was later used by round-6 polls/event-window, unrelated to cron.)
 
 ## What runs by itself
 
@@ -27,7 +26,7 @@ failing is counted in `jobErrors` and never blocks the others), idempotent
 |---|---|---|
 | Health / self-check | Config pause switches, open/high case counts, oldest open age, overdue-high count | reads only |
 | Retention sweep | Deletes expired idempotency receipts (7 d), guest receipts, used guest tokens, week-old usage counters, expired synthetic tokens | `QNA_CRON_BATCH` rows/table/run (default 200, hard cap 500) |
-| AI/rule triage backlog | Oldest normal moderation cases: deterministic rules always, provider AI only if enabled; **escalates priority only** | `QNA_CRON_AI_BATCH` cases/run (default 20, hard cap 50) |
+| AI/rule triage backlog | Oldest normal moderation cases: deterministic rules always, provider AI only if enabled; **escalates priority only** | `QNA_CRON_AI_BATCH` cases/run (default 10, hard cap 10 — Workers Free 50-subrequest limit) |
 | Queue ageing | Normal cases open longer than `QNA_CRON_ESCALATE_AFTER_SECONDS` (default 24 h) become `high` so a human sees them first | same batch cap |
 | Audit counters | One `audit` row per real run, actor `automation`, action `cron_run`, target `cron:v1:ret=…,aged=…,aiEsc=…,crisis=…,open=…,high=…,overdue=…,err=…` | no text, no ids |
 
@@ -70,9 +69,12 @@ Hard rules enforced in code and tests:
   operator explicitly sets `AI_TRIAGE_INCLUDE_PRIVATE=1`. That opt-in is an
   Ahmed privacy decision, not a default.
 - **Crisis routing**: crisis phrases (AR/EN) or a provider `crisis` label ⇒
-  high priority for a human + resources copy (AR/EN). No hotline number is
-  invented in code: `verifiedLocalContacts:null` until Ahmed/operator
-  inserts verified local crisis contacts before any launch.
+  high priority for a human + resources copy (AR/EN) carrying the verified
+  global directory (`globalDirectory`: Find A Helpline
+  https://findahelpline.com/ , IASP partner, 150+ countries, checked
+  2026-12-27). No local hotline number is invented in code:
+  `verifiedLocalContacts:null` until Ahmed/operator inserts verified local
+  crisis contacts for pilot jurisdictions before any launch.
 - **Cost caps**: `AI_TRIAGE_DAILY_LIMIT` provider calls/day (default 200,
   hard cap 1000, counted in the `usage` table *before* the call so failures
   also count), timeout `AI_TRIAGE_TIMEOUT_MS` (default 3000, hard cap
@@ -90,7 +92,7 @@ Hard rules enforced in code and tests:
   "vars": {
     "QNA_LOCAL_SYNTHETIC_ONLY": "explicit-local-test",
     "QNA_CRON_BATCH": "200",
-    "QNA_CRON_AI_BATCH": "20",
+    "QNA_CRON_AI_BATCH": "10",
     "AI_TRIAGE_ENABLED": "0",                      // flip to "1" only with a key set
     "AI_TRIAGE_URL": "https://<free-tier-provider>/v1/chat/completions",
     "AI_TRIAGE_MODEL": "<free-tier-model>",
@@ -118,9 +120,12 @@ Python backend equivalent (any scheduler):
   daily cap (default 200) is the real guardrail: set it *below* the free
   quota so the app can never drift into paid usage. On 429/quota the
   fallback takes over automatically — no retry storms, no bill.
-- Cron hourly = ~720 runs/month, each bounded (≤500-row sweeps, ≤50 triage
-  cases, ≤20 provider calls by default). Check the current Cloudflare plan
-  limits at staging time; nothing here needs a paid plan by design.
+- Cron hourly = ~720 runs/month, each bounded (≤500-row sweeps, ≤10 triage
+  cases/provider calls per tick). Workers Free limits that bind here:
+  5 Cron Triggers **per account** (shared with Ahmed's other apps — count
+  existing triggers before adding TellMeToo's one), 50 subrequests and
+  10ms CPU per invocation (measure CPU on staging; do not assume). Check
+  current plan limits at staging time; nothing needs a paid plan by design.
 - No paid anything is required: no new tables, no queues, no external
   monitoring. Health is the `cron_run` audit counters + admin overview.
 
@@ -137,8 +142,9 @@ Python backend equivalent (any scheduler):
    authorises that step, run one dry-run tick
    (`QNA_CRON_DRY_RUN=1` / `wrangler dev --test-scheduled`), check the
    counters, then enable cron + flip `AI_TRIAGE_ENABLED=1`.
-4. Decide: verified local crisis contacts to replace
-   `verifiedLocalContacts:null`; whether private text may ever go to a
+4. Decide: verified local crisis contacts (pilot jurisdictions) to replace
+   `verifiedLocalContacts:null` (global Find A Helpline/IASP directory is
+   already in code as fallback); whether private text may ever go to a
    provider (`AI_TRIAGE_INCLUDE_PRIVATE`); moderation roster/SLA that the
    ageing thresholds (24 h escalate / 4 h overdue-high) should match.
 5. Watch the first days of `cron_run` audit counters (ret/aged/aiEsc/

@@ -498,3 +498,74 @@ html.obs-clean-mode,html.obs-clean-mode body{background:transparent!important}
 .language-picker:focus-within{outline:2px solid var(--focus);outline-offset:2px}
 .language-picker select:focus-visible{outline:0}
 @media(max-width:680px){.language-picker select{max-width:118px}}
+
+/* Screenshot round (round 6 head): defects seen in real Chromium shots
+   320/390/desktop, AR/EN + ur/he/fa/de/ja/hi/es/zh/ru sample. */
+/* 1. Guest header at 320: theme+language selects overlapped the wordmark
+   ("MeToo" clipped). Brand keeps its space; controls wrap below instead. */
+.guest-top{flex-wrap:wrap}
+.guest-top .brand{flex:none}
+.guest-top .top-actions{flex-wrap:nowrap}
+@media(max-width:680px){
+ .guest-top{row-gap:8px}
+ .guest-top .top-actions{margin-inline-start:auto}
+ .language-picker select{max-width:104px}
+ .theme-choice select{max-width:92px}
+}
+/* 2. Urdu (Nastaliq) and Persian: default leading overlaps/clips lines.
+   Nastaliq needs roughly double leading; headings too. */
+html[lang="ur"] body{line-height:2.05}
+html[lang="ur"] h1,html[lang="ur"] h2,html[lang="ur"] h3{line-height:1.9}
+html[lang="ur"] button,html[lang="ur"] select,html[lang="ur"] .badge{line-height:1.9}
+html[lang="ur"] .gate-card .check{min-height:64px}
+html[lang="fa"] body{line-height:1.85}
+html[lang="fa"] h1,html[lang="fa"] h2{line-height:1.6}
+/* 3. Mobile dock: active pill was taller than the dock and clipped
+   top/bottom. Keep it inside the bar. */
+@media(max-width:680px){
+ .sidebar nav{padding-block:6px}
+ .sidebar nav button{border-radius:14px;min-height:54px}
+ .sidebar nav button.active{box-shadow:none}
+}
+/* 4. Avatar initials: Arabic descenders (س ع) clipped by the circle. */
+.avatar{line-height:1.35;padding-bottom:2px}
+/* 5. Header controls dominated every mobile screen (two full-width
+   selects under the title). Compact, content starts sooner. */
+@media(max-width:680px){
+ .top{align-items:flex-start}
+ .top .top-actions{flex-wrap:nowrap;gap:5px}
+ .top h1{font-size:24px}
+ .labline{margin-block:4px 12px}
+}
+/* 6. Fallback notice read as an alarm panel. Quiet line instead. */
+.main>.notice{background:transparent;border-inline-start:0;padding-inline:0;color:var(--muted);font-size:13.5px}
+/* 7. Gate at 320: start button below the fold. Tighten card rhythm. */
+@media(max-width:680px){
+ .gate{padding-block-start:84px}
+ .gate-card{padding:22px 20px;gap:10px}
+ .gate-card h1{font-size:42px}
+ .gate-card img{margin-bottom:4px}
+}
+/* 8. Inbox filter count detached when label wrapped; keep on one line. */
+.inbox-filters button{white-space:nowrap}
+@media(max-width:680px){.inbox-filters button{font-size:12px;padding-inline:3px}}
+@media(max-width:680px){
+ .guest-top{display:flex;flex-wrap:wrap}
+ .guest-top .top-actions{order:2;margin-inline-start:auto}
+}
+html[lang="ur"] body{line-height:2.15}
+
+/* Recovery lane B re-review (2026-12-27, own eyes on after-shots):
+   disabled primary was a washed-out pale block (opacity .52 over cobalt);
+   keep it clearly inactive but readable on a muted surface instead. */
+button.primary:disabled{opacity:1;background:var(--badge-bg);color:var(--muted);border-color:var(--line)}
+/* Fallback notice: quiet line, not a paragraph block pushing content down. */
+.main>.notice{margin:0 0 6px;line-height:1.55}
+/* Profile secondary actions: equal height, centred labels (one wrapped to
+   two lines beside a one-line neighbour at 320). */
+.profileHero .actions.center{align-items:stretch}
+.profileHero .actions.center button{text-align:center;justify-content:center}
+/* Nastaliq descenders: underline must clear the script; headings need
+   block padding so ascenders/descenders are not clipped by neighbours. */
+html[lang="ur"] a{text-underline-offset:7px}
+html[lang="ur"] h1,html[lang="ur"] h2{padding-block:.14em}

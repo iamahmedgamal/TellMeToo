@@ -1,7 +1,12 @@
--- READ ONLY. Execute only after exact migrations 0001-0005 were applied to the
+-- READ ONLY. Execute only after exact migrations 0001-0007 were applied to the
 -- isolated staging database (docs/STAGING-SETUP.md section 3). Every result
 -- must match the expected values in the comments; any mismatch is a stop.
--- Expected: 22 application tables, 10 explicit indexes, 1 trigger.
+-- Expected: 25 application tables, 12 explicit indexes, 1 trigger.
+-- Re-verified locally 2026-12-27 by applying 0001-0007 to in-memory SQLite
+-- (tree d871e33): 25 tables / 12 explicit indexes / 1 trigger, config flags
+-- 0, revision 0. synthetic_tokens + firebase_fixture_identities exist in the
+-- lab schema and MUST be empty here; they are staging-forbidden auth paths
+-- until the production identity mapping replaces them (STAGING-GATES §1.4).
 SELECT type,name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name;
 SELECT COUNT(*) AS application_tables FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'d1_migrations';
 -- Explicit indexes only (sql IS NOT NULL excludes autoindexes from UNIQUE/PK).
@@ -10,7 +15,7 @@ SELECT name,tbl_name FROM sqlite_master WHERE type='index' AND sql IS NOT NULL O
 -- Expected trigger: usage_negative_guard only.
 SELECT COUNT(*) AS triggers FROM sqlite_master WHERE type='trigger';
 SELECT name,tbl_name FROM sqlite_master WHERE type='trigger' ORDER BY name;
--- CLI bookkeeping: 5 rows (0001..0005 filenames) when applied via Wrangler.
+-- CLI bookkeeping: 7 rows (0001..0007 filenames) when applied via Wrangler.
 -- If this table is absent the migrations were not CLI-applied: stop and
 -- reconcile against inspected schema/history (STAGING-SETUP.md section 3).
 SELECT name FROM d1_migrations ORDER BY id;
@@ -20,6 +25,13 @@ SELECT id,rev FROM revision;
 PRAGMA table_info(blocks);
 PRAGMA table_info(questions);
 PRAGMA table_info(recipient_safety);
+-- 0006: tokens_valid_after_ms present. 0007: events.opens_at/closes_at and
+-- polls/poll_options/poll_votes present.
+PRAGMA table_info(firebase_fixture_identities);
+PRAGMA table_info(events);
+PRAGMA table_info(polls);
+PRAGMA table_info(poll_options);
+PRAGMA table_info(poll_votes);
 -- Expected: every count below is 0 on a fresh staging database.
 SELECT 'accounts' AS relation,COUNT(*) AS rows FROM accounts
 UNION ALL SELECT 'audit',COUNT(*) FROM audit
@@ -30,6 +42,9 @@ UNION ALL SELECT 'events',COUNT(*) FROM events
 UNION ALL SELECT 'firebase_fixture_identities',COUNT(*) FROM firebase_fixture_identities
 UNION ALL SELECT 'follows',COUNT(*) FROM follows
 UNION ALL SELECT 'idem',COUNT(*) FROM idem
+UNION ALL SELECT 'poll_options',COUNT(*) FROM poll_options
+UNION ALL SELECT 'poll_votes',COUNT(*) FROM poll_votes
+UNION ALL SELECT 'polls',COUNT(*) FROM polls
 UNION ALL SELECT 'profile_drafts',COUNT(*) FROM profile_drafts
 UNION ALL SELECT 'profiles',COUNT(*) FROM profiles
 UNION ALL SELECT 'questions',COUNT(*) FROM questions

@@ -1,6 +1,6 @@
 # TellMeToo — Muse handoff (branch `muse/working`)
 
-Last updated: 2026-12-26 night (Africa/Cairo), by Muse at Ahmed's direct instruction.
+Last updated: 2026-12-27 night (Africa/Cairo), by Muse at Ahmed's direct instruction.
 Ahmed's standing instruction: keep this branch on GitHub always up to date, with this
 note saying exactly where work stopped. `main` is never touched from here.
 
@@ -292,3 +292,47 @@ competitor suite 7/7 (full rerun owed for exact claim); auth unchanged 102.
 Not proven: screenshots round6, native APK, staging, native-speaker review
 of 14 core locales, moderation staffing per language. Still lab, not launch.
 Ahmed decisions remain staging/age/moderation/AI key/cron/crisis contacts.
+
+## Round 6 screenshot review (2026-12-27, lane patch)
+Real Chromium shots (headless-shell cache, live browser untouched): 48 PNGs
+gate/feed/inbox/discover/profile/guest/fallback, AR/EN 320/390/1280
+light+dark + ur/he/fa/de/ja/hi/es/zh-Hans/ru sample; no horizontal
+overflow anywhere. Evidence: docs/visual-proof/round6-shots/ (before/after
+.png.b64 + audit). Fixed: guest header wordmark overlap at 320, Urdu/
+Persian leading, fallback notice now quiet + in requested language,
+safety shield icon, "Publishable" filter label, dock active clipping,
+gate Start below fold at 320, avatar descender clipping, header select
+bulk. Web 113/113 (108+5 guards) + Vite build. Remains: lab chrome before
+content, desktop rail filler, pale disabled primaries, native/device/
+staging/native-speaker proof.
+Recovery lane B re-review same day: 9 key screens re-shot real Chromium
+(no overflow), disabled-primary/fallback-margin/profile-actions/Urdu-
+underline fixes, web 115/115 + Vite. Lab chrome + feed hero stacking +
+long non-EN fallback notices remain the top visual debts.
+
+
+## Recovery integration (2026-12-27, after d871e33)
+
+- Previous coordinator ended without final answer; recovery verified
+  `muse/working` still exactly `d871e33`, `main` untouched `02c1c64`,
+  nothing pushed since round 6. Local unintegrated lanes were recovered,
+  cross-checked and integrated in one batch: round-6 screenshots/visual
+  fixes, worker hardening ports, staging-prep de-staling.
+- Backend full discovery on exact d871e33 tree: **328/328 OK** (closes the
+  owed rerun). Integrated proof on this tree: web **115/115**, worker **122/122**,
+  auth **102/102**, backend automations 12/12; backend full 328/328 was
+  on exact d871e33 base (backend hardening suite needs cryptography env).
+- Screenshots: real Chromium PNG evidence in
+  `docs/visual-proof/round6-shots/` (.png.b64 + audit), AR/EN + locale
+  samples, fixes for disabled primary, fallback notice, profile actions,
+  Urdu underline. Remaining visual defects: lab chrome top third, feed
+  hero stack, German fallback length, Urdu density, localhost profile URL,
+  desktop rail filler; native/device/TalkBack unproven.
+- Worker hardening ports landed: uid projection, reported exclusion,
+  public_read bucket, filtered screen-case leak, malformed Authorization
+  fail-closed, filtered/private AI local-only by default.
+- Staging prep landed: migrations 0001-0007 / 25 tables / 12 indexes,
+  gate 6 automations/AI, Find A Helpline global crisis directory fallback,
+  AI cron batch hard cap 10/tick. Still lab, not launch: production Worker
+  entrypoint + identity mapping, Firebase/age/moderation/crisis-local/AI-key/
+  cron-slot decisions and hosted evidence remain open (see staging checklist).
