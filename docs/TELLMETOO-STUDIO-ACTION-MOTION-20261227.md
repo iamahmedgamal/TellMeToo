@@ -1,0 +1,13 @@
+# TellMeToo studio action and motion review
+
+Exact base dcc687242604426f30a339d178e8020513a0e050 / tree ad479c1338db31b875ac7d2fb1219c2305f358fe. Web-only isolated review. Approved logo, color identity, user/profile data, local and staging auth, provider, guest/OBS/privacy/safety behavior unchanged. No production deployment or native change.
+
+## Assets actually authored and used
+- Transparent 512×512 WebP share-formats prop (actual original CPU Cycles render of rounded porcelain and cobalt card formats with physical raised share glyph, created in Blender; reproducible source design/studio-3d/render-share-object.py). Used in actual share studio beside existing safety/context text. No person, fake message, stock art or brand redraw. Asset manifest records SHA256 7e3000a94a8770a1e32011a4b3380653906f39cb13d84c4219b4b0df778a9c92.
+- Actual local SVG sprite studio-actions.svg, 14 original consistent stroke symbols for share/format/private/question/identity/copy/creator actions, visible text preserves accessible names; no emoji. Link/copy confirmed feedback only after existing clipboard success.
+- Purposeful transitions only on user action: 120ms press/selection, 180ms selection and card arrival, 220ms dialog/prop entry. Reduced-motion override disables all new animations/transforms, no continuous decorative loops. Privacy controls and explicit publish consent unchanged.
+- Desktop invitation shares now use 860px studio, editing/format choices alongside actual live image preview, accessible rectangular format controls, primary share/download adjacent. Mobile remains stacked, existing touch sizes and safety labels retained.
+
+## Actual verification
+Web 132/132 Node unit tests, Vite production build using default local fixture. Four before and four after actual Chromium matrices AR320 dark/reduced, EN390 light/normal motion, AR1440 light/normal motion, EN1440 dark/reduced; 48 screenshots total, not mockups. Exact clipboard link confirmed, actual exported invitation PNG switched 1080×1920 story and 1080×1080 square; 3D asset decodes 512px; actual external SVG stroke icons rendered. Creator room, private inbox detail read-only, private confession disables publish choice, active dialog motion and reduced-motion states verified. Horizontal overflow absent, no page errors and no offsite requests, no message sent or actual account used. Initial harness URL object issue fixed before all scenarios passed. Final desktop layout change reran four after cases. Source test web/test/studio-action-motion-browser.mjs.
+Actual screenshots held privately; no user data. Real device Android, hosted staging account and application runtime remain separate gates, not claimed by this visual review.
