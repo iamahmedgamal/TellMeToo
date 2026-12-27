@@ -456,3 +456,32 @@ trial link he can open. Live now, free tier, zero cost:
 - Still NOT launch, not 100%: staging/Firebase/age assurance/moderation/
   crisis/AI key/APK/device matrix/privacy-terms-deletion pages all remain
   open exactly as above. Trial must never be wired to real auth/data.
+
+## STOP + notes audit (2026-12-27 10:31 Africa/Cairo, Ahmed verbatim)
+Ahmed: do not continue feature work on TellMeToo or Kaffini now at all.
+This section is a notes-only audit; no feature/deploy change was made.
+Successor: do not resume feature work until Ahmed himself says so.
+
+- Exact heads verified by ls-remote at audit: TellMeToo `muse/working`
+  980fe943e66c544e6bf4b6298f080f735a5abf6a (this notes commit follows it;
+  ls-remote again for the true head). `main` untouched
+  02c1c64aeee5594e50c333bc5b24eaa6548642a6 — merge to main is Ahmed's call.
+- Live trial verified at audit:
+  https://tellmetoo-trial.ahmedgamalhq.workers.dev root 200, labelled
+  trial/fictional data, no real auth/data, /v1/* honest 404. Trial must
+  never be wired to real auth/data. Still lab, not launch, not 100%.
+- Tests: web 122/122, backend 341/341, worker 137/137, auth 113/113
+  (round 7 tree); 40+40 Chromium shots 0 overflow. Workflow file stays
+  docs-only (connector 403 on .github/workflows).
+- Ahmed decisions owed: staging go + Firebase project creation, age
+  proof, moderation roster/SLA (>=2), crisis contacts, AI key/cron
+  slot, final Android applicationId + release key custody, merge to
+  main, account provisioning flow, guest age-proof issuer.
+- Next steps when Ahmed resumes, in order: (1) his staging/Firebase/
+  age/moderation decisions; (2) staging deploy per
+  docs/STAGING-GATES-CHECKLIST.md; (3) native CI first run + device
+  matrix; (4) native-speaker review, privacy/terms/deletion pages.
+- Local-only: scratch lane dirs under ~/workspace/tellmetoo-* on
+  Muse's VM are working copies/screenshots only; everything that counts
+  is pushed on muse/working above. Nothing feature-complete is
+  local-only.
