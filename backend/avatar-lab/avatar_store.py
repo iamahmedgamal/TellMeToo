@@ -1,5 +1,6 @@
 """Opt-in, local-only avatar storage adapter. No HTTP routes or cloud bindings."""
 import base64, io, secrets, warnings
+from contextlib import contextmanager
 from PIL import Image, ImageOps, UnidentifiedImageError
 from server import Error, check, now, utc_day
 
@@ -60,6 +61,14 @@ class AvatarStore:
               PRIMARY KEY(owner,day)
             )""")
             app.db.execute("""CREATE TABLE IF NOT EXISTS avatar_lab_global_quota (day INTEGER PRIMARY KEY,n INTEGER NOT NULL CHECK(n BETWEEN 0 AND 100))""")
+    @contextmanager
+    def _tx(self):
+        a=self.app
+        # App lock keeps nested transactions on a single owning thread.
+        with a.lock:
+            if a.db.in_transaction:yield
+            else:
+                with a.tx():yield
     def _bytes(self,row):
         return base64.b64decode(self.app.cipher.unbox(row["blob"],"avatar:"+row["revision"]),validate=True)
     def _revision(self):return secrets.token_hex(24)
@@ -69,7 +78,7 @@ class AvatarStore:
         # and attempts consumed even when decoder rejects an image.
         a=self.app
         failure=None
-        with a.tx():
+        with self._tx():
             owner=a.auth(token,fresh_auth=True)
             day=utc_day()
             old=a.row("SELECT n FROM avatar_lab_quota WHERE owner=? AND day=?",owner,day)
@@ -90,25 +99,25 @@ class AvatarStore:
         return {"revision":rev,"status":"pending"}
     def owner_state(self,token):
         a=self.app
-        with a.tx():
+        with self._tx():
             owner=a.auth(token)
             return {r["state"]:{"revision":r["revision"],"createdAt":r["created"]} for r in a.db.execute("SELECT state,revision,created FROM avatar_lab WHERE owner=?",(owner,))}
     def owner_preview(self,token,revision):
         a=self.app
-        with a.tx():
+        with self._tx():
             owner=a.auth(token)
             row=a.row("SELECT * FROM avatar_lab WHERE owner=? AND revision=?",owner,revision)
             check(row,404,"avatar_not_found");return self._bytes(row)
     def review_queue(self,token,limit=20):
         check(type(limit) is int and 1<=limit<=20,400,"avatar_limit")
         a=self.app
-        with a.tx():
+        with self._tx():
             admin=a.auth(token,admin=True,fresh_auth=True)
             # Do not return owner UUID, raw image, or other profile data.
             return [{"revision":r["revision"],"createdAt":r["created"]} for r in a.db.execute("SELECT v.revision,v.created FROM avatar_lab v JOIN accounts x ON x.id=v.owner WHERE v.state='pending' AND v.owner<>? AND x.active=1 AND x.adult_verified=1 AND x.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||v.owner) ORDER BY v.created,v.revision LIMIT ?",(admin,limit))]
     def review_preview(self,token,revision):
         a=self.app
-        with a.tx():
+        with self._tx():
             admin=a.auth(token,admin=True,fresh_auth=True)
             row=a.row("SELECT * FROM avatar_lab WHERE revision=? AND state='pending'",revision)
             check(row and row["owner"]!=admin and not a.principal_suspended("u:"+row["owner"]),404,"avatar_not_found")
@@ -116,7 +125,7 @@ class AvatarStore:
     def decide(self,token,revision,decision):
         check(decision in ("approve","reject"),400,"avatar_review_decision")
         a=self.app
-        with a.tx():
+        with self._tx():
             admin=a.auth(token,admin=True,fresh_auth=True)
             row=a.row("SELECT * FROM avatar_lab WHERE revision=? AND state='pending'",revision)
             check(row and row["owner"]!=admin and not a.principal_suspended("u:"+row["owner"]),404,"avatar_not_found")
@@ -128,7 +137,7 @@ class AvatarStore:
             return {"status":decision}
     def profile_photo(self,viewer_token,username):
         a=self.app
-        with a.tx():
+        with self._tx():
             viewer=a.auth(viewer_token); target=a.profile(username)
             check(not a.blocked("u:"+viewer,"u:"+target["uid"]),404,"profile_not_found")
             row=a.row("SELECT * FROM avatar_lab WHERE owner=? AND state='approved'",target["uid"])
@@ -138,7 +147,7 @@ class AvatarStore:
     def remove(self,token,*,confirmation):
         check(confirmation=="DELETE_PROFILE_PHOTO",400,"avatar_delete_confirmation")
         a=self.app
-        with a.tx():
+        with self._tx():
             owner=a.auth(token,data_rights="export",fresh_auth=True)
             a.db.execute("DELETE FROM avatar_lab WHERE owner=?",(owner,))
             return {"deleted":True}

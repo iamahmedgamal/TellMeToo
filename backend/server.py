@@ -964,7 +964,7 @@ class _BoundedHTTPServer(ThreadingHTTPServer):
         if isinstance(sys.exc_info()[1],(ConnectionError,TimeoutError)):return
         super().handle_error(request,client_address)
 
-def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_CONNECTIONS):
+def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_CONNECTIONS,avatar_lab=None):
     check(type(port) is int and 0<=port<=65535,500,"invalid_port")
     check(isinstance(request_deadline,(int,float)) and request_deadline>0,500,"invalid_request_deadline")
     class Handler(BaseHTTPRequestHandler):
@@ -984,12 +984,13 @@ def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_
             # headers in send_response_only/send_header. Always answer
             # with a full HTTP response incl. security headers.
             if getattr(self,"request_version","HTTP/0.9")=="HTTP/0.9":self.request_version="HTTP/1.0"
-            data=enc(out)
+            is_avatar=avatar_lab is not None and type(out) is bytes
+            data=out if is_avatar else enc(out)
             try:
                 self.connection.settimeout(request_deadline)
                 # send_response_only: no Server/Date fingerprint headers.
                 self.send_response_only(status)
-                self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Cache-Control","no-store");self.send_header("Referrer-Policy","no-referrer");self.send_header("X-Content-Type-Options","nosniff")
+                self.send_header("Content-Type","image/webp" if is_avatar else "application/json; charset=utf-8");self.send_header("Cache-Control","no-store");self.send_header("Referrer-Policy","no-referrer");self.send_header("X-Content-Type-Options","nosniff")
                 for name,value in extra_headers:self.send_header(name,value)
                 self.send_header("Content-Length",str(len(data)));self.send_header("Connection","close");self.end_headers()
                 if getattr(self,"command","")!="HEAD":self.wfile.write(data)
@@ -1009,6 +1010,11 @@ def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_
                 p=urlsplit(self.path);path=p.path;parts=path.strip("/").split("/");method=self.command
                 app.attempt(self.client_address[0],(len(parts)>1 and parts[1]=="admin") or parts[-1] in ("report","reports","block","block-sender","hide","reject","close","delete","export","safety","blocks","unblock"))
                 check(len(path)<=400 and not p.fragment,400,"invalid_path")
+                if avatar_lab is not None and path.startswith("/v1/lab/avatar/"):
+                    check(not p.query and not p.fragment,400,"invalid_query")
+                    out=avatar_lab.dispatch(method,path,self.headers,self.rfile)
+                    self.respond(200,out)
+                    return
                 try:q_raw=parse_qs(p.query,keep_blank_values=True,max_num_fields=6)
                 except ValueError:raise Error(400,"invalid_query") from None
                 check(all(len(v)==1 for v in q_raw.values()),400,"invalid_query")
