@@ -146,6 +146,11 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                     val client=api; val me=session
                     if(me==null||client==null){
                         if(stage){
+                            Column(Modifier.fillMaxWidth().padding(vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(10.dp)){
+                                StudioIllustration(R.drawable.studio_envelope,Modifier.size(132.dp))
+                                Text(tr("كلام يستاهل يتسمع","A conversation worth hearing"),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold,textAlign=TextAlign.Center)
+                                Text(tr("ادخل بحسابك المعتمد للتجربة الخاصة.","Sign in with your approved account for this private test."),color=MaterialTheme.colorScheme.onSurfaceVariant,style=MaterialTheme.typography.bodyMedium,textAlign=TextAlign.Center)
+                            }
                             if(stageIdentity==null)LocalStatus(tr("التسجيل للتجربة لسه مش متظبط. مفيش دخول اصطناعي بديل.","Staging sign-in is not configured. No fixture fallback."),true)
                             else Button(colors=brandActionColors(),enabled=!busy,onClick={request{
                                 val admitted=stageIdentity.signIn();api=admitted.api;session=admitted.session
@@ -296,10 +301,8 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                     var anonymous by remember{mutableStateOf(true)}
                                     var eventId by remember{mutableStateOf("")}
                                     OutlinedTextField(recipient,{if(it.length<=24)recipient=it},label={Text(tr("حساب المستلم","Recipient username"))},modifier=Modifier.fillMaxWidth(),enabled=!busy)
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        ChoiceBlock(!privateMode,{privateMode=false;consent=false},tr("سؤال ممكن يتنشر","Question · may be published"),Modifier.weight(1f),!busy)
-                                        ChoiceBlock(privateMode,{privateMode=true;consent=false;eventId=""},tr("مصارحة خاصة","Private confession"),Modifier.weight(1f),!busy)
-                                    }
+                                    ModeChoices(privateMode,{privateMode=false;consent=false},{privateMode=true;consent=false;eventId=""},
+                                        tr("سؤال ممكن يتنشر","Question · may be published"),tr("مصارحة خاصة","Private confession"),!busy)
                                     Text(if(privateMode)tr("مش للنشر أو للبث؛ قد تمر بمراجعة أمان.","Never public or on a stream; safety review may apply.") else tr("النشر مش تلقائي، ومحتاج اختيار ومراجعة.","Publication is not automatic and requires selection and review."))
                                     OutlinedTextField(text,{if(it.length<=1000)text=it},label={Text(tr("نص اصطناعي فقط","Synthetic text only"))},minLines=3,modifier=Modifier.fillMaxWidth(),enabled=!busy)
                                     Text("${text.length}/1000",style=MaterialTheme.typography.labelSmall)
@@ -313,17 +316,19 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                         val draft=QuestionDraft(recipient,text,if(privateMode)Kind.CONFESSION else Kind.QUESTION,if(privateMode)Visibility.PRIVATE else Visibility.PUBLIC,anonymous,!privateMode&&consent,eventId.ifBlank{null})
                                         withContext(Dispatchers.IO){client.submit(draft,WireApi.key())}
                                         notice=tr("الخادم استلم الطلب. وصول الرسالة مش مؤكد.","Server accepted the submission. Delivery is not confirmed.");text="";consent=false
-                                    }},enabled=!busy&&recipient.isNotBlank()&&text.isNotBlank()&&(privateMode||consent),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("إرسال إلى المختبر المحلي","Send to local lab"))}
+                                    }},enabled=!busy&&recipient.isNotBlank()&&text.isNotBlank()&&(privateMode||consent),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+                                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                            ConversationGlyph(ConversationIcon.SEND);Text(if(stage)tr("إرسال للتجربة الخاصة","Submit for private testing")else tr("إرسال إلى المختبر المحلي","Send to local lab"))
+                                        }
+                                    }
                                 }
                                 WireTab.INBOX->{
                                     SectionHeading(tr("رسائلك","Your inbox"),tr("الرسائل الخاصة لا تتحول لمنشور عام.","Private messages never become public."))
                                     var items by remember{mutableStateOf<Page<InboxItem>?>(null)}
                                     var privateOnly by remember{mutableStateOf(false)}
                                     OutlinedButton(onClick={request{items=withContext(Dispatchers.IO){client.inbox()}}},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("حمّل الصندوق","Load inbox"))}
-                                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                        ChoiceBlock(!privateOnly,{privateOnly=false},tr("أسئلة ممكن تتنشر","Questions · may be published"),Modifier.weight(1f),!busy)
-                                        ChoiceBlock(privateOnly,{privateOnly=true},tr("مصارحات خاصة • مش للنشر","Private confessions"),Modifier.weight(1f),!busy)
-                                    }
+                                    ModeChoices(privateOnly,{privateOnly=false},{privateOnly=true},
+                                        tr("أسئلة ممكن تتنشر","Questions · may be published"),tr("مصارحات خاصة • مش للنشر","Private confessions"),!busy)
                                     Text(if(privateOnly)tr("مش بتظهر في البروفايل أو البث.","Never appears on profiles or broadcasts.") else tr("النشر محتاج طلب منك ومراجعة المنصة.","Publication requires your request and moderation."))
                                     val shown=items?.items?.filter{(it.visibility=="private")==privateOnly}
                                     if(shown==null)EmptyConversation(ConversationIcon.INBOX,tr("لم يتم التحميل","Not loaded"),tr("اضغط حمّل الصندوق.","Tap Load inbox."))

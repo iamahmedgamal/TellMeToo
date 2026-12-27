@@ -1,6 +1,5 @@
 package lab.qnasocial.nativeapp
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
@@ -9,59 +8,37 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.getValue
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-/** Original 24-unit geometric line glyphs. No icon font, raster artwork or new dependency.
- * Navigation labels already provide the accessible name; glyphs are decorative. */
-internal enum class ConversationIcon { FEED, INBOX, LIVE, PROFILE, SEND, SAFETY, REVIEW, BACK }
+/** Original shared 24-unit studio glyphs, as actual Android vector resources.
+ * Navigation labels and choice text are the accessible name; glyphs are decorative. */
+internal enum class ConversationIcon(@DrawableRes val res:Int) {
+    FEED(R.drawable.studio_action_feed), INBOX(R.drawable.studio_action_inbox),
+    LIVE(R.drawable.studio_action_live), PROFILE(R.drawable.studio_action_profile),
+    SEND(R.drawable.studio_action_send), SAFETY(R.drawable.studio_action_safety),
+    REVIEW(R.drawable.studio_action_review), BACK(R.drawable.studio_action_back),
+    QUESTION(R.drawable.studio_action_question), PRIVATE(R.drawable.studio_action_private)
+}
 @Composable internal fun ConversationGlyph(kind:ConversationIcon,modifier:Modifier=Modifier){
-    val ink=LocalContentColor.current
-    val rtl=LocalLayoutDirection.current==LayoutDirection.Rtl
-    Canvas(modifier.size(24.dp)){
-        val u=size.minDimension/24f
-        val pen=1.7f*u
-        fun p(x:Float,y:Float)=Offset(x*u,y*u)
-        fun line(x1:Float,y1:Float,x2:Float,y2:Float)=drawLine(ink,p(x1,y1),p(x2,y2),pen,StrokeCap.Round)
-        fun path(vararg coords:Float){
-            val shape=Path()
-            shape.moveTo(coords[0]*u,coords[1]*u)
-            var i=2
-            while(i<coords.size){shape.lineTo(coords[i]*u,coords[i+1]*u);i+=2}
-            drawPath(shape,ink,style=Stroke(pen,cap=StrokeCap.Round))
-        }
-        when(kind){
-            ConversationIcon.FEED->{line(5f,6f,19f,6f);line(5f,12f,16f,12f);line(5f,18f,12f,18f);drawCircle(ink,1.2f*u,p(19f,12f))}
-            ConversationIcon.INBOX->{path(4f,5f,20f,5f,20f,16f,11f,16f,7f,20f,7f,16f,4f,16f,4f,5f);line(7.5f,10.5f,16.5f,10.5f)}
-            ConversationIcon.LIVE->{drawRoundRect(ink,p(3f,5f),Size(18f*u,14f*u),CornerRadius(2f*u),style=Stroke(pen));path(10f,9f,15f,12f,10f,15f,10f,9f)}
-            ConversationIcon.PROFILE->{drawCircle(ink,3.3f*u,p(12f,7f),style=Stroke(pen));drawArc(ink,180f,180f,false,p(5f,13f),Size(14f*u,12f*u),style=Stroke(pen,cap=StrokeCap.Round))}
-            ConversationIcon.SEND->{path(3f,5f,21f,12f,3f,19f,7f,12f,3f,5f);line(7f,12f,21f,12f)}
-            ConversationIcon.SAFETY->{path(12f,3f,20f,6f,19f,15f,12f,21f,5f,15f,4f,6f,12f,3f);path(8f,12f,11f,15f,16f,9f)}
-            ConversationIcon.REVIEW->{path(6f,4f,18f,4f,18f,20f,6f,20f,6f,4f);line(9f,9f,15f,9f);path(9f,14f,11f,16f,15f,12f)}
-            ConversationIcon.BACK->{line(5f,12f,19f,12f);if(rtl)path(13f,6f,19f,12f,13f,18f) else path(11f,6f,5f,12f,11f,18f)}
-        }
-    }
+    Icon(painterResource(kind.res),contentDescription=null,modifier=modifier.size(24.dp),tint=LocalContentColor.current)
 }
 @Composable internal fun SectionHeading(title:String,detail:String?=null){
     Column(verticalArrangement=Arrangement.spacedBy(5.dp)){
@@ -139,13 +116,37 @@ internal enum class ConversationIcon { FEED, INBOX, LIVE, PROFILE, SEND, SAFETY,
         Text(detail,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=TextAlign.Center)
     }
 }
-@Composable internal fun ChoiceBlock(selected:Boolean,onClick:()->Unit,label:String,modifier:Modifier=Modifier,enabled:Boolean=true){
-    Surface(modifier=modifier.heightIn(min=48.dp).selectable(selected=selected,onClick=onClick,enabled=enabled,role=Role.RadioButton),
-        shape=RoundedCornerShape(8.dp),border=BorderStroke(if(selected)2.dp else 1.dp,if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-        color=if(selected)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface){
-        Row(Modifier.padding(horizontal=10.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+/** Explicit public/private controls, keeping original radio semantics and callbacks.
+ * Under compact width or larger type the two choices stack rather than squeezing labels.
+ * Compose duration scale respects the system's reduced-animation setting. */
+@Composable internal fun ModeChoices(privateSelected:Boolean,onPublic:()->Unit,onPrivate:()->Unit,
+    publicLabel:String,privateLabel:String,enabled:Boolean=true){
+    val enlarged=LocalDensity.current.fontScale>=1.3f
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()){
+        if(maxWidth<330.dp||enlarged){
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                ChoiceBlock(!privateSelected,onPublic,publicLabel,ConversationIcon.QUESTION,Modifier.fillMaxWidth(),enabled)
+                ChoiceBlock(privateSelected,onPrivate,privateLabel,ConversationIcon.PRIVATE,Modifier.fillMaxWidth(),enabled)
+            }
+        }else{
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                ChoiceBlock(!privateSelected,onPublic,publicLabel,ConversationIcon.QUESTION,Modifier.weight(1f),enabled)
+                ChoiceBlock(privateSelected,onPrivate,privateLabel,ConversationIcon.PRIVATE,Modifier.weight(1f),enabled)
+            }
+        }
+    }
+}
+@Composable private fun ChoiceBlock(selected:Boolean,onClick:()->Unit,label:String,icon:ConversationIcon,
+    modifier:Modifier=Modifier,enabled:Boolean=true){
+    val colors=MaterialTheme.colorScheme
+    val background by animateColorAsState(if(selected)colors.primaryContainer else colors.surface,tween(120),label="choice-fill")
+    Surface(modifier=modifier.heightIn(min=56.dp).selectable(selected=selected,onClick=onClick,enabled=enabled,role=Role.RadioButton),
+        shape=RoundedCornerShape(12.dp),border=BorderStroke(2.dp,if(selected)colors.primary else colors.outlineVariant),
+        color=background,contentColor=if(selected)colors.onPrimaryContainer else colors.onSurface){
+        Row(Modifier.padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            ConversationGlyph(icon,Modifier.size(24.dp))
+            Text(label,modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,fontWeight=if(selected)FontWeight.Bold else FontWeight.Normal)
             RadioButton(selected=selected,onClick=null,enabled=enabled,modifier=Modifier.size(20.dp))
-            Text(label,modifier=Modifier.weight(1f),style=MaterialTheme.typography.labelLarge,color=if(selected)MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface)
         }
     }
 }

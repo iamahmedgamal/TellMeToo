@@ -3,8 +3,9 @@ from pathlib import Path
 p=Path(__file__).resolve().parent.parent
 local=(p/'app/src/main/java/lab/qnasocial/nativeapp/MainActivity.kt').read_text()
 wire=(p/'app/src/debug/java/lab/qnasocial/nativeapp/DebugWireActivity.kt').read_text()
+navigation=(p/'core/src/main/java/lab/qnasocial/core/ProductNavigation.java').read_text()
 checks={
-    'creator starts at inbox; visitor starts at feed': 'if(actor==LabStore.VISITOR)Tab.FEED else Tab.INBOX' in local and 'tab=initialTab(role)' in local,
+    'creator starts at inbox; visitor starts at feed': 'LabStore.VISITOR.equals(actor) ? Tab.FEED : Tab.INBOX' in navigation and 'tab=ProductNavigation.initialTab(role)' in local and 'tab=ProductNavigation.initialTab(LabStore.RECEIVER)' in local,
     'wire admin starts review, member starts inbox': 'tab=if(serverSession.role=="admin")WireTab.REVIEW else WireTab.INBOX' in wire,
     'consent is a full labelled 48dp row': 'heightIn(min=48.dp).toggleable' in local and 'role=Role.Checkbox' in local and 'onCheckedChange=null' in local,
     'synthetic age gate preserved': 'enabled=accepted' not in local and 'FullButton(c.t("ابدأ كصاحب صفحة","Start as creator"),accepted,enterCreator)' in local and 'store.confirmAdult(LabStore.RECEIVER,true)' in local and 'Secondary(c.role(role),accepted,enter)' in local and 'if(labOptions)' in local and 'store.confirmAdult(role,true)' in local and 'enabled=adult&&tokenInput.isNotBlank()&&!busy' in wire,

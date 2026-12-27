@@ -253,10 +253,8 @@ private fun errorText(c:Copy,code:String?)=when(code){
     Panel {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){Text(c.t(if(eventId==null)"ابعت لـ Studio" else "اسأل في الجلسة",if(eventId==null)"Message Studio" else "Ask in the session"),modifier=Modifier.weight(1f),fontWeight=FontWeight.SemiBold);StudioIllustration(R.drawable.studio_conversation,Modifier.size(70.dp))}
         if(eventId==null) {
-            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                ChoiceBlock(!privateMode,{privateMode=false;consent=false;sent=false},c.t("سؤال ممكن يتنشر","Question · may be published"),Modifier.weight(1f))
-                ChoiceBlock(privateMode,{privateMode=true;consent=false;sent=false},c.t("مصارحة خاصة","Private confession"),Modifier.weight(1f))
-            }
+            ModeChoices(privateMode,{privateMode=false;consent=false;sent=false},{privateMode=true;consent=false;sent=false},
+                c.t("سؤال ممكن يتنشر","Question · may be published"),c.t("مصارحة خاصة","Private confession"))
         }
         Text(if(privateMode)c.t("المصارحة لا تظهر في البروفايل أو البث. المراجعة اللازمة للأمان قد تؤخر وصولها.","Confessions never appear on profiles or broadcasts. Safety review may delay delivery.")
             else c.t("السؤال ممكن يتنشر بعد اختيار صاحب الصفحة ومراجعة المنصة.","May be published after the owner chooses and the platform reviews."))
@@ -284,10 +282,8 @@ private fun errorText(c:Copy,code:String?)=when(code){
     var privateOnly by remember{mutableStateOf(false)}
     val list=remember(actor,version,privateOnly){store.inbox(actor).filter{(it.visibility==LabStore.Visibility.PRIVATE)==privateOnly}}
     StudioHero(R.drawable.studio_inbox_tray,c.t("رسائلك، بطريقتك","Your inbox, your rules"),c.t("افتح الصندوق المناسب. اللي خاص لا يتحول إلى منشور عام.","Private items never turn into public posts."))
-    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        ChoiceBlock(!privateOnly,{privateOnly=false},c.t("أسئلة ممكن تتنشر","Questions · may be published"),Modifier.weight(1f))
-        ChoiceBlock(privateOnly,{privateOnly=true},c.t("مصارحات خاصة • مش للنشر","Private confessions"),Modifier.weight(1f))
-    }
+    ModeChoices(privateOnly,{privateOnly=false},{privateOnly=true},
+        c.t("أسئلة ممكن تتنشر","Questions · may be published"),c.t("مصارحات خاصة • مش للنشر","Private confessions"))
     Text(if(privateOnly)c.t("المصارحات لا تظهر للناس أو في البث؛ قد تمر بمراجعة أمان.","Confessions never appear publicly or on a stream; safety review may apply.") else c.t("مش منشورة تلقائيًا. أنت تختار السؤال، والمنصة تراجع طلب النشر.","Never published automatically. You choose the question; moderation reviews the request."),style=MaterialTheme.typography.bodyMedium)
     if(list.isEmpty()) EmptyConversation(ConversationIcon.INBOX,if(privateOnly)c.t("لسه مفيش مصارحات خاصة.","No private confessions yet.") else c.t("لسه مفيش أسئلة في الصندوق.","No questions in your inbox yet."),
         c.t("الرسائل هتظهر هنا من غير ما تتنشر تلقائيًا.","Messages appear here without automatic publication."))
