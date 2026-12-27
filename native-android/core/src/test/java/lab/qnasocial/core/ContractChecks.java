@@ -15,6 +15,14 @@ public final class ContractChecks {
         ok(ProductNavigation.tabsFor(MODERATOR).equals(List.of(ProductNavigation.Tab.INBOX,ProductNavigation.Tab.PROFILE)),"moderator navigation remains scoped");
         ok(ProductNavigation.tabsFor("unknown").isEmpty(),"unknown role has no navigation");
         ok(ProductNavigation.settingsVisible(ProductNavigation.Tab.PROFILE,true)&&!ProductNavigation.settingsVisible(ProductNavigation.Tab.INBOX,true)&&!ProductNavigation.settingsVisible(ProductNavigation.Tab.PROFILE,false),"settings belongs only to profile");
+        String kp="AIza"+"A".repeat(35),ap="1:123456789:android:abcd1234abcd1234",wp="12345-fixture.apps.googleusercontent.com",sp="tellmetoo-staging",op="https://tellmetoo-staging.fixture-account.workers.dev";
+        ok(StageConfig.parse(true,sp,kp,ap,wp,op)!=null,"exact named staging config");
+        ok(StageConfig.parse(false,sp,kp,ap,wp,op)==null&&StageConfig.parse(true,sp,"",ap,wp,op)==null,"stage config disabled or absent");
+        ok(StageConfig.parse(true,"production",kp,ap,wp,op)==null&&StageConfig.parse(true,sp,kp,ap,wp,"https://evil.test")==null,"production or foreign origin rejected");
+        ok(StageConfig.parse(true,sp,kp,ap,wp,op+"/v1")==null&&StageConfig.parse(true,sp,kp,ap,wp,"http://tellmetoo-staging.fixture-account.workers.dev")==null,"redirectable paths/cleartext invalid");
+        StageSessionGuard guard=new StageSessionGuard("synthetic-1");
+        ok(guard.accepts("synthetic-1")&&!guard.accepts("synthetic-2")&&!guard.accepts(null),"bound identity only");
+        guard.close();ok(!guard.accepts("synthetic-1"),"closed session never resumes");
         LabStore locked=new LabStore(Clock.systemUTC());
         deny(()->locked.inbox(RECEIVER),"age gate inbox");
         deny(()->q(locked,"age"),"age gate submission");
