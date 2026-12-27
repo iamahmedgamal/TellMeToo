@@ -1,0 +1,15 @@
+# Controlled account provisioning: local integration proof
+
+Base 9be11b87f45c5accdbdeeaaf3cf327ae0722ddd8. **Source-only, no hosted account or deployment.** The normal production Worker has verified RS256/JWKS identity mapping but intentionally rejects unmapped UIDs. Existing local emulator tests populated mappings directly. This harness adds bounded atomic provisioning behind explicit trusted synthetic approval and exercises the actual production handler + D1 core.
+
+Run from worker-d1 (Node 24, locked npm ci):
+```sh
+node --test staging-auth-lab/controlled-provision.test.mjs
+node --test --test-concurrency=1 test/production-entry.test.mjs test/social-counts.test.mjs
+```
+
+The harness generates ephemeral RSA identity keys; only code-injected fake fetch of the exact official JWK URL is permitted, no real provider calls. Miniflare/workerd applies all nine source migrations to an isolated D1 database. The callable provisioning adapter exists only in staging-auth-lab, not src/index.mjs or any HTTP route. It requires the fixed fictional project, explicit local marker and immutable synthetic UID/handle allowlist. Fixture adulthood and terms flags are trusted test facts, **not user self-attestation, provider age proof or launch policy**. No email-based merge or client-selected role; new mapped account role is always user; no automatic mapping on sign-in. It uses the same keyed username history as the Worker, and the same guarded revision + atomic D1 batch, with bounded contention handling. Deleted fixture handle cannot be recreated through the immutable approval record; this is not a production provider-wide retention/suspension-tombstone policy. Existing suspended/revoked/ineligible mapping is never revived and no terms or adult flags are silently updated.
+
+Real signed-provider smoke remains blocked until separately approved, exact Spark staging identity/project and callback/cert verified, real D1 migration/bindings approved and protected Worker route configured. Before enabling real onboarding, owner must approve adult eligibility/terms evidence, immutable provider-subject mapping and provider-wide suspension survival/retention, revoke/deletion procedure, Google UID verification with real hosted JWKS, fresh auth and no role claims, explicit restricted operator provisioning and database transaction/idempotency review. Web and Android SDK sign-in/session recovery and moderation operations must be checked end-to-end with a controlled approved identity. Keep guest disabled and protected test routing, no billing. Do not reuse the synthetic key/identity namespace, copy fixture mappings, import this module into a deployed Worker, or interpret the injected RS256 test as real Google account authentication.
+
+Observed local tests cover wrong project/provider/freshness/unknown approval, concurrent same-UID mapping and handle collision without orphan rows, no email merge or role claim escalation, actual private anonymous Q&A, owner-only inbox, blocked publication, revocation/suspension and deletion no recreation. No actual Google identity, remote DB, private provider ID, secret or user record in source.
