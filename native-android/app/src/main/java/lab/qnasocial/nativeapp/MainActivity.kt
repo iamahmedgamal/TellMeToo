@@ -64,6 +64,7 @@ private fun Copy.role(role:String)=when(role){
     var themeMode by rememberSaveable { mutableStateOf(BrandThemeMode.SYSTEM) }
     var actor by remember { mutableStateOf<String?>(null) }
     var accepted by remember { mutableStateOf(false) }
+    var labOptions by rememberSaveable { mutableStateOf(false) }
     var tab by remember { mutableStateOf(Tab.FEED) }
     var epoch by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -78,21 +79,31 @@ private fun Copy.role(role:String)=when(role){
             Surface(modifier=Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                 val currentActor=actor
                 if(currentActor==null || !accepted){
-                    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                            BrandLockup(c.t("مختبر داخلي","Internal lab"),modifier=Modifier.weight(1f))
-                            TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("English","العربية"))}
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center){BrandLockup(c.t("نسخة داخلية · 18+","Internal lab · 18+"))}
+                        Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
+                            StudioIllustration(R.drawable.studio_envelope,Modifier.size(132.dp))
+                            Text(c.t("اسأل. صارح. اتواصل.","Ask. Confide. Connect."),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(c.t("الأسئلة العامة منفصلة عن المصارحات الخاصة. اللي خاص يفضل خاص.","Public questions and private confessions stay separate."),style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
                         }
-                        EditorialIntro(c.t("اسأل براحتك.","Ask freely."),c.t("الأسئلة العامة منفصلة عن المصارحات الخاصة. اللي خاص يفضل خاص.","Public questions and private confessions stay separate."))
-                        HorizontalDivider()
-                        Text(c.t("مختبر داخلي فقط. الأدوار في هذه الصفحة اصطناعية ومخزنة محلياً.","Internal lab only. Roles on this screen are synthetic and local."),style=MaterialTheme.typography.bodyMedium)
-                        if(BuildConfig.DEBUG) OutlinedButton(onClick={context.startActivity(Intent().setClassName(context,"lab.qnasocial.nativeapp.DebugWireActivity"))},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(c.t("اختبار الخادم المحلي الحقيقي","Test real local backend"))}
-                        ConsentRow(accepted,{accepted=it; if(!it) actor=null},c.t("أنا 18 سنة أو أكبر، وموافق على تجربة البيانات الاصطناعية.","I am 18 or older and agree to test synthetic data."))
-                        listOf(LabStore.RECEIVER,LabStore.VISITOR,LabStore.MODERATOR).forEach { role ->
-                            val enter:()->Unit={store.confirmAdult(role,true);actor=role;accepted=true;tab=initialTab(role);epoch++}
-                            if(role==LabStore.RECEIVER) FullButton(c.t("ابدأ كصاحب صفحة","Start as creator"),accepted,enter)
-                            else Secondary(c.role(role),accepted,enter)
+                        ConversationSurface {
+                            ConsentRow(accepted,{accepted=it; if(!it) actor=null},c.t("أنا 18 سنة أو أكبر، وموافق على تجربة البيانات الاصطناعية.","I am 18 or older and agree to test synthetic data."))
                         }
+                        val enterCreator:()->Unit={store.confirmAdult(LabStore.RECEIVER,true);actor=LabStore.RECEIVER;accepted=true;tab=initialTab(LabStore.RECEIVER);epoch++}
+                        FullButton(c.t("ابدأ كصاحب صفحة","Start as creator"),accepted,enterCreator)
+                        TextButton(onClick={labOptions=!labOptions},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(if(labOptions)c.t("إخفاء إعدادات التجربة","Hide trial settings") else c.t("اللغة وإعدادات التجربة","Language & trial settings"))}
+                        if(labOptions){
+                            ConversationSurface {
+                                BrandPreferences(themeMode,arabic,{themeMode=themeMode.next()},{arabic=!arabic})
+                                HorizontalDivider()
+                                listOf(LabStore.VISITOR,LabStore.MODERATOR).forEach { role ->
+                                    val enter:()->Unit={store.confirmAdult(role,true);actor=role;accepted=true;tab=initialTab(role);epoch++}
+                                    Secondary(c.role(role),accepted,enter)
+                                }
+                                if(BuildConfig.DEBUG) OutlinedButton(onClick={context.startActivity(Intent().setClassName(context,"lab.qnasocial.nativeapp.DebugWireActivity"))},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(c.t("اختبار الخادم المحلي الحقيقي","Test real local backend"))}
+                            }
+                        }
+                        Text(c.t("مختبر داخلي فقط. الأدوار في هذه الصفحة اصطناعية ومخزنة محلياً. مفيش تسجيل دخول حقيقي.","Internal lab only. Roles are synthetic and local. No real sign-in."),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 } else {
                     val user=currentActor
@@ -176,7 +187,7 @@ private fun errorText(c:Copy,code:String?)=when(code){
 }
 @Composable private fun FeedScreen(store:LabStore,actor:String,c:Copy,version:Int,change:(()->Unit)->Unit){
     val feed=remember(actor,version){store.feed(actor)}
-    EditorialIntro(c.t("من الناس اللي بتتابعهم","From people you follow"),c.t("هنا الإجابات العامة اللي اتراجعت واتنشرت فقط.","Only reviewed, published answers appear here."))
+    StudioHero(R.drawable.studio_conversation,c.t("من الناس اللي بتتابعهم","From people you follow"),c.t("هنا الإجابات العامة اللي اتراجعت واتنشرت فقط.","Only reviewed, published answers appear here."))
     if(actor!=LabStore.RECEIVER && actor!=LabStore.MODERATOR){
         Panel {
             Text(c.t("صفحة تجريبية: Studio","Synthetic profile: Studio"),fontWeight=FontWeight.SemiBold)
@@ -214,7 +225,7 @@ private fun errorText(c:Copy,code:String?)=when(code){
     var anonymous by remember(eventId) { mutableStateOf(true) }
     var sent by remember(eventId) { mutableStateOf(false) }
     Panel {
-        Text(c.t(if(eventId==null)"ابعت لـ Studio" else "اسأل في الجلسة",if(eventId==null)"Message Studio" else "Ask in the session"),fontWeight=FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){Text(c.t(if(eventId==null)"ابعت لـ Studio" else "اسأل في الجلسة",if(eventId==null)"Message Studio" else "Ask in the session"),modifier=Modifier.weight(1f),fontWeight=FontWeight.SemiBold);StudioIllustration(R.drawable.studio_conversation,Modifier.size(70.dp))}
         if(eventId==null) {
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 ChoiceBlock(!privateMode,{privateMode=false;consent=false;sent=false},c.t("سؤال ممكن يتنشر","Question · may be published"),Modifier.weight(1f))
@@ -246,7 +257,7 @@ private fun errorText(c:Copy,code:String?)=when(code){
 @Composable private fun InboxScreen(store:LabStore,actor:String,c:Copy,version:Int,change:(()->Unit)->Unit){
     var privateOnly by remember{mutableStateOf(false)}
     val list=remember(actor,version,privateOnly){store.inbox(actor).filter{(it.visibility==LabStore.Visibility.PRIVATE)==privateOnly}}
-    Head(c.t("رسائلك مش كلها للنشر","Not every message is for sharing"),c.t("افتح الصندوق المناسب. اللي خاص لا يتحول إلى منشور عام.","Private items never turn into public posts."))
+    StudioHero(R.drawable.studio_inbox_tray,c.t("رسائلك، بطريقتك","Your inbox, your rules"),c.t("افتح الصندوق المناسب. اللي خاص لا يتحول إلى منشور عام.","Private items never turn into public posts."))
     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
         ChoiceBlock(!privateOnly,{privateOnly=false},c.t("أسئلة ممكن تتنشر","Questions · may be published"),Modifier.weight(1f))
         ChoiceBlock(privateOnly,{privateOnly=true},c.t("مصارحات خاصة • مش للنشر","Private confessions"),Modifier.weight(1f))

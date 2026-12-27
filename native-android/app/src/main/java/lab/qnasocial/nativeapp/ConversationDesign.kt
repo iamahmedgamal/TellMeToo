@@ -1,6 +1,10 @@
 package lab.qnasocial.nativeapp
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -57,6 +61,21 @@ internal enum class ConversationIcon { FEED, INBOX, LIVE, PROFILE, SEND, SAFETY,
         detail?.let{Text(it,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)}
     }
 }
+/** Approved local transparent raster illustration, decorative only. No asynchronous image work. */
+@Composable internal fun StudioIllustration(@DrawableRes id:Int,modifier:Modifier=Modifier){
+    Image(painterResource(id),contentDescription=null,modifier=modifier,contentScale=ContentScale.Fit)
+}
+@Composable internal fun StudioHero(@DrawableRes id:Int,title:String,detail:String){
+    Surface(modifier=Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.secondaryContainer,shape=RoundedCornerShape(16.dp),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)){
+        Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+            Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(5.dp)){
+                Text(title,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onSecondaryContainer)
+                Text(detail,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            StudioIllustration(id,Modifier.size(88.dp))
+        }
+    }
+}
 @Composable internal fun EditorialIntro(title:String,detail:String){
     Surface(color=MaterialTheme.colorScheme.secondaryContainer,shape=RoundedCornerShape(8.dp)){
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)){
@@ -93,7 +112,11 @@ internal enum class ConversationIcon { FEED, INBOX, LIVE, PROFILE, SEND, SAFETY,
 }
 @Composable internal fun EmptyConversation(icon:ConversationIcon,title:String,detail:String){
     Column(Modifier.fillMaxWidth().padding(vertical=24.dp,horizontal=16.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)){
-        Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(12.dp)){Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){ConversationGlyph(icon)}}
+        when(icon){
+            ConversationIcon.INBOX->StudioIllustration(R.drawable.studio_inbox_tray,Modifier.size(112.dp))
+            ConversationIcon.FEED->StudioIllustration(R.drawable.studio_conversation,Modifier.size(112.dp))
+            else->Surface(color=MaterialTheme.colorScheme.surfaceVariant,shape=RoundedCornerShape(12.dp)){Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){ConversationGlyph(icon)}}
+        }
         Text(title,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,textAlign=TextAlign.Center)
         Text(detail,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=TextAlign.Center)
     }
