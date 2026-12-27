@@ -1,67 +1,20 @@
-# TellMeToo — internal lab (not a public service)
+# TellMeToo
 
-TellMeToo is the approved product name: «اسأل. صارح. اتواصل.» / "Ask. Tell.
-Connect." Arabic-first social Q&A, private confessions and moderated creator
-events, for an 18+ pilot. Repository:
-[iamahmedgamal/TellMeToo](https://github.com/iamahmedgamal/TellMeToo).
+**Ask. Tell. Connect. / اسأل. صارح. اتواصل.**
+Arabic-first social Q&A, private confessions and moderated creator events for an adults-only pilot.
 
-**Status: internal lab with synthetic/fictional data only.** No public
-service, no real accounts, no production credentials, no deployment, no paid
-services. Lab copy, the role switcher and localhost links must never ship.
-Current integration is branch `muse/working`; `HANDOFF.md` is the exact
-state note and wins over this README if they ever disagree. `main` is not
-touched by this work.
+Canonical repository: [iamahmedgamal/TellMeToo](https://github.com/iamahmedgamal/TellMeToo). Start from current main once this integration is accepted; [HANDOFF.md](HANDOFF.md) is the single current state, provenance, evidence and pending gate note. Historical branches remain untouched as recovery references, not separate production sources.
 
-Standing rules: a private confession/message can never become public or OBS
-content; no fake messages or fake activity; no sender reveal, paid or free;
-18+ pilot (a checkbox is not age proof); zero-cost operation.
+**Internal source and synthetic trial, not a real public service.** Current design follows the approved cobalt/ink/off-white/grey brand, two speech bubbles and bold wordmark. Read [brand rules](docs/TELLMETOO-BRAND.md). Do not reinterpret or regenerate identity. All private messages remain private, no sender reveal, no fake activity, no real age assurance from a checkbox. No paid services.
 
 ## Components
+- web/: responsive PWA, AR/EN, guest/member/creator/moderation, local fixture and HTTP modes, carefully limited synthetic trial; see [web README](web/README.md).
+- native-android/: Compose prototype; no release build enabled. Actual Android compile/device of this canonical candidate remains pending.
+- backend/: Python/SQLite reference service; 341 local tests.
+- worker-d1/: actual local Workerd/D1, isolated fail-closed production entry and migrations 0001–0008; 137 local tests. No hosted production changes.
+- auth-verifier/: Firebase verifier and config gates, 113 local tests; real provider/staging/app provisioning still unproven.
 
-- `backend/` — Python/SQLite reference HTTP service (proposed D1 schema in
-  `backend/schema.sql`). Reference implementation; whether it ever serves
-  staging traffic is an open decision (see
-  `auth-verifier/STAGING-WIRING-CHECKLIST.md` §4).
-- `worker-d1/` — local Worker + D1 implementation with migrations
-  `0001`–`0007`. Local only: no deployed bindings, no real Firebase, invalid-
-  attempt limits are per-isolate, not distributed edge protection. Backend
-  parity for export masking, safety caps, retention sweep, independent
-  reviewer, suspended/ineligible data rights and delete-scrub landed in
-  rounds 3–4 (see `HANDOFF.md`); remaining worker debts are HTTP-edge parity
-  checks and real identity mapping/revocation wiring — staging blockers,
-  not cosmetic gaps.
-- `web/` — responsive PWA, creator and moderation dashboards; internal mock
-  and local HTTP test harness.
-- `native-android/` — Android prototype (Kotlin). Textual/static checks pass
-  on the current tree; there is **no APK build or device/screenshot proof for
-  the current integrated native source** (no Java/Android SDK on the Muse
-  VM). Earlier native checkpoints were built/smoked separately — that proof
-  does not transfer to this tree.
-- `auth-verifier/` — Firebase ID-token verification boundary, synthetic-tested
-  only. Not wired to either client or to a backend; the staging handshake is
-  a checklist, not a done step (`auth-verifier/STAGING-WIRING-CHECKLIST.md`).
+Web build and 122 Node tests pass, 45 fresh corrected browser captures with synthetic data; native 40 host domain tests plus source/contrast guards. See HANDOFF for evidence scope; no test count implies complete launch readiness.
 
-## Proven / not proven
-
-Proven on the integrated tree (2026-12-27, Muse's VM, synthetic
-data only, per `HANDOFF.md` round 5 final): backend full discovery 321/321 OK; web
-83/83 Node tests + Vite build; worker-d1 104/104; auth-verifier 102/102;
-native textual checks pass (brand, entry 15, safety UI 11, UX 11).
-
-Not proven: screenshots of the latest fixes (no Chromium on the VM), APK
-compile/device matrix, browser suites on this exact tree, real Firebase
-sign-in, real age assurance, staffed moderation, hosted Worker/D1 quota on
-the shared free account, Turnstile/distributed abuse limits, live
-privacy/terms/deletion pages, creator OBS real flow. These are launch gates,
-not polish: see [docs/PRODUCT-LAUNCH-CHECKLIST.md](docs/PRODUCT-LAUNCH-CHECKLIST.md).
-
-## Docs
-
-Start at [docs/README.md](docs/README.md): staging setup, launch gates,
-moderation runbook, and Arabic+English privacy/deletion/terms **drafts**
-(internal, not published, with operator/Ahmed TODOs). Identity rules:
-[docs/TELLMETOO-BRAND.md](docs/TELLMETOO-BRAND.md).
-
-Local setup is documented in each component README. Do not deploy the fixture
-backend or expose its local port. No automatic deployment, analytics or paid
-services; users, identities and tokens in tests are synthetic.
+## Run and review
+Follow component READMEs, use local loopback and fictional fixtures only. The trial hosting is separate from canonical source and must never use real data/auth. Do not deploy from this branch simply because Git was updated. No live credentials or resource IDs in repository; no paid service, unattended deploy or workflow added. Start settings and gate review at [docs/README.md](docs/README.md), [launch checklist](docs/PRODUCT-LAUNCH-CHECKLIST.md) and [staging setup](docs/STAGING-SETUP.md).

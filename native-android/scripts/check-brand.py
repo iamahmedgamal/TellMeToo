@@ -47,6 +47,16 @@ for f in ['brand_mark_light','brand_mark_dark','ic_tellmetoo_foreground','ic_tel
     assert all(d in paths for d in motif)
     assert x.attrib.get(ns+'autoMirrored','false')=='false'
 assert ET.parse(r/'drawable-v26/ic_tellmetoo.xml').getroot().tag=='adaptive-icon'
+for mode in ['light','dark']:
+    svg=ET.parse(p.parent/'web/public'/f'wordmark-{mode}.svg').getroot()
+    webpath=svg.find('{http://www.w3.org/2000/svg}path')
+    nativepath=ET.parse(r/'drawable'/f'brand_wordmark_{mode}.xml').getroot().find('path')
+    assert nativepath.attrib[ns+'pathData']==webpath.attrib['d']
+    assert nativepath.attrib[ns+'strokeWidth']==webpath.attrib['stroke-width']
+    assert nativepath.attrib[ns+'fillColor']==webpath.attrib['fill']
+assert ET.parse(r/'drawable/brand_mark_dark.xml').getroot().find('path').attrib[ns+'fillColor']=='#F7F7F2'
+assert 'R.drawable.brand_wordmark_dark' in src and 'R.drawable.brand_wordmark_light' in src
+
 assert 'BrandThemeMode.SYSTEM->isSystemInDarkTheme()' in src
 assert 'SYSTEM->LIGHT;LIGHT->DARK;DARK->SYSTEM' in src
 assert 'contentDescription=null' in src and 'Appearance:' in src and 'المظهر:' in src

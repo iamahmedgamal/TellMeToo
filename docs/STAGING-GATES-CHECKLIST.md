@@ -1,8 +1,8 @@
 # TellMeToo — staging gates checklist (owners + zero-cost routes)
 
 Internal lab, tree `d871e33` (`muse/working`), re-verified 2026-12-27
-(round 6 + staging-prep lane: migration blob IDs 0001-0007, schema counts
-25 tables/12 indexes/1 trigger, code caps and TODO counts 11/16/14 checked
+(round 6 + staging-prep lane: migration blob IDs 0001-0008, schema counts
+26 tables/13 indexes/1 trigger, code caps and TODO counts 11/16/14 checked
 against the tree; hosted facts remain unverified). This is the
 consolidated gate board for the staging blockers. It does not replace
 [STAGING-SETUP.md](STAGING-SETUP.md) (operator sequence),
@@ -49,10 +49,10 @@ apps/providers before they arrive.
 1. [ ] **Both** — Preflight per STAGING-SETUP.md: Workers Free + Spark $0
    confirmed in dashboards, no billing attached, Worker deny-all/off
    (workers.dev OFF, previews OFF, no route/domain/trigger), source frozen
-   at a named commit, migration blob IDs 0001–0007 match (STAGING-SETUP §1).
+   at a named commit, migration blob IDs 0001–0008 match (STAGING-SETUP §1).
 2. [ ] **Both** — Schema only, only if Ahmed authorises that exact step:
-   apply migrations 0001–0007 exactly once via the official CLI, verify with
-   `verify-staging-schema.sql` (25 app tables, 12 explicit indexes, 1
+   apply migrations 0001–0008 exactly once via the official CLI, verify with
+   `verify-staging-schema.sql` (26 app tables, 13 explicit indexes, 1
    trigger). 0003 is not idempotent; partial/error = stop, no blind rerun,
    no drop/recreate. Route stays OFF afterwards.
 3. [ ] **Both** — Register Android/web apps in the dedicated Spark project

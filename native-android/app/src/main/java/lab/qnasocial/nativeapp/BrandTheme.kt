@@ -82,9 +82,10 @@ private val LocalBrandDark = compositionLocalOf { false }
         // Decorative mark is not mirrored in RTL and is not announced twice.
         Image(painterResource(if(LocalBrandDark.current)R.drawable.brand_mark_dark else R.drawable.brand_mark_light),
             contentDescription=null,modifier=Modifier.size(32.dp))
-        Column {
+        Column(modifier=Modifier.weight(1f,fill=false),verticalArrangement=Arrangement.Center) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
-                Text("TellMeToo",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                Image(painterResource(if(LocalBrandDark.current)R.drawable.brand_wordmark_dark else R.drawable.brand_wordmark_light),
+                    contentDescription="TellMeToo",modifier=Modifier.widthIn(max=126.dp).height(24.dp).fillMaxWidth())
             }
             Text(labLabel,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }

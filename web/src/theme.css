@@ -626,3 +626,73 @@ html[lang="ur"] h1,html[lang="ur"] h2{padding-block:.14em}
 .sidebar-bottom select{width:auto;max-width:100%;justify-self:start;padding-inline:8px}
 .sidebar-bottom button{justify-self:start;padding-inline:8px}
 @media(max-width:680px){.sidebar-bottom button{justify-self:auto}}
+
+/* Canonical brand-board refinement: strong monochrome inverse logo, compact
+   rounded-rectangle actions rather than generic pill stacks, and an actual
+   conversation/inbox hierarchy. No state, privacy or server policy changes. */
+.brand-name strong{max-width:137px}
+.gate-card .gate-brand{width:min(100%,270px)}
+.gate-card{border-radius:14px;box-shadow:none}
+.gate-card .check{border-radius:10px}
+.feed-note{background:var(--rail-bg);border:0;border-inline-start:4px solid var(--action-bg);border-radius:0 8px 8px 0;padding:12px 14px;gap:6px;margin-block-end:10px}
+[dir=rtl] .feed-note{border-radius:8px 0 0 8px}
+.feed-note>div{flex:1 1 210px;min-width:0}
+.feed-note h2{font-size:19px;line-height:1.35;margin:0 0 5px;color:var(--ink)}
+.feed-note p{color:var(--rail-ink);margin:0;font-size:13px;line-height:1.55}
+.feed-note button{justify-content:flex-start;padding-inline:6px}
+.post:not(.inbox){border-radius:8px}
+.post .question{background:var(--message-bg);border-inline-start:3px solid var(--stripe);border-radius:4px;padding:10px 12px}
+.post .question p{line-height:1.55}
+.post .answer{padding-block-start:9px;margin-block-start:9px;border:0}
+.inbox-tools .primary,.intake-control button{border-radius:9px}
+.inbox-filters{border-radius:9px;padding:3px;gap:3px}
+.inbox-filters button{min-height:48px;border-radius:6px;white-space:normal;font-size:13px}
+.inbox-filters button.selected{box-shadow:inset 0 -2px 0 var(--action-bg);color:var(--accent-text)}
+.inbox-privacy-line{font-size:12.5px;line-height:1.55;color:var(--muted);margin:4px 0 10px}
+.inbox-section{margin-block-start:8px}
+.inbox-section .section-title{margin-block:12px 6px;padding-block-start:8px;border:0}
+.inbox-section[data-inbox-group] .post.inbox{background:transparent;box-shadow:none;border:0;border-radius:0;border-block-end:1px solid var(--line);padding:13px 4px 8px;margin:0}
+.inbox-section .question-text{font-size:17px;line-height:1.55}
+.inbox-section .actions{gap:1px;margin-block-start:5px}
+.inbox-section .actions button{min-height:48px;padding-inline:7px}
+.receiver-compose-actions{display:grid;gap:8px;margin:18px auto 12px;max-width:420px}
+.receiver-compose-actions button{width:100%;min-height:52px;border-radius:10px;font-size:16px}
+.receiver-compose-actions .private-action{background:var(--private-bg);color:var(--private-ink);border-color:var(--control-line)}
+.profileHero{box-shadow:none;border-radius:8px}
+.owner-profile .profile-link{background:var(--rail-bg);border-radius:8px;padding:12px;margin-block:12px 7px;max-width:460px}
+.profileHero>.avatar.xl{width:72px;height:72px}
+.profileHero .actions.center button{border:1px solid var(--control-line);border-radius:9px;min-height:48px}
+.person{border:0;border-block-end:1px solid var(--line);background:transparent;border-radius:0;margin:0;padding:14px 4px}
+.person .primary{border:1px solid var(--control-line);border-radius:8px}
+@media(max-width:680px){
+ .shell{padding-inline:12px}
+ .sidebar{min-height:58px;padding-block:5px!important}
+ .main{padding-block-start:8px}
+ .top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+ .top h1{font-size:22px;line-height:1.2}
+ .top .top-actions{gap:2px;min-width:0}
+ .top-actions select{font-size:12px;max-width:89px}
+ .theme-choice select{max-width:76px;padding-inline:2px!important}
+ .language-picker select{max-width:94px}
+ .labline{margin-block:1px 11px}
+ .feed-note{padding:10px 11px;margin-block-end:8px}
+ .feed-note h2{font-size:17px}
+ .feed-note button{min-height:48px}
+ .post:not(.inbox){padding:12px}
+ .inbox-section .actions button{font-size:13px;padding-inline:7px}
+ .inbox-section .question-text{font-size:16.5px}
+ .profileHero{padding:14px 12px}
+ .profileHero>.avatar.xl{width:64px;height:64px}
+ .owner-profile .profile-link{padding:10px;gap:5px}
+ .profileHero .actions.center button{flex:1 1 0;font-size:13px;line-height:1.3}
+ .sidebar nav button.active{border-radius:6px;box-shadow:inset 0 2px 0 var(--action-bg)!important}
+ .sidebar nav button{min-height:56px}
+}
+@media(max-width:350px){
+ .sidebar .brand-name strong{max-width:100px}
+ .sidebar-bottom select{max-width:83px}
+ .top .top-actions select{font-size:11.5px;max-width:81px}
+ .top h1{font-size:21px;overflow-wrap:normal}
+ .inbox-filters button{font-size:12px;gap:3px}
+ .inbox-section .actions button{flex:1 1 43%}
+}

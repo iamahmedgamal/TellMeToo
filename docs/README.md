@@ -21,7 +21,7 @@ final legal wording are open TODOs, not settled text.
 1. [PRODUCT-LAUNCH-CHECKLIST.md](PRODUCT-LAUNCH-CHECKLIST.md) — the exact
    P0/P1 gates. Nothing launches by vibes: each gate names its pass evidence.
 2. [STAGING-SETUP.md](STAGING-SETUP.md) — isolated staging checklist
-   (deny-all Worker, placeholder identifiers, migration order 0001–0007,
+   (deny-all Worker, placeholder identifiers, migration order 0001–0008,
    stop/abort rules, evidence record). Auth wiring sequence:
    `../auth-verifier/STAGING-WIRING-CHECKLIST.md`.
 3. [MODERATION-SAFETY-RUNBOOK.md](MODERATION-SAFETY-RUNBOOK.md) — queue
@@ -32,8 +32,7 @@ final legal wording are open TODOs, not settled text.
    quota, privacy/deletion pages, automations/AI) with Ahmed-vs-Muse owners and zero-cost
    routes, quota/cost guardrails, rollback matrix and evidence template.
    [visual-proof/](visual-proof/README.md) — 2026-12-27 re-shoot
-   attempt: no renderer on the VM, so labelled DOM snapshots only, not
-   screenshots; real 320px shots still owed.
+   historical Muse screenshot and DOM evidence. Current canonical visual evidence and limitations are in the root HANDOFF.md.
 5. User-facing drafts below, then [TELLMETOO-BRAND.md](TELLMETOO-BRAND.md).
 
 ## User-facing drafts (Arabic + English, internal only)
@@ -55,8 +54,7 @@ final legal wording are open TODOs, not settled text.
 - [TELLMETOO-BRAND.md](TELLMETOO-BRAND.md) — approved identity: TellMeToo,
   cobalt `#2748CF`, «اسأل. صارح. اتواصل.» / "Ask. Tell. Connect."
 - [APK-CI-PROOF.md](APK-CI-PROOF.md) — native APK proof state: no VM
-  toolchain, lab identity, release disabled; free CI debug-build path in
-  `../.github/workflows/android-debug.yml`.
+  toolchain, lab identity, release disabled; free CI debug-build proposal (docs only; no workflow file committed).
 - `wrangler-staging.example.jsonc`, `verify-staging-schema.sql` — placeholder
   staging config example and read-only schema checks (not deployable as-is).
 
