@@ -37,7 +37,7 @@ export const KEYS = [
 ];
 
 const en = [
- 'Ask. Tell. Connect.','Internal lab · fictional data','Home','Following',
+ 'Ask. Tell. Connect.','Trial version · fictional data','Home','Following',
  'Inbox','Discover','My profile','Creator room','Moderation','Safety',
  'Question','Private confession','Anonymous','With my name','Private',
  'May be published after review','Send','Cancel','Copy link','Save changes',
@@ -47,7 +47,7 @@ const en = [
  'Reviewed','Published','New','Held for review','Closed','Open',
  'Decision reason','Send to','characters','Done.',
  "You're offline. You can look around, but sending is paused.",'Back',
- 'Language','Appearance','Light','Dark','System','TellMeToo — Internal lab',
+ 'Language','Appearance','Light','Dark','System','TellMeToo — Trial version',
  "Ask someone you know, or say what's on your mind. Private stays private; anything public needs your OK and a review first.",
  'I am 18 or older.','Test sign-in token','Role','Member',
  'Confirm you are 18 or older to start.','Paste your sign-in token to start.',
@@ -104,7 +104,7 @@ const en = [
 ];
 
 const ar = [
- 'اسأل. صارح. اتواصل.','تجربة داخلية · بيانات خيالية','الرئيسية','المتابَعون',
+ 'اسأل. صارح. اتواصل.','نسخة تجريبية · بيانات خيالية','الرئيسية','المتابَعون',
  'الرسائل','اكتشف','حسابي','غرفة البث','المراجعة','الأمان',
  'سؤال','فضفضة خاصة','مجهول','باسمي','خاص',
  'ممكن يتنشر بعد مراجعة','إرسال','إلغاء','نسخ الرابط','حفظ التغييرات',
@@ -114,7 +114,7 @@ const ar = [
  'تمت المراجعة','منشور','جديد','موقوف للمراجعة','مغلق','مفتوح',
  'سبب القرار','ابعت لـ','حرف','تم.',
  'النت مقطوع. تقدر تتفرج، بس الإرسال واقف.','رجوع',
- 'اللغة','المظهر','فاتح','داكن','النظام','TellMeToo — تجربة داخلية',
+ 'اللغة','المظهر','فاتح','داكن','النظام','TellMeToo — نسخة تجريبية',
  'اسأل حد تعرفه، أو احكي اللي في بالك. الخاص يفضل خاص، والنشر بموافقتك وبعد مراجعة.',
  'عمري 18 سنة أو أكتر.','رمز الدخول للتجربة','الدور','عضو',
  'أكّد إن عمرك 18 سنة أو أكتر علشان تبدأ.','الصق رمز الدخول علشان تبدأ.',

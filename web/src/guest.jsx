@@ -7,17 +7,19 @@ import {PromptSuggestions} from './ux.jsx';
 import LanguagePicker from './language-picker.jsx';
 import {formatNumber} from './i18n.mjs';
 
-const guestApi=guestClient(location.origin);
 const initialDraft={text:'',kind:'question',visibility:'private',consent:false};
 const states={pending:'statusReceived',held:'held',review:'review',published:'published',rejected:'statusRejected',hidden:'statusHidden'};
 const ERROR_KEYS={network_error:'errNetwork',invalid_response:'errInvalidResponse',invalid_token:'errInvalidToken',expired_or_wrong_token:'errExpired',adult_and_rules_required:'errAdultRules',guest_disabled:'errGuestDisabled',recipient_unavailable:'errRecipientUnavailable',recipient_send_limit:'errSendLimit',guest_token_used:'errTokenUsed',receipt_not_found:'errReceiptNotFound',idempotency_conflict:'errConflict'};
 function readableError(code,t){return t[ERROR_KEYS[code]||'errGeneric']}
-export default function GuestPage({username,requestedLocale,setLocale,formattingTag,theme,setTheme,t}){
+export default function GuestPage({username,requestedLocale,setLocale,formattingTag,theme,setTheme,t,client,trial,phrase,lang}){
+ const guestApi=client||guestClient(location.origin);
+ const say=phrase||((a,b)=>b);
+ const trialCopy=trial&&['ar','en'].includes(lang);
  const [profile,setProfile]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[busy,setBusy]=useState(false),[adult,setAdult]=useState(false),[rules,setRules]=useState(false),[proof,setProof]=useState(''),[cap,setCap]=useState(''),[expiresAt,setExpiresAt]=useState(0),[expired,setExpired]=useState(false),[draft,setDraft]=useState(initialDraft),[receipt,setReceipt]=useState(''),[status,setStatus]=useState(''),[deleted,setDeleted]=useState(false),[confirmDelete,setConfirmDelete]=useState(false),[online,setOnline]=useState(navigator.onLine),[uncertain,setUncertain]=useState(false);
  const challengeRequest=useRef(null),sendRequest=useRef(null),deleteRequest=useRef(null),flight=useRef(false);
  const receiptHeading=useRef(null),composeHeading=useRef(null),deletedHeading=useRef(null);
  useEffect(()=>{let alive=true;(async()=>{
-  try{if(!validUsername(username))throw Error('invalid_profile');const p=await guestApi.profile(username);if(alive)setProfile(p)}
+  try{if(!(trial?/^[a-z0-9_-]{3,24}$/.test(username):validUsername(username)))throw Error('invalid_profile');const p=await guestApi.profile(username);if(alive)setProfile(p)}
   catch(e){if(alive)setError(e.code||e.message||'request_failed')}
   finally{if(alive)setLoading(false)}
  })();return()=>{alive=false}},[username]);
@@ -27,8 +29,8 @@ export default function GuestPage({username,requestedLocale,setLocale,formatting
  useEffect(()=>{if(cap)composeHeading.current?.focus()},[cap]);
  useEffect(()=>{if(deleted)deletedHeading.current?.focus()},[deleted]);
  async function run(fn){if(flight.current||!online)return;flight.current=true;setBusy(true);setError('');try{await fn()}catch(e){setError(e.code||e.message||'request_failed')}finally{flight.current=false;setBusy(false)}}
- async function verify(e){e.preventDefault();if(!adult||!rules||!proof.trim()||!canGuestSend(profile)||cap)return;
-  const signed=proof.trim(),key=stableDraft(challengeRequest,{adultProof:signed});
+ async function verify(e){e.preventDefault();if(!adult||!rules||(!trial&&!proof.trim())||!canGuestSend(profile)||cap)return;
+  const signed=trial?'trial':proof.trim(),key=stableDraft(challengeRequest,{adultProof:signed});
   await run(async()=>{const out=await guestApi.challenge(username,signed,key);if(!out.guestToken)throw Error('invalid_response');setCap(out.guestToken);setProof('');challengeRequest.current=null;setExpired(false);setExpiresAt(Date.now()+180000);});
  }
  function edit(part){if(!busy&&!uncertain)setDraft(p=>({...p,...part}))}
@@ -48,13 +50,13 @@ export default function GuestPage({username,requestedLocale,setLocale,formatting
  const allowed=canGuestSend(profile),payload=guestPayload(draft);
  const hintKey=cap&&!receipt&&!expired&&!uncertain?composeHint({...draft,anonymous:true}):null;
  const hint={text:t.hintText,consent:t.hintConsent}[hintKey]||'';
- const verifyHintKey=allowed&&!cap&&!receipt&&!deleted?guestVerifyHint({adult,rules,proof,online}):null;
+ const verifyHintKey=allowed&&!cap&&!receipt&&!deleted?guestVerifyHint({adult,rules,proof:trial?'trial':proof,online}):null;
  const verifyHint={adult:t.verifyHintAdult,rules:t.verifyHintRules,proof:t.verifyHintProof,offline:t.verifyHintOffline}[verifyHintKey]||'';
  return <div className="guest-shell"><a className="skip-link" href="#guest-main">{t.skip}</a>
   <header className="guest-top"><BrandLockup size={40} caption={t.guest}/><div className="top-actions"><ThemeSelect theme={theme} setTheme={setTheme} words={t}/><LanguagePicker value={requestedLocale} onChange={setLocale} label={t.language}/></div></header>
   <main className="guest-main" id="guest-main" tabIndex={-1}><span className="eyebrow">{t.noAccount} · 18+</span>
   <h1>{t.guestTitle}</h1>
-  <details className="guest-lab-note"><summary>{t.guestLabSummary}</summary><p>{t.guestLabBody}</p></details>
+  <details className="guest-lab-note"><summary>{trialCopy?say('نسخة تجريبية · بيانات خيالية','Trial version · fictional data'):t.guestLabSummary}</summary><p>{trialCopy?say('دي نسخة تجريبية للتجربة بس: مفيش حسابات حقيقية، والرسالة مش بتروح لحد حقيقي ولا بتتخزن على سيرفر.','This is a trial version for trying things out: no real accounts, and your message goes to no real person and is stored on no server.'):t.guestLabBody}</p></details>
   {loading&&<p role="status">{t.loadingRecipient}</p>}
   {profile&&<section className="guest-recipient" aria-label={t.recipient}><span className="avatar l" aria-hidden="true">{[...profile.profile.displayName][0]}</span><div><h2 dir="auto">{profile.profile.displayName}</h2><bdi dir="ltr">@{profile.profile.username}</bdi><p dir="auto">{profile.profile.bio}</p><span className={'badge '+(allowed?'green':'sand')}>{allowed?t.acceptingGuests:t.notAcceptingGuests}</span></div></section>}
   {!online&&<p className="notice" role="status">{t.guestOffline}</p>}
@@ -64,9 +66,9 @@ export default function GuestPage({username,requestedLocale,setLocale,formatting
     <h2>{t.beforeSend}</h2>
     <label className="check"><input type="checkbox" checked={adult} disabled={busy} onChange={e=>setAdult(e.target.checked)}/>{t.adultConfirm}</label>
     <label className="check"><input type="checkbox" checked={rules} disabled={busy} onChange={e=>setRules(e.target.checked)}/>{t.rulesAgree}</label>
-    <label>{t.proofLabel}<input type="password" dir="ltr" autoComplete="off" spellCheck={false} value={proof} onChange={e=>setProof(e.target.value)} disabled={busy}/></label>
-    <small>{t.proofNote}</small>
-    {verifyHint&&!busy&&<p className="small" id="guestVerifyHint" aria-live="polite">{verifyHint}</p>}<button type="submit" className="primary wide" aria-describedby={verifyHint&&!busy?'guestVerifyHint':undefined} disabled={busy||!online||!adult||!rules||!proof.trim()}>{busy?t.verifying:t.verifyContinue}</button>
+    {trial?<small>{say('التحقق في النسخة التجريبية شكلي بس؛ تأكيد السن الحقيقي لسه ما اتبنى.','Verification in this trial is simulated only; real age assurance is not built yet.')}</small>:<><label>{t.proofLabel}<input type="password" dir="ltr" autoComplete="off" spellCheck={false} value={proof} onChange={e=>setProof(e.target.value)} disabled={busy}/></label>
+    <small>{t.proofNote}</small></>}
+    {verifyHint&&!busy&&<p className="small" id="guestVerifyHint" aria-live="polite">{verifyHint}</p>}<button type="submit" className="primary wide" aria-describedby={verifyHint&&!busy?'guestVerifyHint':undefined} disabled={busy||!online||!adult||!rules||(!trial&&!proof.trim())}>{busy?t.verifying:t.verifyContinue}</button>
   </form>}
   {cap&&!receipt&&!deleted&&<form className="panel guest-form" onSubmit={send}>
     <h2 tabIndex={-1} ref={composeHeading}>{t.writeMessage}</h2>
@@ -82,6 +84,6 @@ export default function GuestPage({username,requestedLocale,setLocale,formatting
   </form>}
   {receipt&&!deleted&&<section className="panel guest-form"><h2 tabIndex={-1} ref={receiptHeading}>{t.arrived}</h2><BadgeStatus value={status} t={t}/><p>{t.receiptNote}</p><button disabled={busy||!online} onClick={checkReceipt}>{t.checkReceipt}</button><button disabled={busy||!online} aria-expanded={confirmDelete} aria-controls="guestDeleteConfirm" onClick={()=>setConfirmDelete(v=>!v)}>{t.deleteMyMessage}</button>{confirmDelete&&<div className="notice" id="guestDeleteConfirm"><p>{t.deletePermanent}</p><button className="primary" disabled={busy||!online} onClick={remove}>{t.confirmDelete}</button><button disabled={busy} onClick={()=>setConfirmDelete(false)}>{t.cancel}</button></div>}</section>}
   {deleted&&<section className="panel" role="status"><h2 tabIndex={-1} ref={deletedHeading}>{t.deletedTitle}</h2><p>{t.deletedNote}</p></section>}
-  <a className="guest-back" href={'/u/'+encodeURIComponent(username)+'?api=local'}>{t.backToAccount}</a></main></div>
+  <a className="guest-back" href={'/u/'+encodeURIComponent(username)+(trial?'':'?api=local')}>{t.backToAccount}</a></main></div>
 }
 function BadgeStatus({value,t}){return <p role="status"><span className="badge green">{states[value]?t[states[value]]:t.statusUnavailable}</span></p>}

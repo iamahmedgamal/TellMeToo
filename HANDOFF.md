@@ -423,3 +423,36 @@ muse/working base d9698ce; main 02c1c64 untouched. The connector DID reject
 integration, as on Kaffini) on 2026-12-27; this commit is the remaining
 34 files and the workflow stays docs-only in docs/APK-CI-PROOF.md until a
 route with workflow permission exists. Still lab, not launch, not 100%.
+
+## Update 2026-12-27 — trial link live (Ahmed asked to try the real app shape)
+Ahmed rejected HTML demos as primitive/not an application and asked for a
+trial link he can open. Live now, free tier, zero cost:
+**https://tellmetoo-trial.ahmedgamalhq.workers.dev**
+- Cloudflare Worker `tellmetoo-trial` + KV `tellmetoo-trial-assets`
+  (a1b40a62419845b8aa3a8bb6832d00f9) serving the built `web/` app shell
+  (gate/guest/feed/inbox/discover/profile/creator/admin) over the
+  in-memory synthetic lab. Source + redeploy steps: `web/trial/`.
+  The deny-all `qna-social-staging` worker was not touched.
+- Clearly labelled «نسخة تجريبية · بيانات خيالية» / "Trial version ·
+  fictional data" on gate, lab line, sidebar, guest note and title;
+  demo people named «· تجربة». No real sign-up/data/server: `/v1/*`
+  answers 404 `trial_no_api`; trial guest messages never leave the tab
+  (`web/src/trial.mjs`, explicit host or loopback `?trial=1` only);
+  guest copy says verification is simulated and real age assurance is
+  not built yet. 18+ pilot gate unchanged. Role switcher stays, labelled.
+- Fixed en route: demo usernames carry a hyphen (`nour-demo`) that the
+  real guest username contract rejects; trial client/guest screen accept
+  their own fixtures without loosening the real contract.
+- Proven: web tests 122/122 (118 + 4 trial), Vite build OK; live URL and
+  every asset 200, `/u/nour-demo?guest=1` 200, `/v1/me` honest 404,
+  noindex + CSP headers; downloaded live bytes sha256-match the build
+  file-for-file (12/12). Chromium matrix AR/EN × 320/390 × light/dark ×
+  gate/feed/inbox/profile/guest = 40 shots on the local trial surface
+  and 40 again on the downloaded live bytes under the exact trial
+  hostname: zero horizontal overflow, zero page errors, inspected.
+  (VM Chromium cannot tunnel to workers.dev through the egress proxy,
+  so live rendering proof is live-bytes + hostname mapping, plus curl
+  status/header proof against the real URL.)
+- Still NOT launch, not 100%: staging/Firebase/age assurance/moderation/
+  crisis/AI key/APK/device matrix/privacy-terms-deletion pages all remain
+  open exactly as above. Trial must never be wired to real auth/data.
