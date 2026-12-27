@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createFirebaseVerifier } from '../src/firebase-id-token.mjs';
 import { createControlledProvisioner } from './controlled-provision.mjs';
+import { scopedApi } from '../../web/src/staging-auth.mjs';
 const project='tellmetoo-controlled-test',key=randomBytes(32).toString('hex');
 const pair = await crypto.subtle.generateKey(
   { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
@@ -114,6 +115,20 @@ try{
   assert.equal(inbox[1].items[0].sender,null);assert.equal(inbox[1].items[0].text,'رسالة تجريبية خاصة');
   assert.equal((await call(t1,'/v1/inbox'))[1].items.length,0);
   assert.notEqual((await call(t2,'/v1/questions/'+id+'/publish','POST',{answer:'جواب',confirmPublic:true}))[0],200);
+ });
+ await test('actual Web staged scoped transport uses signed account tokens against local D1 core',async()=>{
+  const user1={uid:'synthetic-qa-one',getIdToken:async()=>t1},user2={uid:'synthetic-qa-two',getIdToken:async()=>t2};
+  const a1={currentUser:user1},a2={currentUser:user2};
+  const conf={apiOrigin:'https://tellmetoo-staging.example-account.workers.dev'};
+  const bridge=(url,options)=>mf.dispatchFetch('http://local.test'+url.pathname+url.search,options);
+  const web1=scopedApi(conf,a1,user1,bridge),web2=scopedApi(conf,a2,user2,bridge);
+  assert.equal((await web1.request('GET','/v1/me')).profile.username,'qa_one');
+  assert.equal((await web2.request('GET','/v1/me')).profile.username,'qa_two');
+  const question=await web1.request('POST','/v1/questions',{recipientUsername:'qa_two',text:'Synthetic browser private question',kind:'question',visibility:'private',anonymous:true,consentToPublic:false},'web-stage-qa-1');
+  const inbox=await web2.request('GET','/v1/inbox');
+  const q=inbox.items.find(x=>x.id===question.id);assert.ok(q);assert.equal(q.sender,null);
+  assert.ok(!(await web1.request('GET','/v1/inbox')).items.some(x=>x.id===question.id));
+  web1.close();await assert.rejects(web1.request('GET','/v1/inbox'),/session_ended/);
  });
  await test('local suspension and revocation prevent reprovision; deletion cannot revive immutable approval',async()=>{
   const mapping=await db.prepare("SELECT uid FROM firebase_identities WHERE firebase_uid='synthetic-qa-one'").first();
