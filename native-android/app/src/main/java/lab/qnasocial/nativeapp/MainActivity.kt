@@ -83,7 +83,6 @@ private fun Copy.role(role:String)=when(role){
                             BrandLockup(c.t("مختبر داخلي","Internal lab"),modifier=Modifier.weight(1f))
                             TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=80.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("English","العربية"))}
                         }
-                        BrandThemeControl(themeMode,arabic,{themeMode=themeMode.next()})
                         EditorialIntro(c.t("اسأل براحتك.","Ask freely."),c.t("الأسئلة العامة منفصلة عن المصارحات الخاصة. اللي خاص يفضل خاص.","Public questions and private confessions stay separate."))
                         HorizontalDivider()
                         Text(c.t("مختبر داخلي فقط. الأدوار في هذه الصفحة اصطناعية ومخزنة محلياً.","Internal lab only. Roles on this screen are synthetic and local."),style=MaterialTheme.typography.bodyMedium)
@@ -103,8 +102,6 @@ private fun Copy.role(role:String)=when(role){
                             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=16.dp,vertical=6.dp)){
                                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
                                     BrandLockup(c.t("نسخة داخلية","Internal lab"),modifier=Modifier.weight(1f))
-                                    TextButton(onClick={arabic=!arabic},modifier=Modifier.heightIn(min=48.dp).widthIn(min=48.dp).semantics { contentDescription=c.t("Switch to English","التبديل للعربية") }){Text(c.t("EN","عربي"))}
-                                    BrandThemeControl(themeMode,arabic,{themeMode=themeMode.next()})
                                 }
                                 Text(c.title(tab),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
                                 Text(c.role(user)+" · "+c.t("بيانات اصطناعية فقط","Synthetic data only"),style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
@@ -129,8 +126,17 @@ private fun Copy.role(role:String)=when(role){
                                     Tab.FEED -> FeedScreen(store,user,c,version,change)
                                     Tab.INBOX -> if(user==LabStore.MODERATOR) ModerationScreen(store,c,version,change) else InboxScreen(store,user,c,version,change)
                                     Tab.CREATE -> CreatorScreen(store,user,c,version,change)
-                                    Tab.PROFILE -> ProfileScreen(store,user,c,version,change) {
-                                        store.confirmAdult(user,false);actor=null;accepted=false;error=null
+                                    Tab.PROFILE -> {
+                                        var settingsOpen by rememberSaveable { mutableStateOf(false) }
+                                        if(settingsOpen){
+                                            TextButton(onClick={settingsOpen=false},modifier=Modifier.heightIn(min=48.dp)){Text(c.t("رجوع للحساب","Back to profile"))}
+                                            BrandPreferences(themeMode,arabic,{themeMode=themeMode.next()},{arabic=!arabic})
+                                        }else{
+                                            TextButton(onClick={settingsOpen=true},modifier=Modifier.heightIn(min=48.dp)){Text(c.t("الإعدادات","Settings"))}
+                                            ProfileScreen(store,user,c,version,change) {
+                                                store.confirmAdult(user,false);actor=null;accepted=false;error=null
+                                            }
+                                        }
                                     }
                                 }
                             }

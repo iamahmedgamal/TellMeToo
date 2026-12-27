@@ -53,7 +53,7 @@ assert 'SYSTEM->LIGHT;LIGHT->DARK;DARK->SYSTEM' in src
 assert 'contentDescription="TellMeToo"' in src and 'Appearance:' in src and 'المظهر:' in src
 for s in (main,debug):
     assert 'BrandTheme(themeMode)' in s and 'BrandThemeMode.SYSTEM' in s
-    assert 'BrandLockup(' in s and 'BrandThemeControl(' in s
+    assert 'BrandLockup(' in s and 'BrandPreferences(' in s
     assert 'brandActionColors()' in s
 assert 'Synthetic' in main and 'Synthetic' in debug
 print('PASS brand contrast, manifest, resource XML, shared motif, localized internal label and system theme source checks')

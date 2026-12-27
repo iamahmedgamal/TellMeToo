@@ -118,8 +118,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                         TextButton(onClick=back,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("رجوع","Back"))}
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
-                        BrandThemeControl(themeMode,arabic,{themeMode=themeMode.next()})
-                        TextButton(onClick={arabic=!arabic;notice=null;error=null},enabled=!busy,modifier=Modifier.heightIn(min=48.dp).widthIn(min=48.dp).semantics { contentDescription=tr("Switch to English","التبديل للعربية") }){Text(tr("English","العربية"))}
+                        if(session==null)TextButton(onClick={arabic=!arabic;notice=null;error=null},enabled=!busy,modifier=Modifier.heightIn(min=48.dp).widthIn(min=48.dp).semantics { contentDescription=tr("Switch to English","التبديل للعربية") }){Text(tr("English","العربية"))}
                     }
                     LocalStatus(tr("مختبر داخلي - الخادم 127.0.0.1:8182 فقط. استخدم رموز الحسابات الاصطناعية، ولا تدخل بيانات حقيقية.","Internal lab - 127.0.0.1:8182 only. Synthetic fixture tokens only; no real data."),false)
                     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -171,6 +170,9 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                         key(me.profile.id,tab){
                             when(tab){
                                 WireTab.PROFILE->{
+                                    var preferences by rememberSaveable { mutableStateOf(false) }
+                                    TextButton(onClick={preferences=!preferences},modifier=Modifier.heightIn(min=48.dp)){Text(if(preferences)tr("إخفاء الإعدادات","Hide settings") else tr("الإعدادات","Settings"))}
+                                    if(preferences){BrandPreferences(themeMode,arabic,{themeMode=themeMode.next()},{arabic=!arabic;notice=null;error=null});HorizontalDivider()}
                                     SectionHeading(tr("تعديل الصفحة","Edit profile"),tr("تغييرات الصفحة تتراجع على الخادم المحلي.","Profile changes are reviewed by the local server."))
                                     var name by remember(me.profile.displayName){mutableStateOf(me.profile.displayName)}
                                     var bio by remember(me.profile.bio){mutableStateOf(me.profile.bio)}
@@ -226,7 +228,30 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                 }
                                 WireTab.SEND->{
                                     SectionHeading(tr("ابعت سؤال أو مصارحة","Ask or share privately"),tr("الخصوصية اختيارك؛ النشر محتاج موافقة ومراجعة.","Privacy is your choice; publication needs consent and review."))
-                                    var recipient by remember{mutableStateOf("lab_creator")}
+                                    var recipient by remember{mutableStateOf("")}
+                                    var searchInput by remember{mutableStateOf("")}
+                                    var searchedPrefix by remember{mutableStateOf("")}
+                                    var found by remember{mutableStateOf<Page<PublicIdentity>?>(null)}
+                                    var searchInvalid by remember{mutableStateOf(false)}
+                                    OutlinedTextField(searchInput,{if(it.length<=25){searchInput=it;searchInvalid=false}},label={Text(tr("ابحث باسم المستخدم","Search by username"))},modifier=Modifier.fillMaxWidth(),enabled=!busy,isError=searchInvalid)
+                                    Button(colors=brandActionColors(),enabled=!busy,onClick={
+                                        val prefix=runCatching{normalizeHandlePrefix(searchInput)}.getOrNull()
+                                        if(prefix==null||prefix.isEmpty()){searchInvalid=true;found=null}else{
+                                            found=null;searchedPrefix=prefix;request{found=withContext(Dispatchers.IO){client.discover(prefix)}}
+                                        }
+                                    },modifier=Modifier.heightIn(min=48.dp)){Text(tr("بحث","Search"))}
+                                    if(searchInvalid)LocalStatus(tr("اكتب حرفين إنجليزي أو أكتر.","Enter at least 2 Latin characters, digits or underscores."),true)
+                                    found?.let{results->
+                                        if(results.items.isEmpty())Text(tr("مفيش حساب مطابق.","No matching accounts."))
+                                        results.items.forEach{p->
+                                            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
+                                                Column(Modifier.weight(1f)){Text(p.displayName,fontWeight=FontWeight.Bold);Text("@"+p.username)}
+                                                TextButton(onClick={recipient=p.username},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("اختار","Select"))}
+                                            }
+                                            HorizontalDivider()
+                                        }
+                                        results.nextCursor?.let{cursor->OutlinedButton(onClick={request{val more=withContext(Dispatchers.IO){client.discover(searchedPrefix,cursor)};if(more.nextCursor==cursor)throw ProtocolError();found=Page((results.items+more.items).distinctBy{it.username},more.nextCursor)}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("المزيد","More"))}}
+                                    }
                                     var text by remember{mutableStateOf("")}
                                     var privateMode by remember{mutableStateOf(false)}
                                     var consent by remember{mutableStateOf(false)}

@@ -25,7 +25,8 @@ internal fun validHiddenWord(word:String):Boolean =
         word.codePoints().allMatch{cp->Character.getType(cp) !in setOf(Character.CONTROL.toInt(),Character.FORMAT.toInt(),Character.SURROGATE.toInt(),Character.PRIVATE_USE.toInt())}
 private val blockTokenPattern=Regex("[a-f0-9]{64}")
 data class Session(val profile:Profile,val role:String,val settings:Settings,val profilePending:Boolean)
-data class PublicProfile(val profile:Profile,val acceptQuestions:Boolean,val allowAnonymous:Boolean,val allowGuest:Boolean,val following:Boolean)
+data class PublicIdentity(val username:String,val displayName:String,val avatar:String,val bio:String)
+data class PublicProfile(val profile:PublicIdentity,val acceptQuestions:Boolean,val allowAnonymous:Boolean,val allowGuest:Boolean,val following:Boolean)
 enum class Kind(val wire:String){ QUESTION("question"), CONFESSION("confession") }
 enum class Visibility(val wire:String){ PUBLIC("public"), PRIVATE("private") }
 data class QuestionDraft(val recipientUsername:String,val text:String,val kind:Kind,val visibility:Visibility,val anonymous:Boolean,val consentToPublic:Boolean,val eventId:String?=null)
@@ -60,6 +61,17 @@ private fun query(cursor:String?,limit:Int):String{
 }
 private fun session(o:JSONObject)=Session(profile(o.getJSONObject("profile")),o.getString("role"),settings(o.getJSONObject("settings")),o.getBoolean("profilePending"))
 private fun profile(o:JSONObject)=Profile(o.getString("id"),o.getString("username"),o.getString("displayName"),o.getString("avatar"),o.getString("bio"))
+private fun publicIdentity(o:JSONObject):PublicIdentity{
+    if(o.keysSet()!=setOf("username","displayName","avatar","bio"))throw ProtocolError()
+    return PublicIdentity(o.getString("username"),o.getString("displayName"),o.getString("avatar"),o.getString("bio"))
+}
+fun normalizeHandlePrefix(raw:String):String {
+    val trimmed=raw.trim()
+    require(trimmed!="@")
+    val prefix=trimmed.removePrefix("@").lowercase(java.util.Locale.ROOT)
+    require(prefix.isEmpty()||prefix.matches(Regex("[a-z0-9_]{2,24}")))
+    return prefix
+}
 private fun author(o:JSONObject)=PublicAuthor(o.getString("username"),o.getString("displayName"))
 private fun settings(o:JSONObject)=Settings(o.getBoolean("allowAnonymous"),o.getBoolean("allowGuest"),o.getBoolean("acceptQuestions"))
 private fun recipientSafety(o:JSONObject):RecipientSafety {
@@ -142,7 +154,7 @@ class WireApi(private val transport:Transport,private val getToken:()->String?){
     }
     fun deleteAccount(confirmation:String,key:String):AccountDeletion=call("POST","me/delete",json("confirmation" to confirmation),key).let{AccountDeletion(it.getBoolean("deleted"),it.getInt("messagesDeleted"))}
     fun profile(username:String,authenticated:Boolean=true):PublicProfile=call("GET","profiles/"+segment(username),auth=authenticated).let{
-        PublicProfile(lab.qnasocial.wire.profile(it.getJSONObject("profile")),it.getBoolean("acceptQuestions"),it.getBoolean("allowAnonymous"),it.getBoolean("allowGuest"),it.getBoolean("following"))
+        PublicProfile(publicIdentity(it.getJSONObject("profile")),it.getBoolean("acceptQuestions"),it.getBoolean("allowAnonymous"),it.getBoolean("allowGuest"),it.getBoolean("following"))
     }
     fun updateProfile(value:Profile,key:String):String=call("PATCH","me/profile",json("username" to value.username,"displayName" to value.displayName,"avatar" to value.avatar,"bio" to value.bio),key).getString("status")
     fun updateSettings(value:Settings,key:String):Settings=settings(call("PATCH","me/settings",json("allowAnonymous" to value.allowAnonymous,"allowGuest" to value.allowGuest,"acceptQuestions" to value.acceptQuestions),key))
@@ -163,7 +175,7 @@ class WireApi(private val transport:Transport,private val getToken:()->String?){
     fun feed(cursor:String?=null,limit:Int=20):Page<PublicAnswer> = page(call("GET","feed"+query(cursor,limit)),::publicAnswer)
     fun answers(username:String,cursor:String?=null,limit:Int=20):Page<PublicAnswer> = page(call("GET","profiles/"+segment(username)+"/answers"+query(cursor,limit)),::publicAnswer)
     fun guestAnswers(username:String,adultProof:String,cursor:String?=null,limit:Int=20):Page<PublicAnswer> = page(call("GET","profiles/"+segment(username)+"/answers"+query(cursor,limit),auth=false,adultGuestProof=adultProof),::publicAnswer)
-    fun discover(prefix:String,cursor:String?=null,limit:Int=20):Page<Profile> = page(call("GET","discover"+query(cursor,limit)+"&prefix="+URLEncoder.encode(prefix,"UTF-8"))){lab.qnasocial.wire.profile(it)}
+    fun discover(prefix:String,cursor:String?=null,limit:Int=20):Page<PublicIdentity> = page(call("GET","discover"+query(cursor,limit)+"&prefix="+URLEncoder.encode(normalizeHandlePrefix(prefix),"UTF-8")),::publicIdentity)
     fun publish(id:String,answer:String,confirmPublic:Boolean,key:String):Submission=call("POST","questions/"+segment(id)+"/publish",json("answer" to answer,"confirmPublic" to confirmPublic),key).let{Submission(it.getString("id"),it.getString("status"))}
     fun reject(id:String,key:String){call("POST","questions/"+segment(id)+"/reject",JSONObject(),key)}
     fun react(id:String,reaction:String,key:String){call("POST","questions/"+segment(id)+"/react",json("reaction" to reaction),key)}
