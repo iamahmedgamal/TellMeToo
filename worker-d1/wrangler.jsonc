@@ -1,0 +1,56 @@
+{
+  // TellMeToo production Worker — TEMPLATE with placeholders.
+  // Replace every <...> / all-zero id from the private inventory before any
+  // deploy; never commit real account/database ids or secret values here.
+  // Secrets are set only via `wrangler secret put` (see README env contract):
+  //   QNA_KEY, AI_TRIAGE_API_KEY (only if AI is enabled)
+  // This config alone does not authorise a deploy: staging/production go is
+  // Ahmed's separate decision (docs/STAGING-GATES-CHECKLIST.md).
+  "name": "tellmetoo-worker",
+  "account_id": "00000000000000000000000000000000",
+  "main": "src/index.mjs",
+  "compatibility_date": "2025-08-01",
+  // No public *.workers.dev URL and no preview URLs: private by default.
+  // Add a custom-domain route only as its own approved step, e.g.
+  //   "routes": [{ "pattern": "api.<approved-domain>", "custom_domain": true }]
+  "workers_dev": false,
+  "preview_urls": false,
+  // Logs off: request URLs can carry receipt/OBS capability tokens and must
+  // never land in a log pipeline. Revisit only with redaction proven.
+  "observability": { "enabled": false },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "<PRODUCTION_D1_NAME>",
+    "database_id": "00000000-0000-0000-0000-000000000000",
+    "migrations_dir": "migrations"
+  }],
+  "vars": {
+    "QNA_ENVIRONMENT": "production",
+    // Lane B auth contract: exact value, no lab mode at this entry.
+    "TELLMETOO_AUTH_MODE": "firebase-staging",
+    "QNA_VERSION": "<release-version>",
+    // Plain variable, not a secret. The verifier pins iss/aud to this exact
+    // project; a wrong value fails closed (401), never open.
+    "FIREBASE_PROJECT_ID": "<firebase-project-id>",
+    // Exact browser origins, comma-separated, https only. No wildcard.
+    // Leave empty for native-only; add the web app + OBS overlay origins.
+    "QNA_CORS_ORIGINS": "",
+    // Cron starts in dry-run (counts only). Flip to "0" only after a dry-run
+    // tick is reviewed. AI stays off until a free-tier key is set as secret.
+    "QNA_CRON_DRY_RUN": "1",
+    "QNA_CRON_BATCH": "200",
+    "QNA_CRON_AI_BATCH": "10",
+    "AI_TRIAGE_ENABLED": "0",
+    "AI_TRIAGE_URL": "",
+    "AI_TRIAGE_MODEL": "",
+    "AI_TRIAGE_DAILY_LIMIT": "200"
+    // AI_TRIAGE_INCLUDE_PRIVATE stays unset: private/filtered text never
+    // leaves for a provider without Ahmed's explicit opt-in.
+    // QNA_LOCAL_* lab variables must NEVER appear here; the entry rejects
+    // the whole config if they do.
+  },
+  // One hourly tick: retention sweep, queue ageing, AI/rule triage.
+  // Workers Free allows 5 cron triggers per ACCOUNT (shared with other
+  // apps) — count existing triggers before enabling this one.
+  "triggers": { "crons": ["0 * * * *"] }
+}

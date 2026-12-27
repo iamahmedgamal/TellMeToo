@@ -569,3 +569,60 @@ button.primary:disabled{opacity:1;background:var(--badge-bg);color:var(--muted);
    block padding so ascenders/descenders are not clipped by neighbours. */
 html[lang="ur"] a{text-underline-offset:7px}
 html[lang="ur"] h1,html[lang="ur"] h2{padding-block:.14em}
+
+/* Round-6 lane C visual defects (own Chromium shots 320/390/1280,
+   AR/EN/DE/UR light+dark; cobalt identity + safety copy preserved).
+   1) Lab chrome dominated every app screen: four boxed selects/buttons
+      (role, sign-out, theme, language) plus tagline eyebrow + lab line
+      filled the top third at 320 before any content. Eyebrow removed in
+      JSX (tagline stays on the gate); header/sidebar controls are now
+      quiet text controls — same 48px targets, same labels, no boxes.
+   2) Feed hero stack (eyebrow+heading+line+big primary) repeated what
+      "Latest answers" already says; one quiet safety line + quiet
+      find-people action now (safety wording kept, merged).
+   3) Desktop rail was manifesto filler starting 96px down; eyebrow cut
+      in JSX, rail aligns with content, safety text unchanged.
+   4) Discover bio (Arabic, dir=auto) right-aligned away from the name/
+      handle in LTR screens; bio now aligns to the row start.
+   5) Inbox quiet actions spread as a sparse 2x2 grid at 320; they now
+      pack from the start like post actions.
+   6) Focus: picker outlines were 2px vs 3px everywhere else; dock
+      focus ring clipped by the fixed bar — inset ring there. */
+.top-actions .theme-choice,.top-actions .language-picker,
+.guest-top .theme-choice,.guest-top .language-picker{
+ background:transparent;border-color:transparent;color:var(--muted)}
+.top-actions .theme-choice:hover,.top-actions .language-picker:hover,
+.guest-top .theme-choice:hover,.guest-top .language-picker:hover{background:var(--button-hover)}
+.top-actions select,.guest-top select{font-size:14px;font-weight:650;color:var(--muted)}
+.theme-choice:focus-within,.language-picker:focus-within{outline:3px solid var(--focus);outline-offset:2px}
+.sidebar-bottom select{background:transparent;border-color:transparent;color:var(--muted);font-weight:650}
+.sidebar-bottom select:hover{background:var(--button-hover)}
+.sidebar-bottom button{border-color:transparent;background:transparent;color:var(--muted);font-weight:650}
+.sidebar-bottom button:hover{background:var(--button-hover);color:var(--ink)}
+.labline{margin-block:2px 14px}
+.feed-note{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-block-end:4px}
+.feed-note p{color:var(--muted);font-size:14px;margin:0;flex:1 1 220px;min-width:0}
+.feed-note button{flex:none}
+.rail{padding-top:34px}
+.rail-box h3{font-size:16.5px}
+[dir=ltr] .person p,[dir=ltr] .person strong{text-align:left}
+[dir=rtl] .person p,[dir=rtl] .person strong{text-align:right}
+.inbox-section .actions{justify-content:flex-start;gap:2px}
+.inbox-section .actions button{flex:0 1 auto}
+@media(max-width:680px){
+ .main{padding-block-start:14px}
+ .sidebar-bottom select{max-width:96px}
+ .inbox-section .actions button{flex:0 1 auto;padding-inline:10px}
+ .sidebar nav button:focus-visible{outline-offset:-3px}
+}
+@media(max-width:350px){
+ .inbox-section .actions button{flex:0 1 auto;padding-inline:8px}
+ .top-actions select{max-width:96px}
+}
+/* Lane C re-review of after-shots: Refresh was the last boxed secondary
+   action; role select chevron floated far from its label. */
+.section-title>button{border-color:transparent;background:transparent;color:var(--muted);font-weight:650}
+.section-title>button:hover{background:var(--button-hover);color:var(--ink)}
+.sidebar-bottom select{width:auto;max-width:100%;justify-self:start;padding-inline:8px}
+.sidebar-bottom button{justify-self:start;padding-inline:8px}
+@media(max-width:680px){.sidebar-bottom button{justify-self:auto}}

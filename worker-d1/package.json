@@ -1,20 +1,26 @@
 {
-  "name": "qna-worker-lab",
-  "version": "1.0.0",
-  "description": "Local-only synthetic Cloudflare D1 Q&A core",
-  "main": "index.js",
+  "author": "",
+  "description": "TellMeToo Cloudflare Worker + D1 core (synthetic lab mode and production entrypoint)",
+  "devDependencies": {
+    "miniflare": "5.20261217.1",
+    "wrangler": "4.177.0"
+  },
   "directories": {
     "test": "test"
   },
-  "scripts": {
-    "test": "node --test test/*.test.mjs"
-  },
   "keywords": [],
-  "author": "",
   "license": "ISC",
-  "type": "commonjs",
-  "devDependencies": {
-    "miniflare": "5.20261217.1"
+  "main": "src/index.mjs",
+  "name": "tellmetoo-worker-d1",
+  "private": true,
+  "scripts": {
+    "db:migrations:list": "wrangler d1 migrations list DB",
+    "db:migrations:list:remote": "wrangler d1 migrations list DB --remote",
+    "deploy:dry-run": "wrangler deploy --dry-run --outdir .wrangler-dry-run",
+    "dev": "wrangler dev",
+    "test": "node --test test/*.test.mjs",
+    "test:prod": "node --test test/production-entry.test.mjs"
   },
-  "private": true
+  "type": "module",
+  "version": "1.0.0"
 }

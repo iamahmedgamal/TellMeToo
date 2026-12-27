@@ -336,3 +336,90 @@ long non-EN fallback notices remain the top visual debts.
   AI cron batch hard cap 10/tick. Still lab, not launch: production Worker
   entrypoint + identity mapping, Firebase/age/moderation/crisis-local/AI-key/
   cron-slot decisions and hosted evidence remain open (see staging checklist).
+
+## Lane B Firebase identity wiring readiness (2026-12-27, local patch, coordinator integrates)
+Base `d9698ce` muse/working, main `02c1c64` untouched, NOT pushed by lane.
+Env contract implemented in the verifier itself (`parseAuthEnv`,
+`requireFirebaseStagingEnv`, `createFirebaseVerifierFromEnv`,
+`AuthConfigError` in `auth-verifier/auth/firebase-id-token.ts`, fixture copy
+re-synced byte-identical): no default mode, staging rejects fictional/demo
+project + synthetic flag + fixture JWK, lab rejects a real project,
+canonical integer skew/lifetime, errors never echo values. Worker auth
+error mapping now keeps boundary codes distinct (revocation-unavailable→503
+`auth_unavailable`, fresh-auth-required→401 `fresh_auth_required`; keys stay
+503 `identity_keys_unavailable`). Docs repaired: auth README duplicated
+integration snippet/Test paragraphs de-duplicated + env table; staging
+checklist gained §1A exact Ahmed steps (project creation is his account,
+Spark/no-billing, Google-only, no service-account key, exact vars/secret
+handling), env-contract smoke cases, stale revocation contradiction fixed,
+truncated §5 go/no-go completed. Proven: auth 113/113 (102+11 env),
+worker firebase 10/10 (incl. drift guard + mapping matrix). Backend
+untouched; fresh-auth parity code-read only here (no cryptography env on
+this lane, coordinator's 328/328 on base stands). Still owed: staging
+entrypoint module calling the contract, production identity mapping,
+real Firebase project/age/moderation gates — nothing live, no credentials.
+
+## Integrator round 7 (2026-12-27) — lanes A+B+C+D+F integrated, E not deployed
+Base `d9698ce` muse/working; `main` `02c1c64` untouched. NOT 100%, not a
+launch, nothing deployed, no real account/data/credentials anywhere.
+- A prod Worker: `worker-d1/src/index.mjs` default-only entry +
+  `src/production.mjs` (healthz names-only, exact-origin CORS, stable errors,
+  cron) + `src/firebase-id-token.mjs` generated verifier + migration `0008`
+  `firebase_identities` + placeholder `wrangler.jsonc` (workers_dev/preview
+  off, observability off, hourly cron dry-run default) + `.dev.vars.example`
+  names only. Production mode: Firebase JWT only, synthetic/fixture/guest-cap
+  rejected, unknown UID 401 (no auto-provisioning), mixed lab vars = down.
+- B Firebase: env contract in the verifier + distinct Worker error mapping
+  (revocation→503 `auth_unavailable`, fresh-auth→401 `fresh_auth_required`,
+  keys→503 `identity_keys_unavailable`) merged into A's `worker.mjs` auth path
+  (the one real patch conflict; both prod gate and mapping preserved).
+  Integrator also regenerated `src/firebase-id-token.mjs` from B's updated TS
+  (drift guard caught it) and wired B's contract into A's entry:
+  `validateProductionEnv` now requires `TELLMETOO_AUTH_MODE=firebase-staging`
+  exactly, rejects example/demo project + `FIXTURE_PUBLIC_JWK`, validates
+  skew/lifetime; verifier built with contract values. This closes B's
+  "staging entrypoint calling the contract" item — code only, still no real
+  Firebase project.
+- C visual: quiet header/sidebar controls, feed hero stack → one safety line,
+  rail eyebrow cut, DE fallback notice shortened, focus/bio/inbox fixes;
+  cobalt identity + safety copy preserved. No new screenshots this round.
+- D backend env: `env_config.py` fail-closed (`TELLMETOO_ENV=lab` explicit,
+  non-lab refused before DB/socket, weak/placeholder `QNA_LAB_KEY` refused,
+  AI URL public-HTTPS only, malformed knobs refuse), `.env.example`,
+  bounded retention sweep, extra indexes. `DEBUG-WIRE-RUNBOOK.md` step 2 now
+  carries `TELLMETOO_ENV=lab` so the runbook still starts the backend.
+  Integrator fix: backend `Signed.verify` now requires canonical base64url
+  (re-encode equality) — a last-char cursor tamper could previously decode
+  to identical signature bytes (unused padding bits) and pass; that flake
+  failed 1/341 on first integrator run, targeted + full rerun green after.
+- F APK: no APK built, no native compile proven (VM has no JDK/SDK/Gradle).
+  Summary in `docs/APK-CI-PROOF.md`; proposed free CI
+  `.github/workflows/android-debug.yml` added (static guards +
+  `:core:contractCheck` + `:app:assembleDebug` + hash/artifact). First CI
+  run is the real compile gate. Release variant stays disabled, no release
+  signing, lab applicationId — Ahmed decisions owed (final ID, key custody).
+- E staging: NOT deployed. Blockers unchanged: no real Firebase project
+  (Ahmed account step, checklist §1A), no staging Cloudflare inventory/D1/
+  secrets, age assurance, ≥2 moderators + SLA, crisis contacts, AI key +
+  cron-slot count on shared account, hosted quota evidence. Staging gates
+  per `docs/STAGING-GATES-CHECKLIST.md`; go is Ahmed's separate decision.
+Proven on this integrated tree (VM, synthetic only): web 118/118,
+auth 113/113, worker 137/137 (incl. production-entry 14/14, firebase 10/10),
+backend 341/341 full discovery, `wrangler deploy --dry-run` pass
+(116.98 KiB / gzip 30.97 KiB, uploads nothing).
+Remains / Ahmed decisions: staging go + Firebase project creation, age
+proof, moderation roster/SLA, crisis contacts, AI key/cron slot, final
+Android applicationId + release key custody, real screenshots re-shoot
+(320/390/1280 AR/EN/DE/UR), native CI first run + device matrix,
+native-speaker review, privacy/terms/deletion live pages, account
+provisioning flow (unknown UID currently 401 by design), guest age-proof
+issuer. Lab copy/role switcher/localhost must never ship.
+
+## Push approval (2026-12-27)
+Ahmed approved verbatim 2026-12-27 09:59 Africa/Cairo: push+publish Kaffini
+and push TellMeToo, verify live, continue work. This commit is round 7 on
+muse/working base d9698ce; main 02c1c64 untouched. The connector DID reject
+.github/workflows/android-debug.yml (403 Resource not accessible by
+integration, as on Kaffini) on 2026-12-27; this commit is the remaining
+34 files and the workflow stays docs-only in docs/APK-CI-PROOF.md until a
+route with workflow permission exists. Still lab, not launch, not 100%.

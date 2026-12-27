@@ -1,9 +1,12 @@
 # TellMeToo — auth staging wiring checklist (readiness only, nothing performed)
 
-Status at this checkpoint (`d871e33`): the verifier in
-`auth/firebase-id-token.ts` is source-only and synthetic-tested (102/102,
-`node --test auth/firebase-id-token.test.mjs`, Node 24, no dependencies;
-re-run 2026-12-27 staging-prep). No Firebase
+Status at this checkpoint (`d9698ce`): the verifier in
+`auth/firebase-id-token.ts` is source-only and synthetic-tested (113/113:
+102 verifier + 11 env-contract, `node --test auth/firebase-id-token.test.mjs
+auth/env-contract.test.mjs`, Node 24, no dependencies; re-run 2026-12-27
+lane B). The env contract (`parseAuthEnv`/`requireFirebaseStagingEnv`) is
+implemented and tested; the staging Worker entrypoint that calls it is not
+written yet (see §4). No Firebase
 project has been registered, no provider enabled, no Worker deployed, no real
 account created. This checklist is the exact sequence for wiring it to a
 staging environment later. Every step needs Ahmed's explicit go-ahead for
@@ -51,6 +54,66 @@ generate a service-account key during these steps, decline: nothing in this
 checklist needs one. FCM server sending is a later, separately approved
 step with its own scoped credential.
 
+## 1A. Exact Ahmed steps (his account; Muse must not create accounts)
+
+Project creation and every console action below are Ahmed's, in his own
+Google/Cloudflare accounts. Muse prepares values and verifies results;
+Muse does not create the project, accept terms, or hold his credentials.
+Stop and report if any screen asks for a billing account, Blaze upgrade,
+Identity Platform upgrade, or payment method — none is needed or allowed
+(zero-cost invariant).
+
+Firebase console, in order:
+1. Create a NEW project dedicated to TellMeToo staging (not Rafeeq, not a
+   personal project). Name it recognisably (e.g. TellMeToo Staging); the
+   generated project ID is value 1 — copy it exactly, it cannot be renamed
+   later. Decline Google Analytics for this project (less data, nothing
+   here needs it).
+2. Confirm the plan shows Spark ($0) and no billing account is attached
+   (project settings / usage page). If it offers Blaze, decline.
+3. Authentication → Get started → Sign-in method: enable Google ONLY.
+   Set the project support email (value 3) when asked. Do not enable
+   email/password, phone, anonymous or any other provider.
+4. Authentication → Settings → Authorized domains: keep the default
+   `*.firebaseapp.com`/`*.web.app` entries, add the exact staging web
+   origin host (value 6/7). No wildcards, no unrelated domains.
+5. Project settings → Your apps: register the Web app (nickname
+   TellMeToo Staging Web; no Firebase Hosting setup needed) and copy the
+   config object (apiKey/authDomain/projectId/appId) to the private
+   channel. Register the Android app with the exact staging application
+   ID (value 4) and the SHA-1/SHA-256 fingerprints (value 5); download
+   `google-services.json` and hand it over privately — it goes into the
+   native staging build only.
+   Fingerprints for a debug keystore, run where that keystore lives:
+   `keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey`
+   (default password `android`); copy the SHA1 and SHA256 lines exactly.
+   Release fingerprints are a later, separate step — do not register them now.
+6. Do NOT create a service-account key (Project settings → Service
+   accounts → Generate new private key): verification uses Google's
+   public JWKS and needs no key. If any guide says otherwise, stop.
+7. Prepare 2 controlled test Google accounts (value 8) that are not real
+   users' accounts; their names/emails stay in the private channel.
+8. Hand back privately, in one message: project ID (1), Spark/no-billing
+   confirmation (2), support email (3), Android application ID (4),
+   fingerprints (5), staging origin (6), authorized domains as set (7),
+   test accounts (8), web config object, `google-services.json`.
+   Nothing secret is in that list; still keep it out of commits/screenshots
+   because it is the resource inventory.
+
+Cloudflare side (also Ahmed's account, when the Worker lane is ready):
+9. Set plain vars on the staging Worker exactly:
+   `TELLMETOO_AUTH_MODE=firebase-staging`,
+   `FIREBASE_PROJECT_ID=<value 1>`, optionally
+   `FIREBASE_CLOCK_SKEW_SECONDS=60` and
+   `FIREBASE_MAX_TOKEN_LIFETIME_SECONDS=3900` (defaults if unset).
+   Ensure `QNA_LOCAL_SYNTHETIC_ONLY` and `FIXTURE_PUBLIC_JWK` are NOT set
+   on staging — the env contract refuses to serve (503) if they are.
+10. The Worker's digest key is a secret, set only via
+    `wrangler secret put QNA_LOCAL_KEY` with a fresh 64-hex-character
+    random value generated at that moment (never the lab key, never in
+    chat/repo/screenshot). Rotating it invalidates stored digests, so it
+    is set once before first sign-in and recorded only in the secret store.
+
 ## 2. Wiring sequence (in order; stop at any failed gate)
 
 1. **Confirm the ground.** Re-read `docs/STAGING-SETUP.md`; confirm the
@@ -65,15 +128,16 @@ step with its own scoped credential.
    no phone/SMS, no anonymous, no email/password, no Identity Platform
    upgrade. The verifier + Worker accept `provider === 'google.com'` only;
    enabling another provider would create identities the backend rejects.
-4. **Worker configuration.** The Worker lane sets the project ID from server
-   configuration (proposed plain variable `FIREBASE_PROJECT_ID`, value 1;
-   it is not a secret and needs no secret binding) and constructs the
-   verifier once per isolate:
-   `createFirebaseVerifier({ projectId: env.FIREBASE_PROJECT_ID, clockSkewSeconds: 60 })`.
-   Missing/empty/mismatched configuration must fail closed (503
-   `auth_unavailable`), never fall back to `example-qna-staging` or to
-   synthetic tokens. The synthetic-token path and the fixture identity
-   table must be unreachable in staging (see §4).
+4. **Worker configuration (env contract, implemented).** The staging
+   entrypoint (not yet written, §4) must call
+   `requireFirebaseStagingEnv(env)` at startup/cold start and build the
+   verifier with `createFirebaseVerifierFromEnv(env)` — plain vars exactly
+   as in §1A step 9. Missing/empty/mismatched configuration, the fictional
+   `example-qna-staging`, a `demo-*` project, or a leftover synthetic flag
+   / fixture JWK binding all throw `AuthConfigError` and the entrypoint
+   answers 503 `auth_unavailable` to every request: never a fallback
+   project, never synthetic tokens in staging. Contract + tests:
+   `auth/firebase-id-token.ts` (`parseAuthEnv`), `auth/env-contract.test.mjs`.
 5. **Identity mapping before first sign-in.** The production mapping table
    (§4) must exist with its unique constraints before any test account signs
    in, so the first login exercises the real create-or-load path: pending
@@ -124,6 +188,10 @@ step with its own scoped credential.
    - sign-out clears that client only; the other client keeps working;
    - JWKS endpoint unreachable (simulated) → 503 `auth_unavailable`, never
      a silent pass and never acceptance of an expired cached key;
+   - env contract: staging Worker with mode unset, project set to
+     `example-qna-staging`, or `QNA_LOCAL_SYNTHETIC_ONLY` left set → 503
+     `auth_unavailable` on every route including `/v1/me`, no synthetic
+     token accepted;
    - private confession stays recipient-only across both test accounts;
      guest cannot impersonate an account.
 9. **Abuse controls before any wider pilot.** Cloudflare edge rate limit on
@@ -173,14 +241,17 @@ caller's `assertAuthNotRevoked` cutoff and `assertFreshAuth` gate.
   protected route — the local Worker already enforces
   `tokens_valid_after_ms` (migration `0006`) in `Store.auth`, so staging
   inherits the behaviour once the production table carries the column;
-  `assertFreshAuth`
-  before deletion/export/admin; synthetic-token auth path compiled or
-  configured out of staging/production, fail-closed if configuration is
-  missing.
-  `assertAuthNotRevoked` on every protected route (revocation is NOT wired
-  yet); synthetic-token auth path compiled or configured out of
-  staging/production, fail-closed if configuration is missing. The Python
-  backend mirrors the same route set/window/error for its synthetic tokens.
+  `assertFreshAuth` before deletion/export/admin (already enforced in the
+  fixture assembly); staging entrypoint module that calls
+  `requireFirebaseStagingEnv` + `createFirebaseVerifierFromEnv` and refuses
+  synthetic tokens (`syntheticTokensAllowed:false`), fail-closed 503 on
+  `AuthConfigError`; Worker error mapping already keeps the boundary codes
+  distinct (`keys-unavailable`→503 `identity_keys_unavailable`,
+  `revocation-unavailable`→503 `auth_unavailable`,
+  `fresh-auth-required`→401 `fresh_auth_required`, tested in
+  `worker-d1/test/firebase.test.mjs`). The Python backend mirrors the same
+  fresh-auth route set/window/error for its synthetic tokens and has no
+  Firebase verifier (reference-only, below).
 - **worker-d1/** — typecheck the verifier with the Worker's pinned
   TypeScript/Worker types (this lane has no compiler; execution is tested,
   types are not), and add the §2.8 matrix as Worker integration tests.
@@ -196,4 +267,20 @@ caller's `assertAuthNotRevoked` cutoff and `assertFreshAuth` gate.
 
 ## 5. Go / no-go
 
-Go for staging sign-in only whe
+Go for staging sign-in only when ALL of these hold, evidenced, not assumed:
+
+- Ahmed supplied values 1–12 (§1) privately and completed §1A in his own
+  accounts: dedicated Spark project, no billing, Google provider only,
+  exact authorized domains, apps registered, no service-account key created.
+- Env contract passes on the staging Worker (`requireFirebaseStagingEnv`)
+  and the three env-contract smoke cases in §2.8 return 503 as specified.
+- Production identity mapping (§4) exists before first sign-in; revocation
+  cutoff + fresh-auth gates pass the full §2.8 matrix with test accounts,
+  including disable/revoke replay and fresh-sign-in-after-cutoff.
+- JWKS live shape re-verified (§2.6); age/terms gate (values 9–10) blocks
+  content access until accepted; private confessions stay recipient-only.
+- Zero cost confirmed: Spark + Cloudflare Free, no Blaze/Functions/SMS/
+  Identity Platform; 18+ pilot, no fake messages, no paid sender reveal.
+
+Anything missing is a no-go: the Worker stays deny-all/lab-gated and the
+Google provider stays disabled. Rollback is §2.10 at any point.

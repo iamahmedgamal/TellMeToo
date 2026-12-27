@@ -367,3 +367,105 @@ export function createFirebaseVerifier(opts: FirebaseVerifierOptions) {
     return Object.freeze({uid:c.sub,authTime,issuedAt,expiresAt,provider});
   };
 }
+
+/**
+ * Environment contract for the staging entrypoint. This is the ONLY place
+ * auth mode is decided, and it fails closed: there is no default mode, no
+ * fallback project, and no way for the synthetic-token lab path and a real
+ * Firebase project to be enabled at the same time. A staging/production
+ * entrypoint must call requireFirebaseStagingEnv() at startup (and on every
+ * isolate cold start) and answer 503 `auth_unavailable` if it throws —
+ * never serve traffic, never fall back to `example-qna-staging`, never
+ * accept synthetic tokens. Error messages name the variable only; values
+ * (which may be mis-pasted secrets) are never echoed.
+ *
+ * Variables (Worker plain vars unless noted; none of these is a secret —
+ * verification uses Google's public JWKS, so no service-account key exists
+ * in this design):
+ *   TELLMETOO_AUTH_MODE               'firebase-staging' | 'lab-synthetic' (required, exact)
+ *   FIREBASE_PROJECT_ID               staging: Ahmed's real project ID (required);
+ *                                     lab: unset or exactly 'example-qna-staging'
+ *   FIREBASE_CLOCK_SKEW_SECONDS       optional integer 0..300 (staging default 60, lab 0)
+ *   FIREBASE_MAX_TOKEN_LIFETIME_SECONDS optional integer 60..7200 (default 3900)
+ *   QNA_LOCAL_SYNTHETIC_ONLY          lab only, must be 'explicit-local-test';
+ *                                     must be unset in firebase-staging
+ *   FIXTURE_PUBLIC_JWK                test binding; must be unset in firebase-staging
+ */
+export type AuthMode = 'firebase-staging' | 'lab-synthetic';
+export interface AuthEnvConfig {
+  mode: AuthMode;
+  projectId: string;
+  clockSkewSeconds: number;
+  maxTokenLifetimeSeconds: number;
+  /** True only in lab-synthetic; a staging entrypoint must refuse to serve then. */
+  syntheticTokensAllowed: boolean;
+  freshAuthMaxAgeSeconds: number;
+}
+export class AuthConfigError extends Error {
+  readonly code = 'auth-config-invalid';
+  constructor(variable: string) { super(`Invalid auth configuration: ${variable}`); this.name = 'AuthConfigError'; }
+}
+const PROJECT_ID = /^[a-z][a-z0-9-]{4,61}[a-z0-9]$/;
+function envInteger(env: Record<string, unknown>, name: string, fallback: number, min: number, max: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  // Worker vars arrive as strings; accept a safe-integer number too, but
+  // never floats, hex, signs, whitespace or exponent spellings.
+  const value = typeof raw === 'number' ? raw
+    : typeof raw === 'string' && /^(0|[1-9]\d*)$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new AuthConfigError(name);
+  return value;
+}
+export function parseAuthEnv(env: Record<string, unknown>): AuthEnvConfig {
+  if (env === null || typeof env !== 'object' || Array.isArray(env)) throw new AuthConfigError('env');
+  const mode = env.TELLMETOO_AUTH_MODE;
+  if (mode !== 'firebase-staging' && mode !== 'lab-synthetic') throw new AuthConfigError('TELLMETOO_AUTH_MODE');
+  const syntheticFlag = env.QNA_LOCAL_SYNTHETIC_ONLY;
+  const rawProject = env.FIREBASE_PROJECT_ID;
+  let projectId: string;
+  if (mode === 'firebase-staging') {
+    // Synthetic path and test-key binding must be unreachable in staging.
+    if (syntheticFlag !== undefined && syntheticFlag !== '') throw new AuthConfigError('QNA_LOCAL_SYNTHETIC_ONLY');
+    if (env.FIXTURE_PUBLIC_JWK !== undefined) throw new AuthConfigError('FIXTURE_PUBLIC_JWK');
+    if (typeof rawProject !== 'string' || !PROJECT_ID.test(rawProject)
+      || rawProject === 'example-qna-staging' || rawProject.startsWith('demo-')) {
+      throw new AuthConfigError('FIREBASE_PROJECT_ID');
+    }
+    projectId = rawProject;
+  } else {
+    if (syntheticFlag !== 'explicit-local-test') throw new AuthConfigError('QNA_LOCAL_SYNTHETIC_ONLY');
+    // A real project ID in the lab would let real tokens reach lab data.
+    if (rawProject !== undefined && rawProject !== '' && rawProject !== 'example-qna-staging') {
+      throw new AuthConfigError('FIREBASE_PROJECT_ID');
+    }
+    projectId = 'example-qna-staging';
+  }
+  return Object.freeze({
+    mode,
+    projectId,
+    clockSkewSeconds: envInteger(env, 'FIREBASE_CLOCK_SKEW_SECONDS', mode === 'firebase-staging' ? 60 : 0, 0, 300),
+    maxTokenLifetimeSeconds: envInteger(env, 'FIREBASE_MAX_TOKEN_LIFETIME_SECONDS', 3900, 60, 7200),
+    syntheticTokensAllowed: mode === 'lab-synthetic',
+    freshAuthMaxAgeSeconds: FRESH_AUTH_MAX_AGE_SECONDS,
+  });
+}
+/** Staging/production entrypoint gate: lab configuration never serves. */
+export function requireFirebaseStagingEnv(env: Record<string, unknown>): AuthEnvConfig {
+  const config = parseAuthEnv(env);
+  if (config.mode !== 'firebase-staging') throw new AuthConfigError('TELLMETOO_AUTH_MODE');
+  return config;
+}
+/** Build the verifier strictly from the env contract; deps are test-only injection. */
+export function createFirebaseVerifierFromEnv(
+  env: Record<string, unknown>,
+  deps: { fetcher?: typeof fetch; now?: () => number } = {},
+) {
+  const config = parseAuthEnv(env);
+  return createFirebaseVerifier({
+    projectId: config.projectId,
+    clockSkewSeconds: config.clockSkewSeconds,
+    maxTokenLifetimeSeconds: config.maxTokenLifetimeSeconds,
+    fetcher: deps.fetcher,
+    now: deps.now,
+  });
+}

@@ -1,0 +1,36 @@
+# TellMeToo Worker — local dev variables template. NAMES ONLY, no values.
+# Copy to .dev.vars (gitignored) for `wrangler dev`, or set production
+# secrets with `wrangler secret put <NAME>`. Never commit a filled copy,
+# never paste a value into chat/repo/client code.
+#
+# --- Secrets (wrangler secret put; .dev.vars locally) ---
+# 32 random bytes as 64 lowercase hex chars, e.g. `openssl rand -hex 32`.
+# Rotating it invalidates encrypted bodies/cursors: treat as a migration.
+QNA_KEY=
+# Only when AI_TRIAGE_ENABLED=1. Free-tier provider key, server-side only.
+AI_TRIAGE_API_KEY=
+#
+# --- Plain variables (wrangler.jsonc "vars"; listed here for local dev) ---
+QNA_ENVIRONMENT=production
+TELLMETOO_AUTH_MODE=firebase-staging
+FIREBASE_CLOCK_SKEW_SECONDS=60
+FIREBASE_MAX_TOKEN_LIFETIME_SECONDS=3900
+QNA_VERSION=
+FIREBASE_PROJECT_ID=
+QNA_CORS_ORIGINS=
+QNA_CRON_DRY_RUN=1
+QNA_CRON_BATCH=200
+QNA_CRON_AI_BATCH=10
+QNA_CRON_ESCALATE_AFTER_SECONDS=
+QNA_CRON_OVERDUE_HIGH_SECONDS=
+AI_TRIAGE_ENABLED=0
+AI_TRIAGE_URL=
+AI_TRIAGE_MODEL=
+AI_TRIAGE_DAILY_LIMIT=200
+AI_TRIAGE_TIMEOUT_MS=
+# AI_TRIAGE_INCLUDE_PRIVATE=   # leave unset: private text stays local
+#
+# --- Lab only: NEVER set in production (entry rejects the config) ---
+# QNA_LOCAL_SYNTHETIC_ONLY=
+# QNA_LOCAL_KEY=
+# QNA_LOCAL_BODY_DEADLINE_MS=

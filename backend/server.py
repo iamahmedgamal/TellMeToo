@@ -6,6 +6,12 @@ from urllib.parse import urlsplit,parse_qs
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+try:  # script (backend/ on sys.path) or package import
+    from env_config import ConfigError, parse_lab_key, \
+        require_lab_environment, validate_key_bytes
+except ImportError:  # pragma: no cover
+    from backend.env_config import ConfigError, parse_lab_key, \
+        require_lab_environment, validate_key_bytes
 
 MAX_BODY=8192
 MAX_TEXT=500
@@ -116,7 +122,7 @@ class Signed:
     def verify(self,token,purpose):
         try:
             check(isinstance(token,str) and len(token)<=4096,401,"invalid_token")
-            body,mac=token.split(".");check(hmac.compare_digest(un64(mac),hmac.new(self.key,body.encode(),hashlib.sha256).digest()),401,"invalid_token")
+            body,mac=token.split(".");raw=un64(mac);check(b64(raw)==mac and b64(un64(body))==body,401,"invalid_token");check(hmac.compare_digest(raw,hmac.new(self.key,body.encode(),hashlib.sha256).digest()),401,"invalid_token")
             c=dec(un64(body));check(c["purpose"]==purpose and type(c["exp"]) is int and c["exp"]>=now(),401,"expired_or_wrong_token")
             return c
         except Error:raise
@@ -131,7 +137,10 @@ class Cipher:
     def unbox(self,x,aad):return dec(self.aes.decrypt(x[:12],x[12:],aad.encode()))
 class App:
     def __init__(self,path,key):
-        check(isinstance(key,bytes) and len(key)==32,500,"lab_key_required")
+        # Shape + obvious-weakness check even for direct construction: a
+        # placeholder key must never silently become the encryption key.
+        try:key=validate_key_bytes(key)
+        except ConfigError:raise Error(500,"lab_key_required") from None
         self.cipher=Cipher(key);self.sign=Signed(hmac.new(key,b"qna-lab-synthetic-sign-v1",hashlib.sha256).digest())
         self.db=sqlite3.connect(path,isolation_level=None,check_same_thread=False);self.db.row_factory=sqlite3.Row;self.lock=threading.RLock();self.attempt_window={};self.attempt_lock=threading.Lock()
         self.db.executescript((Path(__file__).parent/"schema.sql").read_text())
@@ -148,7 +157,11 @@ class App:
                 if col not in event_cols:self.db.execute(f"ALTER TABLE events ADD COLUMN {col} INTEGER")
             for stmt in ("CREATE INDEX IF NOT EXISTS idem_created_idx ON idem(created)",
                          "CREATE INDEX IF NOT EXISTS receipts_expires_idx ON receipts(expires)",
-                         "CREATE INDEX IF NOT EXISTS used_guest_tokens_expires_idx ON used_guest_tokens(expires)"):
+                         "CREATE INDEX IF NOT EXISTS used_guest_tokens_expires_idx ON used_guest_tokens(expires)",
+                         "CREATE INDEX IF NOT EXISTS usage_day_idx ON usage(day)",
+                         "CREATE INDEX IF NOT EXISTS cases_status_created_idx ON cases(status,created)",
+                         "CREATE INDEX IF NOT EXISTS audit_created_idx ON audit(created)",
+                         "CREATE INDEX IF NOT EXISTS questions_status_created_idx ON questions(status,created)"):
                 self.db.execute(stmt)
 
     @contextmanager
@@ -227,11 +240,18 @@ class App:
         # expired receipt/guest-token rows and week-old usage counters go too.
         # Moderation cases/audit/block tombstones are safety records with no
         # lab retention period yet, so they are deliberately not swept here.
+        # Bounded per request (500 rows/table): an unbounded sweep inside a
+        # user request transaction lets a retention backlog hold the write
+        # lock and stall safety actions.  The automations tick drains the
+        # rest in its own bounded batches.
         t=now()
-        self.db.execute("DELETE FROM idem WHERE created<?",(t-RETENTION_SECONDS,))
-        self.db.execute("DELETE FROM receipts WHERE expires<=?",(t,))
-        self.db.execute("DELETE FROM used_guest_tokens WHERE expires<=?",(t,))
-        self.db.execute("DELETE FROM usage WHERE day<?",(utc_day()-7,))
+        for table,where,param in (("idem","created<?",t-RETENTION_SECONDS),
+                                  ("receipts","expires<=?",t),
+                                  ("used_guest_tokens","expires<=?",t),
+                                  ("usage","day<?",utc_day()-7)):
+            self.db.execute(f"DELETE FROM {table} WHERE rowid IN "
+                            f"(SELECT rowid FROM {table} WHERE {where} LIMIT 500)",
+                            (param,))
     def budget(self,actor,safety=False,public_read=False):
         # Separate reserves; normal operations cannot consume safety budget,
         # and unauthenticated public reads cannot consume the normal budget
@@ -932,6 +952,7 @@ class _BoundedHTTPServer(ThreadingHTTPServer):
         super().handle_error(request,client_address)
 
 def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_CONNECTIONS):
+    check(type(port) is int and 0<=port<=65535,500,"invalid_port")
     check(isinstance(request_deadline,(int,float)) and request_deadline>0,500,"invalid_request_deadline")
     class Handler(BaseHTTPRequestHandler):
         server_version="QnASocialLab"
@@ -1092,12 +1113,35 @@ def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_
             except Exception:self.respond(500,{"error":"internal_error"})
         do_GET=do_POST=do_PATCH=run
     return _BoundedHTTPServer(("127.0.0.1",port),Handler,max_connections)
-if __name__=="__main__":
+def main(argv=None,env=None):
+    """Lab CLI, fail-closed before any DB file is created or socket bound.
+
+    Requires TELLMETOO_ENV=lab explicitly (this synthetic-identity service
+    must never start under a production/staging label) and a well-formed,
+    non-placeholder QNA_LAB_KEY.  Errors are stable codes only; secret
+    values are never printed.
+    """
     import argparse
-    p=argparse.ArgumentParser();p.add_argument("--port",type=int,default=8182);p.add_argument("--db",default=":memory:");p.add_argument("--fixtures",action="store_true");a=p.parse_args()
-    app=App(a.db,bytes.fromhex(os.environ["QNA_LAB_KEY"]))
+    env=os.environ if env is None else env
+    p=argparse.ArgumentParser();p.add_argument("--port",type=int,default=8182);p.add_argument("--db",default=":memory:");p.add_argument("--fixtures",action="store_true");a=p.parse_args(argv)
+    try:
+        require_lab_environment(env,explicit=True)
+        key=parse_lab_key(env)
+        if not 1<=a.port<=65535:raise ConfigError("port_out_of_range","--port")
+        if a.fixtures and a.db!=":memory:":
+            raise ConfigError("fixtures_require_ephemeral_db","--db")
+        if a.db!=":memory:":
+            parent=Path(a.db).expanduser().parent
+            if Path(a.db).is_dir() or not parent.is_dir():
+                raise ConfigError("db_path_invalid","--db")
+    except ConfigError as exc:
+        print(json.dumps({"error":f"{exc.code}:{exc.variable}"}),file=sys.stderr)
+        return 2
+    app=App(a.db,key)
     if a.fixtures:
-        check(a.db==":memory:",400,"fixtures_require_ephemeral_db")
         # CLI outputs synthetic lab tokens ONLY to local tester; never in production.
         print(json.dumps({"LAB_SYNTHETIC_ONLY":{"creator":app.seed("lab_creator","صانع محتوى تجريبي"),"sender":app.seed("lab_sender","متابع تجريبي"),"admin":app.seed("lab_moderator","مراجع تجريبي","admin"),"adultGuestProof":app.guest_fixture(opaque())}},ensure_ascii=False),flush=True)
     serve(app,a.port).serve_forever()
+    return 0
+if __name__=="__main__":
+    raise SystemExit(main())

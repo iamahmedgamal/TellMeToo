@@ -32,3 +32,21 @@ test('fallback notice is a quiet line; Urdu underline clears Nastaliq',()=>{
  assert.match(css,/\.main>\.notice\{margin:0 0 6px;line-height:1\.55\}/);
  assert.match(css,/html\[lang="ur"\] a\{text-underline-offset:7px\}/);
 });
+
+// Guards for round-6 lane C defects (own Chromium shots 320/390/1280).
+test('app header has no tagline eyebrow; feed is one safety line, no hero stack',()=>{
+ assert.ok(!main.includes('<span className="eyebrow">{t.sub}</span>'));
+ assert.ok(main.includes('className="feed-note"'));
+ assert.ok(!main.includes('Answers published after review'));
+ assert.ok(main.includes('Private messages never show up here; answers publish after review.'));
+ assert.ok(!main.includes('Straight talk'));
+});
+test('header controls are quiet, focus ring unified, bio aligns to row start',()=>{
+ assert.match(css,/\.top-actions \.theme-choice,\.top-actions \.language-picker,\n\.guest-top \.theme-choice,\.guest-top \.language-picker\{\n background:transparent;border-color:transparent/);
+ assert.match(css,/\.theme-choice:focus-within,\.language-picker:focus-within\{outline:3px solid var\(--focus\)/);
+ assert.match(css,/\[dir=ltr\] \.person p,\[dir=ltr\] \.person strong\{text-align:left\}/);
+ assert.match(css,/\.inbox-section \.actions\{justify-content:flex-start;gap:2px\}/);
+});
+test('German fallback notice is short, placeholders kept',()=>{
+ assert.ok(catalog.includes("'Noch nicht auf {language} — dieser Bildschirm ist auf Englisch. Start und Gast sind auf {language}.'"));
+});

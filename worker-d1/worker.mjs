@@ -1,4 +1,14 @@
-/** Local-only D1 port. No external network, real identity, seed endpoint or deployment config. */
+/** TellMeToo D1 core. Library module: deploy src/index.mjs (default export
+ * only), never this file directly — workerd rejects its named exports as an
+ * entry module. Two mutually exclusive runtime modes, both fail-closed:
+ *  - lab: QNA_LOCAL_SYNTHETIC_ONLY='explicit-local-test' + QNA_LOCAL_KEY.
+ *    Synthetic opaque tokens and the firebase_fixture_identities table.
+ *  - production: QNA_ENVIRONMENT='production' + QNA_KEY secret + an injected
+ *    Firebase verifier (src/production.mjs). Firebase JWTs only, mapped via
+ *    firebase_identities (migration 0008); synthetic tokens, the fixture
+ *    table and guest adult-proof caps are all rejected. Any QNA_LOCAL_*
+ *    variable present in production closes the gate (mixed config = down).
+ * No seed endpoint and no account auto-provisioning in either mode. */
 const te=new TextEncoder(), td=new TextDecoder(), strictTd=new TextDecoder('utf-8',{fatal:true});
 const now=()=>Math.floor(Date.now()/1000);
 const BUDGET=Object.freeze({normal:6000,safety:1500,safety_actor:500,public_read:6000,public_submit:80,guest_submit:200,guest_challenge:400});
@@ -36,6 +46,21 @@ function methodNotAllowed(head){
 // Request-line/header slow-loris is the edge runtime's layer, not fetch's.
 const BODY_READ_DEADLINE_MS=10000;
 function bodyDeadlineMs(env){let n=Number(env.QNA_LOCAL_BODY_DEADLINE_MS);return Number.isFinite(n)&&n>0?Math.min(n,BODY_READ_DEADLINE_MS):BODY_READ_DEADLINE_MS}
+// Single gate for fetch + scheduled. Returns null (fail closed) unless the
+// env is exactly one coherent mode. Production fetch additionally requires
+// the injected verifier; scheduled needs no identity, so it may skip that.
+function runtimeMode(env,verifyFixture,requireVerifier=true){
+ if(!env||!env.DB)return null;
+ if(env.QNA_ENVIRONMENT==='production'){
+  if(env.QNA_LOCAL_SYNTHETIC_ONLY||env.QNA_LOCAL_KEY||env.QNA_LOCAL_BODY_DEADLINE_MS)return null;
+  if(!/^[0-9a-f]{64}$/.test(env.QNA_KEY||''))return null;
+  if(requireVerifier&&typeof verifyFixture!=='function')return null;
+  return {name:'production',key:env.QNA_KEY,identityTable:'firebase_identities'};
+ }
+ if(env.QNA_LOCAL_SYNTHETIC_ONLY==='explicit-local-test'&&/^[0-9a-f]{64}$/.test(env.QNA_LOCAL_KEY||''))
+  return {name:'lab',key:env.QNA_LOCAL_KEY,identityTable:'firebase_fixture_identities'};
+ return null;
+}
 const hex=b=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');
 const sha=async(s)=>hex(await crypto.subtle.digest('SHA-256',te.encode(s)));
 const stable=v=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(stable).join(',')+']':'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable(v[k])).join(',')+'}';
@@ -82,7 +107,7 @@ const visibleSQL=`q.recipient_filtered=0 AND q.status='published' AND q.visibili
 const viewerSQL=`NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.actor=? AND r.target_id=q.id)
 AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.src=? AND (b.dst=q.sender OR b.dst='u:'||q.recipient)) OR (b.dst=? AND (b.src=q.sender OR b.src='u:'||q.recipient)))`;
 class Store{
- constructor(db,c,verifyFixture){this.db=db;this.c=c;this.verifyFixture=verifyFixture;this.w=[]}
+ constructor(db,c,verifyFixture,mode='lab'){this.db=db;this.c=c;this.verifyFixture=verifyFixture;this.mode=mode;this.identityTable=mode==='production'?'firebase_identities':'firebase_fixture_identities';this.w=[]}
  stmt(s,...p){return this.db.prepare(s).bind(...p)}
  row(s,...p){return this.stmt(s,...p).first()}
  async list(s,...p){return (await this.stmt(s,...p).all()).results}
@@ -90,13 +115,17 @@ class Store{
  add(s,...p){this.w.push(this.stmt(s,...p))}
  async rev(){return (await this.row('SELECT rev FROM revision WHERE id=1')).rev}
  async auth(req,dataRights=null,freshAuth=false){const h=req.headers.get('Authorization')||'';let a,credential;
- if(this.verifyFixture&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(h)){let identity;try{identity=await this.verifyFixture(req)}catch(e){bad(e.code==='keys-unavailable'?503:401,e.code==='keys-unavailable'?'identity_keys_unavailable':'sign_in_required')};check(identity.provider==='google.com',401,'sign_in_required');
+ if(this.verifyFixture&&/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(h)){let identity;try{identity=await this.verifyFixture(req)}catch(e){const c=e?.code;if(c==='fresh-auth-required')bad(401,'fresh_auth_required');const un=c==='keys-unavailable'||c==='revocation-unavailable';bad(un?503:401,c==='keys-unavailable'?'identity_keys_unavailable':un?'auth_unavailable':'sign_in_required')};check(identity.provider==='google.com',401,'sign_in_required');
   // Fresh-auth before any account lookup: stale session learns nothing about account state.
   if(freshAuth)check(Number.isSafeInteger(identity.authTime)&&identity.authTime-now()<=300&&now()-identity.authTime<=FRESH_AUTH_MAX_AGE_SECONDS,401,'fresh_auth_required');
-  credential=await this.c.digest(['firebase-identity',identity.uid]);a=await this.row(`SELECT a.*,fi.tokens_valid_after_ms FROM accounts a JOIN firebase_fixture_identities fi ON fi.uid=a.id WHERE fi.firebase_uid=?`,identity.uid);
+  credential=await this.c.digest(['firebase-identity',identity.uid]);a=await this.row(`SELECT a.*,fi.tokens_valid_after_ms FROM accounts a JOIN ${this.identityTable} fi ON fi.uid=a.id WHERE fi.firebase_uid=?`,identity.uid);
   // Revocation cutoff on EVERY protected route incl. export/delete.
   if(a)check(Number.isSafeInteger(identity.authTime)&&Number.isSafeInteger(a.tokens_valid_after_ms)&&a.tokens_valid_after_ms>=0&&identity.authTime*1000>=a.tokens_valid_after_ms,401,'sign_in_required')}
- else{check(/^Bearer [A-Za-z0-9_-]{43}$/.test(h),401,'sign_in_required');
+ else{// Production accepts Firebase JWTs only: a synthetic opaque token is
+  // rejected even if a synthetic_tokens row exists, and never satisfies
+  // fresh-auth. The opaque path below is lab-only.
+  if(this.mode==='production')bad(401,freshAuth?'fresh_auth_required':'sign_in_required');
+  check(/^Bearer [A-Za-z0-9_-]{43}$/.test(h),401,'sign_in_required');
   if(freshAuth&&this.verifyFixture)bad(401,'fresh_auth_required');
   credential=await sha(h.slice(7));a=await this.row(`SELECT a.* FROM accounts a JOIN synthetic_tokens t ON t.uid=a.id WHERE t.digest=? AND t.expires>=?`,credential,now())}
  // Export/delete stay reachable when suspension or lost adult/terms
@@ -118,7 +147,7 @@ class Store{
  const amounts=Object.fromEntries((await this.list("SELECT bucket,amount FROM usage WHERE day=? AND actor='global' AND bucket IN ('normal','safety','public_submit','guest_submit','guest_challenge')",day)).map(r=>[r.bucket,r.amount]));
  const metric=k=>({used:amounts[k]??0,limit:BUDGET[k],remaining:Math.max(0,BUDGET[k]-(amounts[k]??0))});
  const quota={normal:metric('normal'),safety:metric('safety'),publicSubmissions:metric('public_submit'),guestSubmissions:metric('guest_submit'),guestChallenges:metric('guest_challenge'),resetAt:(day+1)*86400,countsAsOf:'before_overview_read'};
- return {openCases:Object.values(byKind).reduce((a,b)=>a+b,0),highPriority:byPriority.high,normalUsed:quota.normal.used,normalLimit:quota.normal.limit,safetyUsed:quota.safety.used,safetyLimit:quota.safety.limit,schemaVersion:2,dataMode:'synthetic_local',asOf:snapshot,utcDay:new Date(day*86400000).toISOString().slice(0,10),queue:{byKind,byPriority,oldestOpenCreatedAt:oldest,closedTotal},quota,controls:this.configDto(await this.cfg())};
+ return {openCases:Object.values(byKind).reduce((a,b)=>a+b,0),highPriority:byPriority.high,normalUsed:quota.normal.used,normalLimit:quota.normal.limit,safetyUsed:quota.safety.used,safetyLimit:quota.safety.limit,schemaVersion:2,dataMode:this.mode==='production'?'production':'synthetic_local',asOf:snapshot,utcDay:new Date(day*86400000).toISOString().slice(0,10),queue:{byKind,byPriority,oldestOpenCreatedAt:oldest,closedTotal},quota,controls:this.configDto(await this.cfg())};
  }
  async cfg(){return await this.row('SELECT * FROM config WHERE id=1')}
  configDto(c){return {intakePaused:!!c.intake_paused,guestsPaused:!!c.guests_paused,publicationPaused:!!c.publication_paused}}
@@ -250,8 +279,13 @@ class Store{
  async patchProfile(id,b){keys(b,['username','displayName','avatar','bio']);check(typeof b.username==='string'&&/^[a-z0-9_]{3,24}$/.test(b.username),400,'invalid_username');let name=plain(b.displayName,48);check(typeof b.bio==='string',400,'invalid_bio');let bio=b.bio.trim()?plain(b.bio,160):'';check(['initials','teal','sand','olive','slate','coral'].includes(b.avatar),400,'avatar_placeholder_only');check(!await this.row('SELECT uid FROM profile_drafts WHERE uid=?',id),409,'profile_review_pending');check(!await this.row('SELECT uid FROM profiles WHERE username=? AND uid<>?',b.username,id)&&!await this.row('SELECT uid FROM profile_drafts WHERE username=?',b.username)&&!await this.row('SELECT uid FROM username_history WHERE username=? AND uid<>?',await this.c.digest(['username',b.username]),id),409,'username_taken');let [p,r]=triage(name+' '+bio),cid=await this.case('profile',id,r||'profile_review',p||'normal');this.add('INSERT INTO profile_drafts VALUES(?,?,?,?,?,?)',id,b.username,name,b.avatar,bio,cid);this.audit('u:'+id,'profile_review',cid);return {status:'review',profile:(await this.me(id)).profile}}
  async react(id,qid,b){keys(b,['reaction']);check(['heart','support','none'].includes(b.reaction),400,'invalid_reaction');check(await this.visible(qid,id),404,'question_not_found');let counts={heart:0,support:0};for(let r of await this.list('SELECT reaction,count(*) n FROM reactions WHERE qid=? GROUP BY reaction',qid))counts[r.reaction]=r.n;let prior=await this.row('SELECT reaction FROM reactions WHERE qid=? AND actor=?',qid,id);if(prior)counts[prior.reaction]--;if(b.reaction==='none')this.add('DELETE FROM reactions WHERE qid=? AND actor=?',qid,id);else{counts[b.reaction]++;this.add('INSERT INTO reactions VALUES(?,?,?) ON CONFLICT(qid,actor) DO UPDATE SET reaction=excluded.reaction',qid,id,b.reaction)}return {id:qid,reactionCounts:counts}}
  async deleteMessage(id,qid,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_MESSAGE',400,'explicit_delete_required');let q=await this.q(qid);check(q.recipient===id||q.sender==='u:'+id,404,'question_not_found');this.purge('id=?',[qid]);this.audit('u:'+id,'delete_message',qid);return {deleted:true}}
- async deleteAccount(id,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_ACCOUNT',400,'explicit_delete_required');let a=await this.row('SELECT role FROM accounts WHERE id=?',id);check(a?.role==='user',409,'admin_account_separate_deletion');check(await this.row('SELECT uid FROM profiles WHERE uid=?',id),401,'sign_in_required');let p='u:'+id,n=await this.count('SELECT count(*) FROM questions WHERE recipient=? OR sender=?',id,p);this.add('UPDATE accounts SET active=0 WHERE id=?',id);this.purge('recipient=? OR sender=?',[id,p]);this.add('DELETE FROM reactions WHERE actor=?',id);this.add('DELETE FROM follows WHERE src=? OR dst=?',id,id);this.add('DELETE FROM blocks WHERE src=? OR dst=?',p,p);this.add('DELETE FROM report_keys WHERE actor=?',id);this.add('DELETE FROM blocked_principals WHERE principal=?',p);this.add("UPDATE cases SET status='closed',decision='target_removed',target_id='deleted_account' WHERE kind='profile' AND target_id=?",id);this.add('DELETE FROM profile_drafts WHERE uid=?',id);this.add('DELETE FROM recipient_safety WHERE uid=?',id);this.add('DELETE FROM profiles WHERE uid=?',id);this.add("UPDATE username_history SET uid='deleted_account' WHERE uid=?",id);if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='polls'")){this.add('DELETE FROM poll_votes WHERE voter=? OR poll_id IN (SELECT id FROM polls WHERE owner=?)',id,id);this.add('DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE owner=?)',id);this.add('DELETE FROM polls WHERE owner=?',id)}this.add('DELETE FROM events WHERE owner=?',id);this.add('DELETE FROM idem WHERE actor=?',p);this.add('DELETE FROM usage WHERE actor=?',p);this.add("UPDATE audit SET actor='deleted_account' WHERE actor=?",p);this.add("UPDATE audit SET target='deleted_account' WHERE target=?",id);this.add('DELETE FROM synthetic_tokens WHERE uid=?',id);this.add('DELETE FROM firebase_fixture_identities WHERE uid=?',id);this.audit('deleted_account','account_deleted','deleted_account');return {deleted:true,messagesDeleted:n}}
- async guestPrincipal(proof){let c=await this.c.verifyCap(proof,'adult_guest');check(c.adult===true&&c.terms===true&&typeof c.handle==='string'&&c.handle.length>=16&&c.handle.length<=128,403,'adult_and_rules_required');return 'g:'+await this.c.digest(['guest-abuse',c.handle])}
+ async deleteAccount(id,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_ACCOUNT',400,'explicit_delete_required');let a=await this.row('SELECT role FROM accounts WHERE id=?',id);check(a?.role==='user',409,'admin_account_separate_deletion');check(await this.row('SELECT uid FROM profiles WHERE uid=?',id),401,'sign_in_required');let p='u:'+id,n=await this.count('SELECT count(*) FROM questions WHERE recipient=? OR sender=?',id,p);this.add('UPDATE accounts SET active=0 WHERE id=?',id);this.purge('recipient=? OR sender=?',[id,p]);this.add('DELETE FROM reactions WHERE actor=?',id);this.add('DELETE FROM follows WHERE src=? OR dst=?',id,id);this.add('DELETE FROM blocks WHERE src=? OR dst=?',p,p);this.add('DELETE FROM report_keys WHERE actor=?',id);this.add('DELETE FROM blocked_principals WHERE principal=?',p);this.add("UPDATE cases SET status='closed',decision='target_removed',target_id='deleted_account' WHERE kind='profile' AND target_id=?",id);this.add('DELETE FROM profile_drafts WHERE uid=?',id);this.add('DELETE FROM recipient_safety WHERE uid=?',id);this.add('DELETE FROM profiles WHERE uid=?',id);this.add("UPDATE username_history SET uid='deleted_account' WHERE uid=?",id);if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='polls'")){this.add('DELETE FROM poll_votes WHERE voter=? OR poll_id IN (SELECT id FROM polls WHERE owner=?)',id,id);this.add('DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE owner=?)',id);this.add('DELETE FROM polls WHERE owner=?',id)}this.add('DELETE FROM events WHERE owner=?',id);this.add('DELETE FROM idem WHERE actor=?',p);this.add('DELETE FROM usage WHERE actor=?',p);this.add("UPDATE audit SET actor='deleted_account' WHERE actor=?",p);this.add("UPDATE audit SET target='deleted_account' WHERE target=?",id);this.add('DELETE FROM synthetic_tokens WHERE uid=?',id);this.add(`DELETE FROM ${this.identityTable} WHERE uid=?`,id);if(this.mode==='production')this.add('DELETE FROM firebase_fixture_identities WHERE uid=?',id);this.audit('deleted_account','account_deleted','deleted_account');return {deleted:true,messagesDeleted:n}}
+ async guestPrincipal(proof){// No trusted age-proof issuer exists yet, and the
+  // master QNA_KEY must never be shared with one to mint caps. Guest proof
+  // therefore fails closed in production until a dedicated issuer lane lands;
+  // signed-in 18+/terms accounts are unaffected.
+  if(this.mode==='production')bad(403,'guest_disabled');
+  let c=await this.c.verifyCap(proof,'adult_guest');check(c.adult===true&&c.terms===true&&typeof c.handle==='string'&&c.handle.length>=16&&c.handle.length<=128,403,'adult_and_rules_required');return 'g:'+await this.c.digest(['guest-abuse',c.handle])}
  async guestChallenge(username,principal){let p=await this.prof(username),cfg=await this.cfg();check(p.allow_guest&&p.allow_anonymous&&p.accept_questions&&!cfg.guests_paused&&!cfg.intake_paused,403,'guest_disabled');check(!await this.blocked(principal,'u:'+p.uid)&&!await this.row('SELECT 1 FROM blocked_principals WHERE principal=?',principal),403,'recipient_unavailable');await this.use(principal,'guest_challenge',10);await this.use('global','guest_challenge',BUDGET.guest_challenge);return {guestToken:await this.c.cap('guest_send',{principal,recipient:p.uid},180)}}
  async guestSend(username,c,b){let p=await this.prof(username);check(c.recipient===p.uid&&typeof c.principal==='string'&&/^g:[0-9a-f]{64}$/.test(c.principal),401,'guest_scope_mismatch');check(!await this.row('SELECT 1 FROM used_guest_tokens WHERE jti=?',c.jti),409,'guest_token_used');this.add('INSERT INTO used_guest_tokens VALUES(?,?)',c.jti,c.exp);return this.submit(c.principal,{...b,recipientUsername:username},true)}
  async receipt(raw){check(/^[A-Za-z0-9_-]{43}$/.test(raw),404,'receipt_not_found');let q=await this.row('SELECT q.* FROM receipts r JOIN questions q ON q.id=r.qid WHERE r.token_hash=? AND r.expires>?',await sha(raw),now());check(q,404,'receipt_not_found');let pub=await this.row('SELECT 1 FROM questions q WHERE q.id=? AND '+visibleSQL+' AND '+eligibleSQL,q.id);return {status:q.recipient_filtered?'pending':q.status,published:pub?await this.dto(q):null}}
@@ -424,13 +458,15 @@ function sourceOf(req){let ip=req.headers.get('CF-Connecting-IP')||'';return /^[
 async function checkPublicRead(s){let r=await s.row("SELECT amount FROM usage WHERE day=? AND actor='global' AND bucket='public_read'",Math.floor(now()/86400));check((r?.amount??0)<BUDGET.public_read,429,'quota_public_read')}
 async function readCommit(s,revision,actor,safety,out,publicRead=false){s.purgeExpired();await s.use('global',safety?'safety':publicRead?'public_read':'normal',safety?BUDGET.safety:publicRead?BUDGET.public_read:BUDGET.normal);await s.use(actor,safety?'safety_ops':'ops',safety?BUDGET.safety_actor:160);try{await s.db.batch([s.stmt('UPDATE revision SET rev=CASE WHEN rev=? THEN rev ELSE -1 END WHERE id=1',revision),...s.w])}catch(e){if(await s.rev()!==revision)bad(409,'retry_conflict');if(String(e?.message||'').includes('usage_limit'))bad(429,'quota_exhausted');bad(503,'storage_unavailable')}return json(out)}
 export async function fetchHandler(req,env,verifyFixture,readRetried=false){
- // This gate has NO production verifier path. Fixture tokens are stored hashed and expire.
- if(env.QNA_LOCAL_SYNTHETIC_ONLY!=='explicit-local-test'||!env.DB||!(/^[0-9a-f]{64}$/.test(env.QNA_LOCAL_KEY||'')))return json({error:'not_available'},404);
+ // Lab gate or production gate (see runtimeMode); anything else is down.
+ // Production without an injected Firebase verifier is down, never a lab.
+ let mode=runtimeMode(env,verifyFixture);
+ if(!mode)return json({error:'not_available'},404);
  let url=new URL(req.url),m=req.method;
  // Unsupported methods are 405 before auth/query/body, on any path; the
- // synthetic-lab gate above still wins when the lab is not enabled.
+ // mode gate above still wins when neither lab nor production is enabled.
  if(!['GET','POST','PATCH'].includes(m))return methodNotAllowed(m==='HEAD');
- // All routes are synthetic-lab only; public capabilities require explicit fixture proof.
+ // Public capabilities stay scoped in both modes; guest proof is lab-only (see guestPrincipal).
  if(!url.pathname.startsWith('/v1/'))return json({error:'not_available'},404);
  let read=m==='GET';
  try{
@@ -443,7 +479,7 @@ export async function fetchHandler(req,env,verifyFixture,readRetried=false){
  // which fails this shape as 401 invalid_token (backend answers 400
  // for duplicates it can see separately; neither path downgrades).
  if(req.headers.has('Authorization'))check(/^Bearer [A-Za-z0-9._-]{1,4096}$/.test(req.headers.get('Authorization')),401,'invalid_token');
- let s=new Store(env.DB,await crypt(env.QNA_LOCAL_KEY),verifyFixture);
+ let s=new Store(env.DB,await crypt(mode.key),verifyFixture,mode.name);
  let revision=await s.rev(),b={};
  let obs=url.pathname.match(/^\/v1\/obs\/([^/]+)$/);if(read&&obs){await checkPublicRead(s);let out=await s.obs(obs[1]);return await readCommit(s,revision,'obs:'+(await s.c.digest(['obs',obs[1],sourceOf(req)])).slice(0,16),false,out,true)}
  let a=null;
@@ -621,8 +657,12 @@ export async function runScheduledAutomations(env={},opts={}){
  let summary={ok:false,skipped:null,dryRun:false,retention:{idem:0,receipts:0,guestTokens:0,usage:0,syntheticTokens:0},
   escalatedAged:0,overdueHigh:0,ai:{candidates:0,reviewed:0,escalated:0,crisis:0,spam:0,providerCalls:0,fallbacks:0,skippedPrivate:0,errors:0},
   health:null,jobErrors:[]};
- if(!env.DB||env.QNA_LOCAL_SYNTHETIC_ONLY!=='explicit-local-test'){summary.skipped='gate_closed';return summary}
- let db=env.DB,t=opts.now??now(),dryRun=opts.dryRun??(env.QNA_CRON_DRY_RUN==='1');summary.dryRun=dryRun;
+ let mode=runtimeMode(env,null,false);
+ if(!mode){summary.skipped='gate_closed';return summary}
+ let db=env.DB,t=opts.now??now();
+ // Production cron is dry-run unless the operator explicitly sets
+ // QNA_CRON_DRY_RUN='0'; the lab keeps its opt-in dry-run.
+ let dryRun=opts.dryRun??(mode.name==='production'?env.QNA_CRON_DRY_RUN!=='0':env.QNA_CRON_DRY_RUN==='1');summary.dryRun=dryRun;
  let batch=clampInt(opts.batch??env.QNA_CRON_BATCH,200,1,500);
  // Hard cap 10 (was 50): Workers Free allows 50 subrequests/invocation and
  // each external case costs up to 3 (provider fetch + budget reserve +
@@ -660,7 +700,7 @@ export async function runScheduledAutomations(env={},opts={}){
    ORDER BY c.created ASC LIMIT ?`).bind(aiBatch).all()).results;
   summary.ai.candidates=rows.length;
   if(dryRun)return; // dry-run never spends provider quota
-  let c=/^[0-9a-f]{64}$/.test(env.QNA_LOCAL_KEY||'')?await crypt(env.QNA_LOCAL_KEY):null;
+  let c=await crypt(mode.key);
   if(!c){summary.ai.errors+=rows.length;return}
   let dailyLimit=clampInt(env.AI_TRIAGE_DAILY_LIMIT,200,1,1000),day=Math.floor(t/86400);
   for(let row of rows){
@@ -703,7 +743,8 @@ export async function runScheduledAutomations(env={},opts={}){
  });
  return summary;
 }
-// Default Worker receives no injected verifier and cannot verify Firebase JWTs.
-// scheduled() is the Cron Trigger entrypoint (see docs/AUTOMATIONS-AI.md);
-// it runs the same fail-closed lab gate as fetch and needs no agent online.
+// Lab default export: no injected verifier, so production fetch stays down
+// through this entry; only the explicit synthetic lab can serve. The
+// deployable production entry is src/index.mjs. scheduled() runs the same
+// fail-closed gate as fetch (production cron included) with no agent online.
 export default {fetch(req,env){return fetchHandler(req,env)},scheduled(event,env,ctx){let run=runScheduledAutomations(env);ctx?.waitUntil?.(run);return run}};

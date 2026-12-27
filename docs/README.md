@@ -54,6 +54,9 @@ final legal wording are open TODOs, not settled text.
 - [PRODUCT-LAUNCH-CHECKLIST.md](PRODUCT-LAUNCH-CHECKLIST.md) — see above.
 - [TELLMETOO-BRAND.md](TELLMETOO-BRAND.md) — approved identity: TellMeToo,
   cobalt `#2748CF`, «اسأل. صارح. اتواصل.» / "Ask. Tell. Connect."
+- [APK-CI-PROOF.md](APK-CI-PROOF.md) — native APK proof state: no VM
+  toolchain, lab identity, release disabled; free CI debug-build path in
+  `../.github/workflows/android-debug.yml`.
 - `wrangler-staging.example.jsonc`, `verify-staging-schema.sql` — placeholder
   staging config example and read-only schema checks (not deployable as-is).
 

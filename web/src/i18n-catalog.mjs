@@ -323,7 +323,7 @@ const de = [
  'Das ist ein Test: keine echte Registrierung, keine Nachrichten an echte Menschen.',
  'Anmeldung fehlgeschlagen. Prüfe deine Angaben und versuch es noch einmal.',
  'Zum Inhalt springen',
- 'Dieser Bildschirm ist noch nicht auf {language} verfügbar, daher wird der ganze Bildschirm auf Englisch angezeigt. Start- und Gastbildschirm sind auf {language} verfügbar.',
+ 'Noch nicht auf {language} — dieser Bildschirm ist auf Englisch. Start und Gast sind auf {language}.',
  'Gast',
  'Kein Konto nötig','Sende eine Frage oder private Nachricht',
  'Lokaler Test · fiktive Daten',

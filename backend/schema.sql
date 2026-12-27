@@ -37,3 +37,7 @@ CREATE TABLE IF NOT EXISTS recipient_safety(uid TEXT PRIMARY KEY REFERENCES acco
 CREATE INDEX IF NOT EXISTS idem_created_idx ON idem(created);
 CREATE INDEX IF NOT EXISTS receipts_expires_idx ON receipts(expires);
 CREATE INDEX IF NOT EXISTS used_guest_tokens_expires_idx ON used_guest_tokens(expires);
+CREATE INDEX IF NOT EXISTS usage_day_idx ON usage(day);
+CREATE INDEX IF NOT EXISTS cases_status_created_idx ON cases(status,created);
+CREATE INDEX IF NOT EXISTS audit_created_idx ON audit(created);
+CREATE INDEX IF NOT EXISTS questions_status_created_idx ON questions(status,created);

@@ -28,7 +28,13 @@ import re
 import unicodedata
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+
+try:  # package or script import, same pattern as automations.py
+    from env_config import ConfigError, parse_int, validate_ai_env, \
+        validate_provider_url
+except ImportError:  # pragma: no cover
+    from backend.env_config import ConfigError, parse_int, validate_ai_env, \
+        validate_provider_url
 
 AI_LABELS = ("crisis", "threat", "harassment", "hate", "sexual",
              "child_safety", "doxxing", "spam", "contact_or_link", "abuse",
@@ -134,11 +140,21 @@ def _result(rules, source="rules", fallback=None, priority=None, labels=(),
     }
 
 
-def _clamp(v, default, lo, hi):
-    try:
-        return min(hi, max(lo, int(v)))
-    except (TypeError, ValueError):
-        return default
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Re-validate every redirect hop: no https->http downgrade and no
+    redirect into loopback/private/link-local space (SSRF via provider)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            validate_provider_url(newurl)
+        except ConfigError:
+            return None  # urllib then raises HTTPError for the 3xx
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _safe_opener():
+    return urllib.request.build_opener(_SafeRedirectHandler)
 
 
 def ai_triage(text, env=None, opener=None, reserve=None):
@@ -151,18 +167,20 @@ def ai_triage(text, env=None, opener=None, reserve=None):
     """
     env = os.environ if env is None else env
     rules = rule_triage(text)
-    if env.get("AI_TRIAGE_ENABLED") != "1":
+    try:
+        enabled, key, url, model = validate_ai_env(env)
+    except ConfigError as exc:
+        # Fail closed to local rules; never call a provider on malformed
+        # config, and never surface the offending value.
+        reason = ("ai_unconfigured" if exc.code.endswith("_required")
+                  else "ai_bad_url" if exc.variable == "AI_TRIAGE_URL"
+                  else "ai_bad_config")
+        return _result(rules, fallback=reason)
+    if not enabled:
         return _result(rules, fallback="ai_disabled")
-    key, url, model = (env.get("AI_TRIAGE_API_KEY"), env.get("AI_TRIAGE_URL"),
-                       env.get("AI_TRIAGE_MODEL"))
-    if not key or not url or not model:
-        return _result(rules, fallback="ai_unconfigured")
-    parts = urlsplit(url)
-    if parts.scheme != "https" or parts.username or parts.password:
-        return _result(rules, fallback="ai_bad_url")
     if reserve is not None and not reserve():
         return _result(rules, fallback="budget_exhausted")
-    timeout = _clamp(env.get("AI_TRIAGE_TIMEOUT_MS"), 3000, 250, 5000) / 1000
+    timeout = parse_int(env, "AI_TRIAGE_TIMEOUT_MS", 3000, 250, 5000) / 1000
     body = json.dumps({
         "model": model, "temperature": 0, "max_tokens": 120,
         "messages": [
@@ -180,10 +198,16 @@ def ai_triage(text, env=None, opener=None, reserve=None):
     try:
         if opener is not None:
             res = opener(req, timeout)
-            status, raw = getattr(res, "status", 200), res.read()
+            status = getattr(res, "status", 200)
+            try:
+                raw = res.read(65537)
+            except TypeError:
+                raw = res.read()
         else:
-            with urllib.request.urlopen(req, timeout=timeout) as res:
-                status, raw = res.status, res.read(65536)
+            with _safe_opener().open(req, timeout=timeout) as res:
+                status, raw = res.status, res.read(65537)
+        if len(raw) > 65536:
+            return _result(rules, fallback="invalid_response")
     except urllib.error.HTTPError as e:
         return _result(rules, fallback=f"provider_http_{e.code}")
     except TimeoutError:

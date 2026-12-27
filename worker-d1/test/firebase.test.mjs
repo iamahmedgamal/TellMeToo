@@ -58,3 +58,28 @@ await test('valid signed external-style JWT still denied without local account a
 await test('revocation cutoff kills pre-cutoff token on me/export/delete; fresh sign-in passes',async()=>{await db.prepare("UPDATE accounts SET active=1,adult_verified=1,terms_accepted=1 WHERE id='internal-fixture'").run();let stale=await token({auth_time:Math.floor(Date.now()/1000)-120});assert.equal((await call(stale)).status,200);let cutoffSec=Math.floor(Date.now()/1000);await db.prepare('UPDATE firebase_fixture_identities SET tokens_valid_after_ms=?').bind(cutoffSec*1000).run();assert.equal((await call(stale)).status,401);assert.equal((await call(stale,'/v1/me/export')).status,401);assert.equal((await call(stale,'/v1/me/delete','POST',{confirmation:'DELETE_ACCOUNT'},'firebase-revoked-delete-1')).status,401);let fresh=await token({auth_time:cutoffSec,iat:cutoffSec});assert.equal((await call(fresh)).status,200);await db.prepare('UPDATE firebase_fixture_identities SET tokens_valid_after_ms=0').run();assert.equal((await call(stale)).status,200);await db.prepare("UPDATE accounts SET active=0 WHERE id='internal-fixture'").run()});
 await test('inactive mapped account keeps export/delete; replay exact, mapping scrubbed',async()=>{let t=await token();assert.equal((await call(t)).status,401);let exported=await call(t,'/v1/me/export');assert.equal(exported.status,200);assert.deepEqual(exported.body.items,[]);let out=await call(t,'/v1/me/delete','POST',{confirmation:'DELETE_ACCOUNT'},'firebase-delete-001');assert.deepEqual([out.status,out.body],[200,{deleted:true,messagesDeleted:0}]);let replay=await call(await token(),'/v1/me/delete','POST',{confirmation:'DELETE_ACCOUNT'},'firebase-delete-001');assert.deepEqual([replay.status,replay.body],[200,out.body]);assert.equal((await call(await token(),'/v1/me/delete','POST',{confirmation:'DELETE_ACCOUNT'},'firebase-delete-002')).status,401);assert.equal((await call(await token(),'/v1/me/export')).status,401);assert.equal((await db.prepare('SELECT count(*) n FROM firebase_fixture_identities').first()).n,0);let actor=(await db.prepare("SELECT actor FROM idem WHERE route='POST /v1/me/delete'").first()).actor;assert.ok(actor.startsWith('account-delete:')&&!actor.includes('internal-fixture')&&!actor.includes('synthetic-uid'))});
 }finally{await mf.dispose()}
+// Error-mapping readiness: a future injected revocation/fresh-auth boundary
+// must keep its distinct signal through the Worker, never flatten to a
+// generic 401 (revocation outage is 503, fresh-auth is its own 401 code).
+await test('worker maps verifier failure codes fail-closed and distinctly',async()=>{
+ const entry2=`import {fetchHandler} from './worker.mjs';
+ export default {fetch(req,env){return fetchHandler(req,env,async r=>{
+  const code=r.headers.get('Authorization').split(' ')[1].split('.')[0];
+  throw Object.assign(new Error(code),{code})})}}`;
+ const mf2=new Miniflare(convertV4MiniflareOptions({modules:[{type:'ESModule',path:'entry.mjs',contents:entry2},{type:'ESModule',path:'worker.mjs',contents:worker}],compatibilityDate:'2025-08-01',d1Databases:{DB:'fixture-firebase-errors'},bindings:{QNA_LOCAL_KEY:randomBytes(32).toString('hex'),QNA_LOCAL_SYNTHETIC_ONLY:'explicit-local-test'}}));
+ try{
+  const db2=await mf2.getD1Database('DB');
+  await db2.prepare('CREATE TABLE revision(id INTEGER PRIMARY KEY,rev INTEGER NOT NULL)').run();
+  await db2.prepare('INSERT INTO revision VALUES(1,0)').run();
+  for(const [code,status,error] of [
+   ['keys-unavailable',503,'identity_keys_unavailable'],
+   ['revocation-unavailable',503,'auth_unavailable'],
+   ['fresh-auth-required',401,'fresh_auth_required'],
+   ['invalid-token',401,'sign_in_required'],
+   ['something-else',401,'sign_in_required'],
+  ]){
+   const r=await mf2.dispatchFetch('http://local.test/v1/me',{headers:{Authorization:`Bearer ${code}.bbb.ccc`}});
+   assert.deepEqual([r.status,await r.json()],[status,{error}],code);
+  }
+ }finally{await mf2.dispose()}
+});
