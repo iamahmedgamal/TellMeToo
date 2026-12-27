@@ -705,3 +705,12 @@ html[lang="ur"] h1,html[lang="ur"] h2{padding-block:.14em}
 .shell button,.guest-page button{transition:background-color 160ms ease,color 160ms ease,border-color 160ms ease,transform 120ms ease}
 .shell button:active:not(:disabled),.guest-page button:active:not(:disabled){transform:scale(.985)}
 @media(prefers-reduced-motion:reduce){.shell button,.guest-page button{transition:none!important;animation:none!important;transform:none!important}}
+
+/* The approved bilingual lockup is one artwork: RTL changes layout, never logo geometry. */
+.brand-exact-lockup .brand-name{max-width:none;min-width:0}
+.brand-exact-lockup .brand-name strong{width:178px;max-width:100%}
+.brand-exact-lockup .brand-full-lockup{width:100%;height:auto}
+:root[data-theme="dark"] .brand-full-lockup{content:url('/brand-lockup-dark.svg')}
+@media(max-width:680px){.sidebar .brand-exact-lockup .brand-name{max-width:none}.sidebar .brand-exact-lockup .brand-name strong{width:142px;max-width:100%}
+ .guest-top .brand-exact-lockup .brand-name strong{width:140px;max-width:100%}}
+@media(max-width:350px){.sidebar .brand-exact-lockup .brand-name strong{width:132px;max-width:100%}}

@@ -5,5 +5,5 @@ export function BrandMark({size=42,tile=false}){
 }
 export function BrandWordmark(){return <img className="brand-wordmark" alt={BRAND_NAME} src="/wordmark-light.svg"/>}
 export function BrandLockup({caption,size=42}){
- return <div className="brand"><BrandMark size={size}/><div className="brand-name"><strong dir="ltr"><BrandWordmark/></strong>{caption&&<small>{caption}</small>}</div></div>;
+ return <div className="brand brand-exact-lockup"><div className="brand-name"><strong dir="ltr"><img className="brand-wordmark brand-full-lockup" alt={BRAND_NAME} src="/brand-lockup-light.svg"/></strong>{caption&&<small>{caption}</small>}</div></div>;
 }
