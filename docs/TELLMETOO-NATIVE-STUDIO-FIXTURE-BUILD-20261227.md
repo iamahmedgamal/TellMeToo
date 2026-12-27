@@ -1,0 +1,9 @@
+# Native studio visual fixture — actual Windows offline build
+
+Exact tested source: ec75c183b03ea768ab66ddbec240b811c0396b77, tree 5badb151180dfc4d6a623d51858e36ac6fea7cc0. This evidence-only child does not change product source.
+
+- Fresh isolated Windows checkout; existing official JDK 17, Gradle 8.11.1, SDK 36/toolchain cache; `--offline --no-daemon --max-workers=1 -PqnaStageAuth=false :core:contractCheck :app:testDebugUnitTest :app:assembleDebug`.
+- BUILD SUCCESSFUL in 46s; 42 actionable tasks, all executed. Kotlin (including actual Compose/vector choice refactor) and resource processing passed; 56/56 core assertions. The app unit-test task was NO-SOURCE; task count is not a separate test count.
+- Verified APK package `lab.qnasocial.nativeapp`, versionCode 1, versionName 0.0.1-internal, label TellMeToo (internal), 9,438,476 bytes, SHA256 `7e33d2af267104c7a26941b163314e8db9a8016c465fd68b41f834e55da1cac5`; alignment exit 0; staging flag false; allowBackup false; usesCleartextTraffic false with existing loopback-only debug configuration; no Firebase initializer.
+- Local QA certificate SHA256 `e0697e270f3178efd25c8bc22f0d56846366e1e48b7d1d8d74c21df3032f003f`, SHA1 `0a391362ca7e24ccbf6eb98c9f3eace88030db0e`. This differs from the prior cloud QA cert; do not replace/uninstall an existing installation or register this fixture certificate as the approved staging identity. No release signing key, private configuration or real accounts used.
+- Previous source checks remain documented. Device/runtime, 320/390dp screenshots, Arabic/English rendering, font scaling, reduced motion and the latest configured staging variant are **not** verified by this build. The earlier unconfigured staging package and private Firebase config remain separate. No app installation, AVD/device interaction, backend activation, deployment or main update.
