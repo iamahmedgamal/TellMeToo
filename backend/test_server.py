@@ -47,6 +47,38 @@ class TestApi(unittest.TestCase):
     def test_role_isolation(self):
         self.call("GET","/admin/reports",self.creator,status=403)
         self.call("PATCH","/admin/config",self.creator,{"intakePaused":True},status=403)
+    def test_social_counts_are_real_authenticated_and_privacy_safe(self):
+        own="/me/social-counts";profile="/profiles/creator/social-counts";zero={"followers":0,"following":0}
+        self.call("GET",own,status=401);self.call("GET",profile,status=401)
+        self.call("GET",profile,self.child,status=403);self.call("GET",profile,self.noterms,status=403)
+        self.assertEqual(self.call("GET",own,self.creator),zero)
+        self.assertNotIn("socialCounts",self.call("GET","/profiles/creator"))
+        for actor in (self.sender,self.other):self.call("POST","/profiles/creator/follow",actor,{"follow":True})
+        self.call("POST","/profiles/creator/follow",self.sender,{"follow":True})
+        self.call("POST","/profiles/sender/follow",self.creator,{"follow":True})
+        self.assertEqual(self.call("GET",own,self.creator),{"followers":2,"following":1})
+        self.assertEqual(self.call("GET",profile,self.other),{"followers":2,"following":1})
+        self.assertEqual(self.call("GET",own,self.sender),{"followers":1,"following":1})
+        # Stale graph edges after eligibility loss or moderation are never counted.
+        with self.app.tx():
+            self.app.db.execute("UPDATE accounts SET active=0 WHERE id=?",(self.other["id"],))
+        self.assertEqual(self.call("GET",own,self.creator),{"followers":1,"following":1})
+        with self.app.tx():
+            self.app.db.execute("INSERT INTO blocked_principals VALUES(?)",("u:"+self.sender["id"],))
+        self.assertEqual(self.call("GET",own,self.creator),zero)
+        with self.app.tx():
+            self.app.db.execute("DELETE FROM blocked_principals WHERE principal=?",("u:"+self.sender["id"],))
+        self.call("POST","/profiles/sender/block",self.creator,{"blocked":True})
+        self.call("GET",profile,self.sender,status=404)
+        self.assertEqual(self.call("GET",own,self.creator),zero)
+        self.call("POST","/profiles/sender/block",self.creator,{"blocked":False})
+        self.assertEqual(self.call("GET",own,self.creator),zero) # no restoration of follows
+        self.call("POST","/profiles/creator/follow",self.sender,{"follow":True})
+        self.call("POST","/profiles/creator/follow",self.sender,{"follow":False})
+        self.assertEqual(self.call("GET",profile,self.sender),zero)
+        self.call("GET","/profiles/not-a-profile/social-counts",self.creator,status=404)
+        self.assertEqual(self.call("GET","/creator/stats",self.creator)["followers"],0)
+        self.assertIn("follows_dst_src",str([tuple(x) for x in self.app.db.execute("EXPLAIN QUERY PLAN SELECT count(*) FROM follows WHERE dst=?",(self.creator["id"],))]))
     def test_private_confession_immutable(self):
         self.send(kind="confession",visibility="public",status=400)
         self.send(kind="confession",visibility="private",consent=True,status=400)

@@ -295,6 +295,20 @@ class App:
     def me(self,id):
         r=self.row("SELECT p.*,a.role FROM profiles p JOIN accounts a ON a.id=p.uid WHERE p.uid=?",id)
         return {"profile":self.prof_dto(r),"role":r["role"],"settings":{"allowAnonymous":bool(r["allow_anonymous"]),"allowGuest":bool(r["allow_guest"]),"acceptQuestions":bool(r["accept_questions"])}, "profilePending":bool(self.row("SELECT uid FROM profile_drafts WHERE uid=?",id))}
+    def social_counts(self,viewer,username=None):
+        # Authenticated adult only through the ordinary guarded GET lane. Aggregates do not identify
+        # followers or reveal anonymous senders. Counts are target-relative, never viewer-relative.
+        target=viewer if username is None else self.profile(username)["uid"]
+        check(not self.blocked("u:"+viewer,"u:"+target),404,"profile_not_found")
+        def count(incoming):
+            own,other=("dst","src") if incoming else ("src","dst")
+            return self.count(f"""SELECT count(*) FROM follows f
+                JOIN accounts a ON a.id=f.{other} JOIN profiles p ON p.uid=a.id
+                WHERE f.{own}=? AND a.role='user' AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1
+                  AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||a.id)
+                  AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.src='u:'||f.src AND b.dst='u:'||f.dst)
+                                                           OR (b.src='u:'||f.dst AND b.dst='u:'||f.src))""",target)
+        return {"followers":count(True),"following":count(False)}
     def get_profile(self,username,viewer=None):
         r=self.profile(username)
         if viewer:check(not self.blocked("u:"+viewer,"u:"+r["uid"]),404,"profile_not_found")
@@ -719,8 +733,7 @@ class App:
         q=lambda sql,*p:self.count(sql,*p)
         received=q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0",id)
         return {
-          "followers":q("SELECT count(*) FROM follows WHERE dst=?",id),
-          "following":q("SELECT count(*) FROM follows WHERE src=?",id),
+          **self.social_counts(id),
           "questions":{"received":received,
             "questions":q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0 AND kind='question'",id),
             "confessions":q("SELECT count(*) FROM questions WHERE recipient=? AND recipient_filtered=0 AND kind='confession'",id),
@@ -1052,6 +1065,8 @@ def serve(app,port=0,request_deadline=REQUEST_READ_DEADLINE,max_connections=MAX_
                         if method=="GET":
                             if path!="/v1/admin/overview":app.budget(actor,safety)
                             if path=="/v1/me":out=app.me(id)
+                            elif path=="/v1/me/social-counts":out=app.social_counts(id)
+                            elif len(parts)==4 and parts[1]=="profiles" and parts[3]=="social-counts":out=app.social_counts(id,parts[2])
                             elif path=="/v1/me/export":out=app.export_me(id,cursor,limit)
                             elif path=="/v1/me/safety":out=app.safety(id)
                             elif path=="/v1/me/blocks":out=app.blocks(id,cursor,limit)

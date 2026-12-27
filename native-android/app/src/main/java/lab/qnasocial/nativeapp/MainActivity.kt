@@ -380,6 +380,7 @@ private fun errorText(c:Copy,code:String?)=when(code){
 }
 @Composable private fun ProfileScreen(store:LabStore,actor:String,c:Copy,version:Int,change:(()->Unit)->Unit,logout:()->Unit){
     val profile=remember(version){store.profile(actor)}
+    val counts=remember(actor,version){store.socialCounts(actor,actor)}
     var name by remember(actor){mutableStateOf(profile.displayName)}
     var bio by remember(actor){mutableStateOf(profile.bio)}
     var logoutConfirm by remember{mutableStateOf(false)}
@@ -393,6 +394,7 @@ private fun errorText(c:Copy,code:String?)=when(code){
             }
         }
         if(profile.bio.isNotBlank()) Text(profile.bio,style=MaterialTheme.typography.bodyMedium)
+        Text("${counts.followers} "+c.t("متابع","Followers")+" · ${counts.following} "+c.t("بيتابع","Following"),style=MaterialTheme.typography.bodyMedium)
         HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
         Text(c.t("معاينة دعوة للصفحة","Profile invitation preview"),style=MaterialTheme.typography.labelMedium)
         Surface(color=MaterialTheme.colorScheme.primaryContainer,modifier=Modifier.fillMaxWidth()){

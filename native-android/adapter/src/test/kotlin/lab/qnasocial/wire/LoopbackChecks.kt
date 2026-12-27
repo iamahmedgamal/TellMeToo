@@ -40,7 +40,11 @@ fun main(){
     denied("no guest session for owner inbox",401){guest.inbox()}
     denied("non-admin forbidden moderation",403){creator.moderation()}
     checkThat(creator.inbox().items.isEmpty()&&viewer.feed().items.isEmpty(),"empty inbox/feed from actual server")
+    checkThat(creator.mySocialCounts()==SocialCounts(0,0),"actual empty social count")
+    denied("guest cannot view social counts",401){guest.mySocialCounts()}
     checkThat(viewer.follow("creator",true,key()),"follow mutation")
+    checkThat(viewer.profileSocialCounts("creator")==SocialCounts(1,0)&&viewer.mySocialCounts()==SocialCounts(0,1),"actual profile and own social counts")
+
     val privateDraft=QuestionDraft("creator","Synthetic private confession",Kind.CONFESSION,Visibility.PRIVATE,true,false)
     val privateId=sender.submit(privateDraft,key()).id
     val p=creator.inbox().items.single()

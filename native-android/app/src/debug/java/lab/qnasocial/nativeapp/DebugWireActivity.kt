@@ -168,6 +168,13 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                         key(me.profile.id,tab){
                             when(tab){
                                 WireTab.PROFILE->{
+                                    var counts by remember(me.profile.id,epoch){mutableStateOf<SocialCounts?>(null)}
+                                    LaunchedEffect(me.profile.id,epoch){
+                                        counts=try{withContext(Dispatchers.IO){client.mySocialCounts()}}
+                                        catch(e:kotlinx.coroutines.CancellationException){throw e}
+                                        catch(e:Exception){null}
+                                    }
+                                    counts?.let{Text("${it.followers} "+tr("متابع","Followers")+" · ${it.following} "+tr("بيتابع","Following"),style=MaterialTheme.typography.bodyMedium)}
                                     var preferences by rememberSaveable { mutableStateOf(false) }
                                     TextButton(onClick={preferences=!preferences},modifier=Modifier.heightIn(min=48.dp)){Text(if(preferences)tr("إخفاء الإعدادات","Hide settings") else tr("الإعدادات","Settings"))}
                                     if(preferences){

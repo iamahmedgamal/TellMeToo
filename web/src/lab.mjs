@@ -123,6 +123,12 @@ export function createLab(){let adult=false,role='member',self=copy(me),question
   const u=new URL(path,'http://lab.invalid');const p=u.pathname;
   if(method==='GET'&&p==='/v1/me/export')return handleExport(u);
   if(method==='POST'&&p==='/v1/me/delete')return handleDelete(body,key);
+  if(method==='GET'&&(p==='/v1/me/social-counts'||/^\/v1\/profiles\/[^/]+\/social-counts$/.test(p))){
+   requireAdult();const uname=p==='/v1/me/social-counts'?self.username:decodeURIComponent(p.split('/')[3]);
+   if(!getProfile(uname)||blocked.has(uname))fail('not_found');
+   // This tab has one synthetic acting account; count only its actual in-memory follow edges.
+   return uname===self.username?{followers:0,following:[...following].filter(n=>getProfile(n)&&!blocked.has(n)).length}:{followers:following.has(uname)?1:0,following:0};
+  }
   if(method==='GET'&&p==='/v1/me'){requireAdult();return {profile:copy(self),role,config:copy(config),settings:copy(settings)};}
   if(method==='GET'&&p.startsWith('/v1/profiles/')){const uname=decodeURIComponent(p.split('/')[3]);const profile=getProfile(uname);if(!profile||blocked.has(uname))fail('not_found');return {profile:safeProfile(profile),acceptQuestions:uname===self.username?settings.acceptQuestions:true,allowAnonymous:uname===self.username?settings.allowAnonymous:true,following:following.has(uname),posts:questions.filter(q=>q.recipient.username===uname&&!reported.has(q.id)&&!(typeof q.sender?.username==='string'&&blocked.has(q.sender.username))).map(publicProjection).filter(Boolean)};}
   if(method==='GET'&&p==='/v1/feed'){requireAdult();return {items:questions.filter(q=>following.has(q.recipient.username)&&!blocked.has(q.recipient.username)&&!reported.has(q.id)&&!(typeof q.sender?.username==='string'&&blocked.has(q.sender.username))).map(publicProjection).filter(Boolean),nextCursor:null};}

@@ -191,6 +191,21 @@ class Store{
  opd(p){return {username:p.username,displayName:p.display_name,avatar:p.avatar,bio:p.bio}}
  settings(p){return {allowAnonymous:!!p.allow_anonymous,allowGuest:!!p.allow_guest,acceptQuestions:!!p.accept_questions}}
  async me(id){let p=await this.row('SELECT p.*,a.role FROM profiles p JOIN accounts a ON p.uid=a.id WHERE p.uid=?',id);check(p,404,'profile_not_found');return {profile:this.pd(p),role:p.role,settings:this.settings(p),profilePending:!!await this.row('SELECT uid FROM profile_drafts WHERE uid=?',id)}}
+ // Authenticated aggregate only. No follower IDs/list and no viewer-dependent count differences.
+ async socialCounts(viewer,username=null){
+  const target=username===null?viewer:(await this.prof(username)).uid;
+  check(!await this.blocked('u:'+viewer,'u:'+target),404,'profile_not_found');
+  const count=async(incoming)=>{
+   const [own,other]=incoming?['dst','src']:['src','dst'];
+   return this.count(`SELECT count(*) FROM follows f
+     JOIN accounts a ON a.id=f.${other} JOIN profiles p ON p.uid=a.id
+     WHERE f.${own}=? AND a.role='user' AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1
+       AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||a.id)
+       AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.src='u:'||f.src AND b.dst='u:'||f.dst)
+                                                OR (b.src='u:'||f.dst AND b.dst='u:'||f.src))`,target);
+  };
+  return {followers:await count(true),following:await count(false)};
+ }
  async hiddenWords(id){let r=await this.row('SELECT hidden_words FROM recipient_safety WHERE uid=?',id);return r?await this.c.unbox(r.hidden_words,'hidden_words:'+id):[]}
  async safety(id){return {hiddenWords:await this.hiddenWords(id),matchingMode:'normalized_word_or_phrase',appliesTo:'future_incoming',advancedFilterAvailable:false,...(await this.me(id)).settings}}
  async updateSafety(id,b){keys(b,['hiddenWords']);let words=validateHiddenWords(b.hiddenWords);if(words.length)this.add('INSERT INTO recipient_safety VALUES(?,?) ON CONFLICT(uid) DO UPDATE SET hidden_words=excluded.hidden_words',id,await this.c.box(words,'hidden_words:'+id));else this.add('DELETE FROM recipient_safety WHERE uid=?',id);this.audit('u:'+id,'hidden_words_changed','settings');return {...await this.safety(id),hiddenWords:words}}
@@ -379,7 +394,7 @@ class Store{
   let po=await this.row("SELECT count(*) total,sum(status='open') open,sum(status='closed') closed FROM polls WHERE owner=?",id);
   let visibleVotes=await this.count('SELECT count(*) FROM poll_votes v JOIN polls p ON p.id=v.poll_id WHERE p.owner=? AND (p.status=\'closed\' OR (SELECT count(*) FROM poll_votes v2 WHERE v2.poll_id=p.id)>=5)',id);
   let q=await this.row("SELECT sum(recipient_filtered=0 AND status NOT IN('hidden','rejected')) received,sum(recipient_filtered=0 AND status='pending') pending,sum(status='published') published FROM questions WHERE recipient=?",id);
-  let followers=await this.count('SELECT count(*) FROM follows WHERE dst=?',id);
+  let {followers}=await this.socialCounts(id);
   const n=v=>Number(v||0);
   return {events:{total:n(ev.total),active:n(ev.active)},polls:{total:n(po.total),open:n(po.open),closed:n(po.closed),visibleVotes},questions:{received:n(q.received),pending:n(q.pending),published:n(q.published)},followers,messagesWithYou:n(q.received),publishableQuestions:n(q.pending),publishedAnswers:n(q.published),heartsReceived:await this.count("SELECT count(*) FROM reactions r JOIN questions qq ON qq.id=r.qid WHERE qq.recipient=? AND qq.recipient_filtered=0 AND qq.status='published' AND r.reaction='heart'",id),sessionsCreated:n(ev.total),pollsCreated:n(po.total),openPolls:n(po.open),pollVotes:visibleVotes};
  }
@@ -388,6 +403,8 @@ async function route(s,a,req,url,b){
  let id=a.id,path=url.pathname,m=req.method,p='u:'+id,x;
  if(path.startsWith('/v1/admin/'))check(a.role==='admin',403,'admin_required');
  if(m==='GET'&&path==='/v1/me')return s.me(id);
+ if(m==='GET'&&path==='/v1/me/social-counts')return s.socialCounts(id);
+ if(m==='GET'&&(x=path.match(/^\/v1\/profiles\/([^/]+)\/social-counts$/)))return s.socialCounts(id,x[1]);
  if(m==='GET'&&(x=path.match(/^\/v1\/profiles\/([^/]+)$/))){let q=await s.prof(x[1]);check(!await s.blocked(p,'u:'+q.uid),404,'profile_not_found');return {profile:s.opd(q),...s.settings(q),allowGuest:!!q.allow_guest&&!(await s.cfg()).guests_paused,following:!!await s.row('SELECT 1 FROM follows WHERE src=? AND dst=?',id,q.uid)}}
  if(m==='GET'&&path==='/v1/me/safety')return s.safety(id);
  if(m==='PATCH'&&path==='/v1/me/safety')return s.updateSafety(id,b);

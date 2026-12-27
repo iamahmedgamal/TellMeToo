@@ -90,6 +90,22 @@ public final class LabStore {
     public synchronized void receiving(String actor,boolean enabled){actor(actor);receiving.put(actor,enabled);}
     public synchronized boolean receiving(String actor){actor(actor);return receiving.get(actor);}
     public synchronized boolean following(String actor,String username){actor(actor);return follows.getOrDefault(actor,Collections.emptySet()).contains(username);}
+    public static final class SocialCounts {
+        public final int followers,following;
+        public SocialCounts(int followers,int following){this.followers=followers;this.following=following;}
+    }
+    public synchronized SocialCounts socialCounts(String actor,String username){
+        actor(actor);actor(username);require(!blocked(actor,username),"not_allowed");
+        int incoming=0,outgoing=0;
+        for(Map.Entry<String,Set<String>> link:follows.entrySet()){
+            String source=link.getKey();
+            if(!ageConfirmed.contains(source))continue;
+            if(!source.equals(MODERATOR)&&link.getValue().contains(username)&&!blocked(source,username))incoming++;
+            if(source.equals(username)) for(String target:link.getValue())
+                if(ageConfirmed.contains(target)&&!target.equals(MODERATOR)&&!blocked(username,target))outgoing++;
+        }
+        return new SocialCounts(incoming,outgoing);
+    }
     public synchronized void follow(String actor,String username,boolean enabled){actor(actor);profile(username);require(!actor.equals(username)&&!blocked(actor,username),"not_allowed"); Set<String>s=follows.computeIfAbsent(actor,k->new HashSet<>());if(enabled)s.add(username);else s.remove(username);}
     private boolean blocked(String a,String b){return blocks.getOrDefault(a,Collections.emptySet()).contains(b)||blocks.getOrDefault(b,Collections.emptySet()).contains(a);}
     public synchronized void block(String actor,String username){actor(actor); profile(username);require(!actor.equals(username),"not_allowed"); blocks.computeIfAbsent(actor,k->new HashSet<>()).add(username);follows.getOrDefault(actor,new HashSet<>()).remove(username);follows.getOrDefault(username,new HashSet<>()).remove(actor);clearBetween(actor,username);}

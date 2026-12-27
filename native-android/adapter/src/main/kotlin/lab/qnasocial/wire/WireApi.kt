@@ -24,6 +24,16 @@ internal fun validHiddenWord(word:String):Boolean =
     word.isNotBlank()&&word==word.trim()&&word.codePointCount(0,word.length) in 1..40&&word.toByteArray(Charsets.UTF_8).size<=160&&
         word.codePoints().allMatch{cp->Character.getType(cp) !in setOf(Character.CONTROL.toInt(),Character.FORMAT.toInt(),Character.SURROGATE.toInt(),Character.PRIVATE_USE.toInt())}
 private val blockTokenPattern=Regex("[a-f0-9]{64}")
+data class SocialCounts(val followers:Int,val following:Int)
+private fun socialCounts(o:JSONObject):SocialCounts {
+    if(o.keysSet()!=setOf("followers","following"))throw ProtocolError()
+    fun count(key:String):Int {
+        val raw=o.opt(key)
+        if(raw !is Number || raw.toDouble()%1.0!=0.0 || raw.toDouble()<0.0 || raw.toDouble()>Int.MAX_VALUE)throw ProtocolError()
+        return raw.toInt()
+    }
+    return SocialCounts(count("followers"),count("following"))
+}
 data class Session(val profile:Profile,val role:String,val settings:Settings,val profilePending:Boolean)
 data class PublicIdentity(val username:String,val displayName:String,val avatar:String,val bio:String)
 data class PublicProfile(val profile:PublicIdentity,val acceptQuestions:Boolean,val allowAnonymous:Boolean,val allowGuest:Boolean,val following:Boolean)
@@ -145,6 +155,8 @@ class WireApi(private val transport:Transport,private val getToken:()->String?){
         return data
     }
     fun me():Session=session(call("GET","me"))
+    fun mySocialCounts():SocialCounts=socialCounts(call("GET","me/social-counts"))
+    fun profileSocialCounts(username:String):SocialCounts=socialCounts(call("GET","profiles/"+segment(username)+"/social-counts"))
     fun exportAccount(cursor:String?=null,limit:Int=20):ExportPage=call("GET","me/export"+query(cursor,limit)).let{
         ExportPage(session(it.getJSONObject("account")),page(it){o->
             val direction=o.getString("direction");val status=o.getString("status");val text=o.stringOrNull("text");val answer=o.stringOrNull("answer")

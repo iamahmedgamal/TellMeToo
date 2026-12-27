@@ -38,6 +38,13 @@ public final class ContractChecks {
         ok(Collections.disjoint(fieldNames,Arrays.asList("sender","senderId","receipt","eventId","review","consent","visibility","privateText")),"public data projection field boundary");
         ok(s.feed(VISITOR).isEmpty(),"no unfollowed feed content");
         s.follow(VISITOR,RECEIVER,true);
+        ok(s.socialCounts(RECEIVER,RECEIVER).followers==1&&s.socialCounts(VISITOR,VISITOR).following==1,"actual lab social counts");
+        s.follow(VISITOR,RECEIVER,true);
+        ok(s.socialCounts(VISITOR,RECEIVER).followers==1,"follow duplicate does not inflate count");
+        LabStore counter=ready();counter.follow(VISITOR,RECEIVER,true);counter.block(RECEIVER,VISITOR);
+        deny(()->counter.socialCounts(VISITOR,RECEIVER),"blocked profile counts inaccessible");
+        ok(counter.socialCounts(RECEIVER,RECEIVER).followers==0,"block removes counted edge");
+        deny(()->locked.socialCounts(RECEIVER,RECEIVER),"age gate social counts");
         ok(s.feed(VISITOR).size()==1,"followed-only feed");
         s.react(VISITOR,question,"heart");s.react(VISITOR,question,"heart");
         ok(s.publicProfile(RECEIVER).get(0).hearts==1,"reaction idempotent");
