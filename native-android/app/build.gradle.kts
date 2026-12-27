@@ -60,7 +60,7 @@ dependencies {
     debugImplementation("com.squareup.okhttp3:okhttp:4.12.0")
     debugImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     if(stageAuth){
-        debugImplementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+        debugImplementation(platform("com.google.firebase:firebase-bom:34.19.0"))
         debugImplementation("com.google.firebase:firebase-auth")
         debugImplementation("androidx.credentials:credentials:1.3.0")
         debugImplementation("androidx.credentials:credentials-play-services-auth:1.3.0")
