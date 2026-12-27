@@ -10,6 +10,11 @@ public final class ContractChecks {
     static LabStore ready(){LabStore s=new LabStore(Clock.fixed(Instant.parse("2026-12-26T11:00:00Z"),ZoneOffset.UTC));for(String u:Arrays.asList(RECEIVER,VISITOR,MODERATOR))s.confirmAdult(u,true);return s;}
     static String q(LabStore s,String key){return s.submit(VISITOR,RECEIVER,"Synthetic question?",Kind.QUESTION,Visibility.PUBLIC,true,true,null,key);}
     public static void main(String[] args){
+        ok(ProductNavigation.tabsFor(RECEIVER).equals(ProductNavigation.tabsFor(VISITOR)),"stable member navigation order");
+        ok(ProductNavigation.initialTab(RECEIVER)==ProductNavigation.Tab.INBOX&&ProductNavigation.initialTab(VISITOR)==ProductNavigation.Tab.FEED,"role-specific initial tab unchanged");
+        ok(ProductNavigation.tabsFor(MODERATOR).equals(List.of(ProductNavigation.Tab.INBOX,ProductNavigation.Tab.PROFILE)),"moderator navigation remains scoped");
+        ok(ProductNavigation.tabsFor("unknown").isEmpty(),"unknown role has no navigation");
+        ok(ProductNavigation.settingsVisible(ProductNavigation.Tab.PROFILE,true)&&!ProductNavigation.settingsVisible(ProductNavigation.Tab.INBOX,true)&&!ProductNavigation.settingsVisible(ProductNavigation.Tab.PROFILE,false),"settings belongs only to profile");
         LabStore locked=new LabStore(Clock.systemUTC());
         deny(()->locked.inbox(RECEIVER),"age gate inbox");
         deny(()->q(locked,"age"),"age gate submission");

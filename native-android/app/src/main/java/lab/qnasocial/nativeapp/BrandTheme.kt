@@ -20,6 +20,8 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
 import androidx.core.view.WindowCompat
 
 // The same four brand colors as web/src/brand-tokens.css. Semantic colors are separate.
@@ -72,13 +74,17 @@ private val LocalBrandDark = compositionLocalOf { false }
     val family=if(ar)FontFamily(Font(R.font.noto_arabic_regular),Font(R.font.noto_arabic_bold,FontWeight.Bold))
         else FontFamily(Font(R.font.manrope_regular),Font(R.font.manrope_bold,FontWeight.Bold))
     val type=Typography()
+    // Material's Latin tracking/line boxes are not appropriate for joined
+    // Arabic glyphs; preserve scalable sp and breathing room for marks.
+    fun localized(style:TextStyle):TextStyle = if(ar) style.copy(fontFamily=family,letterSpacing=0.sp,
+        lineHeight=maxOf(style.lineHeight.value,style.fontSize.value*1.58f).sp) else style.copy(fontFamily=family)
     CompositionLocalProvider(LocalBrandDark provides dark){
         MaterialTheme(colorScheme=scheme,typography=Typography(
-            displayLarge=type.displayLarge.copy(fontFamily=family),displayMedium=type.displayMedium.copy(fontFamily=family),displaySmall=type.displaySmall.copy(fontFamily=family),
-            headlineLarge=type.headlineLarge.copy(fontFamily=family),headlineMedium=type.headlineMedium.copy(fontFamily=family),headlineSmall=type.headlineSmall.copy(fontFamily=family),
-            titleLarge=type.titleLarge.copy(fontFamily=family),titleMedium=type.titleMedium.copy(fontFamily=family),titleSmall=type.titleSmall.copy(fontFamily=family),
-            bodyLarge=type.bodyLarge.copy(fontFamily=family),bodyMedium=type.bodyMedium.copy(fontFamily=family),bodySmall=type.bodySmall.copy(fontFamily=family),
-            labelLarge=type.labelLarge.copy(fontFamily=family),labelMedium=type.labelMedium.copy(fontFamily=family),labelSmall=type.labelSmall.copy(fontFamily=family)),content=content)
+            displayLarge=localized(type.displayLarge),displayMedium=localized(type.displayMedium),displaySmall=localized(type.displaySmall),
+            headlineLarge=localized(type.headlineLarge),headlineMedium=localized(type.headlineMedium),headlineSmall=localized(type.headlineSmall),
+            titleLarge=localized(type.titleLarge),titleMedium=localized(type.titleMedium),titleSmall=localized(type.titleSmall),
+            bodyLarge=localized(type.bodyLarge),bodyMedium=localized(type.bodyMedium),bodySmall=localized(type.bodySmall),
+            labelLarge=localized(type.labelLarge),labelMedium=localized(type.labelMedium),labelSmall=localized(type.labelSmall)),content=content)
     }
 }
 @Composable internal fun brandActionColors()=ButtonDefaults.buttonColors(containerColor=Cobalt,contentColor=Warm)
@@ -88,26 +94,26 @@ private val LocalBrandDark = compositionLocalOf { false }
         else "Appearance: ${mode.label(false)}. Change to ${mode.next().label(false)}"
     }){Text(mode.label(ar))}
 }
-@Composable internal fun BrandLockup(labLabel:String,modifier:Modifier=Modifier){
+@Composable internal fun BrandLockup(labLabel:String,modifier:Modifier=Modifier,compact:Boolean=false){
     Column(modifier=modifier,verticalArrangement=Arrangement.Center) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
             Image(painterResource(if(LocalBrandDark.current)R.drawable.brand_lockup_dark_color else R.drawable.brand_lockup_light),
-                contentDescription="TellMeToo",modifier=Modifier.widthIn(max=164.dp).height(41.dp).fillMaxWidth())
+                contentDescription="TellMeToo",modifier=Modifier.widthIn(max=if(compact)142.dp else 164.dp).height(if(compact)36.dp else 41.dp).fillMaxWidth())
         }
-        Text(labLabel,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        if(labLabel.isNotEmpty())Text(labLabel,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable internal fun BrandPreferences(mode:BrandThemeMode,ar:Boolean,onTheme:()->Unit,onLanguage:()->Unit) {
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)){
         Text(if(ar)"المظهر واللغة" else "Appearance and language",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-            Text(if(ar)"المظهر" else "Appearance")
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(if(ar)"المظهر" else "Appearance",modifier=Modifier.weight(1f))
             BrandThemeControl(mode,ar,onTheme)
         }
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-            Text(if(ar)"لغة التطبيق" else "App language")
+        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Text(if(ar)"لغة التطبيق" else "App language",modifier=Modifier.weight(1f))
             TextButton(onClick=onLanguage,modifier=Modifier.heightIn(min=48.dp).widthIn(min=48.dp)){Text(if(ar)"English" else "العربية")}
         }
     }
