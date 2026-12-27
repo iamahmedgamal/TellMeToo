@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="290" viewBox="0 0 320 290">
+<defs><linearGradient id="tile" x1=".12" y1=".08" x2=".88" y2=".94"><stop stop-color="#5572E3"/><stop offset=".54" stop-color="#2748CF"/><stop offset="1" stop-color="#142C82"/></linearGradient><linearGradient id="white" x1=".18" y1=".08" x2=".86" y2=".9"><stop stop-color="#FFFDF5"/><stop offset=".72" stop-color="#F7F7F2"/><stop offset="1" stop-color="#C8C5B5"/></linearGradient><filter id="drop" x="-40%" y="-40%" width="180%" height="180%"><feDropShadow dx="2" dy="7" stdDeviation="6" flood-color="#0D225A" flood-opacity=".35"/></filter><filter id="blur" x="-50%" width="200%" y="-200%" height="500%"><feGaussianBlur stdDeviation="8"/></filter></defs>
+<ellipse cx="161" cy="249" rx="113" ry="13" fill="#12151C" opacity=".2" filter="url(#blur)"/>
+<g transform="rotate(-7 160 143)"><rect x="52" y="52" width="216" height="201" rx="46" fill="#112865"/><rect x="48" y="36" width="216" height="206" rx="46" fill="url(#tile)" stroke="#6A80E4" stroke-width="1.5"/><path d="M64 80q7-29 36-31h102" fill="none" stroke="#8D9DEB" stroke-width="3" stroke-linecap="round" opacity=".42"/>
+<g filter="url(#drop)"><ellipse cx="155" cy="110" rx="35" ry="35" fill="url(#white)"/><path d="M88 189q0-40 31-52 15-6 36-6t36 6q31 12 31 52 0 10-13 10H101q-13 0-13-10z" fill="url(#white)" stroke="#F7F7F2" stroke-width="1"/></g>
+</g>
+</svg>

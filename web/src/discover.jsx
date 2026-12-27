@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {discoverPath,discoverPage,normalizePrefix} from './discover.mjs';
-export default function DiscoverPanel({phrase,request,openProfile,Avatar,online}){
+export default function DiscoverPanel({mode="discover",phrase,request,openProfile,Avatar,online}){
  const [raw,setRaw]=useState(''),[active,setActive]=useState(''),[items,setItems]=useState([]),[cursor,setCursor]=useState(null),[status,setStatus]=useState('loading'),[invalid,setInvalid]=useState(false);
  const seq=useRef(0),busy=useRef(false),requestRef=useRef(request);requestRef.current=request;
  async function fetchPage(prefix,after=null){
@@ -20,6 +20,7 @@ export default function DiscoverPanel({phrase,request,openProfile,Avatar,online}
  function clear(){setRaw('');setInvalid(false);fetchPage('')}
  const loading=status==='loading';
  return <section className="discover-screen" aria-label={phrase('اكتشف الحسابات','Discover accounts')}>
+ {mode==='ask'&&<div className="ask-stage depth-enter"><div><span className="stage-kicker">{phrase('ابدأ محادثة','Start a conversation')}</span><h2>{phrase('مين في بالك؟','Who’s on your mind?')}</h2><p>{phrase('اختار حساب عشان تشوف طرق إرسال الرسائل المتاحة عنده.','Choose an account to see the message options they allow.')}</p></div><img src="/visuals/studio/conversation.svg" className="studio-art" alt="" aria-hidden="true" width="400" height="290" decoding="async"/></div>}
  <form className="discover-search" onSubmit={search}>
   <label>{phrase('ابحث باسم المستخدم','Search by username')}<input dir="ltr" value={raw} maxLength={25} onChange={e=>{setRaw(e.target.value);setInvalid(false)}} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="@username" aria-invalid={invalid} aria-describedby="handle-search-hint"/></label>
   <div className="actions"><button className="primary" type="submit" disabled={!online||loading}>{phrase('بحث','Search')}</button>{(raw||active)&&<button type="button" disabled={!online||loading} onClick={clear}>{phrase('مسح','Clear')}</button>}</div>
@@ -28,7 +29,7 @@ export default function DiscoverPanel({phrase,request,openProfile,Avatar,online}
  {invalid&&<p role="alert" className="notice">{phrase('اسم المستخدم من حرفين لـ24، حروف إنجليزية أو أرقام أو _.','Use 2–24 Latin letters, digits or underscores.')}</p>}
  {status==='loading'&&<p role="status">{phrase('جاري البحث…','Searching…')}</p>}
  {status==='error'&&<div className="notice" role="status">{phrase('معرفناش نحمّل الحسابات. جرّب تاني.','Could not load accounts. Try again.')} <button disabled={!online} onClick={()=>fetchPage(active,cursor)}>{phrase('إعادة المحاولة','Retry')}</button></div>}
- {status==='ready'&&!items.length&&<div className="empty"><img className="context-art" src="/visuals/empty-following.svg" alt="" width="160" height="112"/><p>{active?phrase('مفيش حساب مطابق للاسم ده.','No matching accounts.'):phrase('مفيش حسابات متاحة دلوقتي.','No accounts available right now.')}</p></div>}
+ {status==='ready'&&!items.length&&<div className="empty"><img className="studio-art empty-studio-art" src="/visuals/studio/conversation.svg" alt="" aria-hidden="true" width="400" height="290"/><p>{active?phrase('مفيش حساب مطابق للاسم ده.','No matching accounts.'):phrase('مفيش حسابات متاحة دلوقتي.','No accounts available right now.')}</p></div>}
  {items.map(p=><article className="person" key={p.username}><Avatar p={p} size="l"/><div><strong dir="auto">{p.displayName}</strong><small><bdi dir="ltr">@{p.username}</bdi></small><p dir="auto">{p.bio}</p></div><button className="primary" onClick={()=>openProfile(p)}>{phrase('الملف','Profile')}</button></article>)}
  {cursor&&status==='ready'&&<button className="discover-more" disabled={!online} onClick={()=>fetchPage(active,cursor)}>{phrase('حسابات أكتر','More accounts')}</button>}
  </section>

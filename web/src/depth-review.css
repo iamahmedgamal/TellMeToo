@@ -1,0 +1,80 @@
+/* TellMeToo studio visual lane. No global tint, no borrowed logos, no invented users.
+ * Physical lighting lives only in the decorative object, not a UI background gradient. */
+:root{
+ --studio-wall:#E6EAF5;--studio-edge:#CFD6E9;--studio-shadow:rgba(18,21,28,.10);
+ --studio-shadow-strong:rgba(26,45,111,.17);
+}
+:root[data-theme="dark"]{
+ --studio-wall:#202B49;--studio-edge:#3A4B77;--studio-shadow:rgba(0,0,0,.24);
+ --studio-shadow-strong:rgba(0,0,0,.33);
+}
+.studio-art{display:block;object-fit:contain;max-width:100%;height:auto;user-select:none;pointer-events:none;flex:none}
+.stage-kicker{font-size:11px;font-weight:750;color:var(--accent-text);letter-spacing:.02em;display:block;margin-block-end:4px}
+.gate-card{overflow:hidden;border:1px solid var(--studio-edge);border-top:4px solid var(--brand-cobalt);box-shadow:0 20px 54px var(--studio-shadow);padding:27px;gap:12px}
+.gate-card>.brand-tile{margin-block-end:0}
+.gate-card .gate-brand{margin-block:0}
+.gate-studio{display:grid;grid-template-columns:minmax(80px,112px) minmax(0,1fr);align-items:center;gap:12px;text-align:start;background:var(--studio-wall);border:1px solid var(--studio-edge);border-radius:14px;padding:12px 14px;min-width:0;overflow:hidden}
+.gate-studio .studio-art{width:112px;margin:0;filter:drop-shadow(0 3px 2px var(--studio-shadow))}
+.gate-studio p{font-size:13px;line-height:1.55;margin:0;color:var(--muted)}
+.gate-studio .gate-stage-line{font-size:16px;font-weight:750;line-height:1.4;color:var(--ink);margin-block-end:5px}
+.gate-card>.primary{box-shadow:0 3px 0 #162D8A,0 7px 16px var(--studio-shadow-strong);transition:background-color 160ms ease,transform 120ms ease,box-shadow 120ms ease}
+.gate-card>.primary:disabled{box-shadow:none}
+.gate-card>.primary:not(:disabled):active{transform:translateY(2px);box-shadow:0 1px 0 #162D8A}
+.inbox-stage,.ask-stage{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(80px,126px);align-items:center;gap:12px;padding:16px 18px;margin:0 0 15px;background:var(--studio-wall);border:1px solid var(--studio-edge);border-radius:16px;box-shadow:0 4px 0 var(--studio-edge),0 8px 24px var(--studio-shadow);overflow:hidden;min-width:0}
+.inbox-stage:has(.studio-art) .studio-art,.ask-stage .studio-art{width:126px;margin:0}
+.inbox-stage:not(:has(.studio-art)){grid-template-columns:minmax(0,1fr)}
+.inbox-stage h2,.ask-stage h2{font-size:22px;font-weight:750;line-height:1.3;margin:0 0 6px;color:var(--ink)}
+.inbox-stage p,.ask-stage p{font-size:13px;line-height:1.55;color:var(--muted);margin:0;overflow-wrap:anywhere}
+.inbox-tools{margin-block:0 10px}
+.inbox-section .inbox{box-shadow:0 3px 0 var(--line);border-radius:10px;margin-block-end:10px}
+.inbox-section .inbox:focus-within{box-shadow:0 3px 0 var(--studio-edge),0 7px 18px var(--studio-shadow)}
+.empty .empty-studio-art,.real-empty .empty-studio-art{width:min(190px,100%);margin:0 auto 12px}
+.real-empty{background:var(--paper);border:1px solid var(--studio-edge);box-shadow:0 5px 20px var(--studio-shadow);border-radius:16px;padding:24px 14px}
+.profileHero{background:var(--paper);border:1px solid var(--studio-edge);border-radius:16px;padding:16px 18px;margin-block-end:18px;box-shadow:0 4px 0 var(--studio-edge),0 10px 24px var(--studio-shadow);text-align:start}
+.profile-identity{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;padding:8px 0 14px;border-bottom:1px solid var(--line)}
+.profile-identity>.avatar.xl{width:74px;height:74px;display:grid;place-items:center;font-size:32px;border-radius:21px;box-shadow:0 3px 0 var(--avatar-line);flex:none}
+.profile-identity-copy{min-width:0}
+.profile-identity h2{font-size:22px;margin:0 0 4px;line-height:1.3}
+.profile-identity span:not(.avatar){font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.profile-identity p{font-size:14px;margin:7px 0 0;line-height:1.5;overflow-wrap:anywhere}
+.profile-identity .studio-art{width:92px}
+.receiver-profile .profile-identity{grid-template-columns:auto minmax(0,1fr)}
+.profileHero .profile-link-compact{border:1px solid var(--studio-edge);border-radius:12px;box-shadow:inset 0 1px 0 var(--paper);padding:12px;margin-inline:0;max-width:none}
+.profileHero .actions.center{justify-content:flex-start}
+.profileHero .actions.center button{border-radius:10px;border:1px solid var(--line);color:var(--ink)}
+.discover-screen .person{border-radius:12px;box-shadow:0 3px 0 var(--line);margin-block-end:10px}
+.depth-enter{animation:studio-arrive 180ms cubic-bezier(.2,.68,.2,1) both}
+@keyframes studio-arrive{from{opacity:.75;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:680px){
+ .gate-card{padding:20px 16px}
+ .gate-studio{grid-template-columns:minmax(70px,92px) minmax(0,1fr);gap:10px;padding:10px 12px}
+ .gate-studio .studio-art{width:92px}
+ .gate-studio .gate-stage-line{font-size:15px}
+ .inbox-stage,.ask-stage{padding:13px 12px;grid-template-columns:minmax(0,1fr) minmax(65px,86px);gap:8px}
+ .inbox-stage:has(.studio-art) .studio-art,.ask-stage .studio-art{width:86px}
+ .inbox-stage h2,.ask-stage h2{font-size:19px}
+ .inbox-stage p,.ask-stage p{font-size:12px}
+ .profileHero{padding:13px 12px}
+ .profile-identity{gap:9px}
+ .profile-identity>.avatar.xl{width:62px;height:62px;font-size:28px;border-radius:17px}
+ .profile-identity h2{font-size:19px}
+ .profile-identity .studio-art{width:62px}
+ .profile-identity p{font-size:13px}
+ .sidebar nav{box-shadow:0 -4px 18px var(--studio-shadow)}
+}
+@media(max-width:350px){
+ .gate-studio{grid-template-columns:minmax(60px,75px) minmax(0,1fr);padding:9px;gap:7px}
+ .gate-studio .studio-art{width:75px}
+ .profile-identity{grid-template-columns:auto minmax(0,1fr)}
+ .profile-identity .studio-art{display:none}
+ .profile-identity>.avatar.xl{width:56px;height:56px}
+ .inbox-stage,.ask-stage{grid-template-columns:minmax(0,1fr) 65px}
+ .inbox-stage:has(.studio-art) .studio-art,.ask-stage .studio-art{width:65px}
+ .inbox-stage h2,.ask-stage h2{font-size:18px}
+}
+@media(prefers-reduced-motion:reduce){.depth-enter{animation:none!important;transform:none!important}.gate-card>.primary{transition:none!important;transform:none!important}}
+@media(max-width:350px){
+ .owner-profile .profile-identity{grid-template-columns:auto minmax(0,1fr) 45px;gap:7px}
+ .owner-profile .profile-identity .studio-art{display:block;width:45px}
+ .owner-profile .profile-identity h2{font-size:18px}
+}
