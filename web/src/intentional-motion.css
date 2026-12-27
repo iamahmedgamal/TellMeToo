@@ -54,3 +54,10 @@
  .share-studio[data-share-kind=invitation]>.export-preview img{width:auto;max-height:360px;max-width:100%;margin:auto}
  .share-studio[data-share-kind=invitation]>.share-actions,.share-studio[data-share-kind=invitation]>.link-block,.share-studio[data-share-kind=invitation]>p{grid-column:1/-1}
 }
+
+/* Older private inbox pages are explicitly loaded, not silently fetched or
+   presented as the whole inbox. Keep the affordance readable at 320px. */
+.inbox-paging{display:grid;gap:8px;padding:14px 0;margin-block:14px;border-block-start:1px solid var(--line)}
+.inbox-paging>p{font-size:13px;line-height:1.5;color:var(--muted);margin:0}
+.inbox-paging>button{min-height:48px;justify-self:start;color:var(--accent-text);border-color:var(--studio-edge);font-weight:700}
+@media(max-width:680px){.inbox-paging>button{width:100%}}
