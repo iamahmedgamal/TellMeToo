@@ -60,13 +60,17 @@ private class AndroidLoopbackTransport:Transport {
     }
 }
 class DebugWireActivity:ComponentActivity(){
+    private var stageIdentity:StageIdentity?=null
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState)
-        setContent { WireLabScreen{ finish() } }
+        if(BuildConfig.QNA_STAGE_AUTH)stageIdentity=createStageIdentity(this)
+        setContent { WireLabScreen(stageIdentity){ finish() } }
     }
+    override fun onDestroy(){stageIdentity?.close();super.onDestroy()}
 }
 private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW }
-@Composable private fun WireLabScreen(back:()->Unit){
+@Composable private fun WireLabScreen(stageIdentity:StageIdentity?,back:()->Unit){
+    val stage=BuildConfig.QNA_STAGE_AUTH
     var arabic by remember{mutableStateOf(true)}
     var themeMode by rememberSaveable { mutableStateOf(BrandThemeMode.SYSTEM) }
     var adult by remember{mutableStateOf(false)}
@@ -79,6 +83,13 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
     var tab by remember{mutableStateOf(WireTab.PROFILE)}
     var epoch by remember{mutableIntStateOf(0)}
     val scope=rememberCoroutineScope()
+    DisposableEffect(stageIdentity){
+        val stop=stageIdentity?.observeIdentityLoss{
+            api=null;session=null;epoch++;notice=null
+            error=if(arabic)"الجلسة انتهت. سجّل دخول من جديد." else "Session ended. Sign in again."
+        }
+        onDispose{stop?.invoke()}
+    }
     fun tr(a:String,b:String)=if(arabic)a else b
     fun statusText(code:String)=when(code){
         "pending"->tr("قيد الانتظار","Pending");"review"->tr("قيد المراجعة","Under review")
@@ -97,7 +108,15 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
         if(busy)return
         busy=true;error=null;notice=null
         scope.launch{
-            try{task()}catch(e:ApiError){error=when(e.code){
+            try{task()}catch(e:ApiError){
+                if(stage&&session!=null&&(e.status==401&&e.code in listOf("no_session","sign_in_required")||e.status==403&&e.code in listOf("adult_and_rules_required","account_suspended"))){
+                    api=null;session=null;epoch++;try{stageIdentity?.signOut()}catch(_:Exception){}
+                }
+                error=when(e.code){
+                "approval_required"->tr("الحساب لسه مش معتمد للتجربة. تسجيل جوجل مش دليل السن أو الموافقة.","Account not approved for staging. Google sign-in is not age or terms evidence.")
+                "provider_sign_in_failed"->tr("تسجيل جوجل ما تمش.","Google sign-in did not complete.")
+                "reauthentication_failed"->tr("تأكيد تسجيل الدخول ما تمش.","Reauthentication did not complete.")
+                "provider_clear_failed"->tr("جلسة التطبيق اتقفلت، لكن مسح اختيار المزوّد ما تمش.","Local session closed, provider credential choice was not cleared.")
                 "duplicate_hidden_word"->tr("في كلمة أو عبارة مكررة بعد التوحيد. حمّل القائمة وحاول بتعديل مختلف.","Duplicate normalized word or phrase. Reload and try a different change.")
                 "invalid_hidden_words","invalid_hidden_word"->tr("راجع الكلمات: 20 عبارة كحد أقصى، كل واحدة 1–40 حرف بدون رموز تحكم.","Check words: up to 20 phrases, 1–40 characters each, no control characters.")
                 "fresh_auth_required"->tr("لحماية حسابك، سجّل دخولك من جديد وبعدين جرّب تاني.","For your account safety, sign in again, then try again.")
@@ -114,18 +133,25 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
             Surface(Modifier.fillMaxSize()){
                 Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
                     Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                        BrandLockup(tr("مختبر محلي","Local lab"),Modifier.weight(1f))
+                        BrandLockup(if(stage)tr("تجربة خاصة","Private staging") else tr("مختبر محلي","Local lab"),Modifier.weight(1f))
                         TextButton(onClick=back,enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("رجوع","Back"))}
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                         if(session==null)TextButton(onClick={arabic=!arabic;notice=null;error=null},enabled=!busy,modifier=Modifier.heightIn(min=48.dp).widthIn(min=48.dp).semantics { contentDescription=tr("Switch to English","التبديل للعربية") }){Text(tr("English","العربية"))}
                     }
-                    LocalStatus(tr("مختبر داخلي - الخادم 127.0.0.1:8182 فقط. استخدم رموز الحسابات الاصطناعية، ولا تدخل بيانات حقيقية.","Internal lab - 127.0.0.1:8182 only. Synthetic fixture tokens only; no real data."),false)
+                    LocalStatus(if(stage)tr("تجربة خاصة للحسابات المعتمدة فقط، 18+. لا تستخدم بيانات شخصية حقيقية في الاختبار.","Private staging for approved accounts only, 18+. No real personal test data.") else tr("مختبر داخلي - الخادم 127.0.0.1:8182 فقط. استخدم رموز الحسابات الاصطناعية، ولا تدخل بيانات حقيقية.","Internal lab - 127.0.0.1:8182 only. Synthetic fixture tokens only; no real data."),false)
                     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
                     error?.let{LocalStatus(it,true)}
                     notice?.let{LocalStatus(it,false)}
                     val client=api; val me=session
                     if(me==null||client==null){
+                        if(stage){
+                            if(stageIdentity==null)LocalStatus(tr("التسجيل للتجربة لسه مش متظبط. مفيش دخول اصطناعي بديل.","Staging sign-in is not configured. No fixture fallback."),true)
+                            else Button(colors=brandActionColors(),enabled=!busy,onClick={request{
+                                val admitted=stageIdentity.signIn();api=admitted.api;session=admitted.session
+                                tab=if(admitted.session.role=="admin")WireTab.REVIEW else WireTab.INBOX;epoch++
+                            }},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("الدخول بجوجل","Continue with Google"))}
+                        }else{
                         ConsentRow(adult,{adult=it},tr("18+ وموافق على اختبار اصطناعي","18+ and agree to synthetic testing"),!busy)
                         OutlinedTextField(tokenInput,{if(it.length<=2048)tokenInput=it},label={Text(tr("رمز حساب الاختبار","Synthetic bearer token"))},modifier=Modifier.fillMaxWidth(),visualTransformation=PasswordVisualTransformation(),singleLine=true,enabled=!busy)
                         Button(colors=brandActionColors(),onClick={
@@ -134,6 +160,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                             val candidateApi=WireApi(AndroidLoopbackTransport()){bearer}
                             request{val serverSession=withContext(Dispatchers.IO){candidateApi.me()};api=candidateApi;session=serverSession;tokenInput="";tab=if(serverSession.role=="admin")WireTab.REVIEW else WireTab.INBOX;epoch++}
                         },enabled=adult&&tokenInput.isNotBlank()&&!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("تحقق من الحساب الاصطناعي","Verify fixture account"))}
+                        }
                     }else{
                         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                             InitialAvatar(me.profile.displayName.ifBlank{me.profile.username})
@@ -179,7 +206,8 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                     TextButton(onClick={preferences=!preferences},modifier=Modifier.heightIn(min=48.dp)){Text(if(preferences)tr("إخفاء الإعدادات","Hide settings") else tr("الإعدادات","Settings"))}
                                     if(preferences){
                                         BrandPreferences(themeMode,arabic,{themeMode=themeMode.next()},{arabic=!arabic;notice=null;error=null})
-                                        TextButton(onClick={api=null;session=null;adult=false;tokenInput="";notice=null;error=null;epoch++},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("تبديل/خروج","Switch/sign out"))}
+                                        if(stage&&stageIdentity!=null)TextButton(onClick={request{stageIdentity.reauthenticate();notice=tr("تم تأكيد الدخول. جرّب الإجراء تاني.","Sign-in confirmed. Retry the action.")}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("تأكيد تسجيل الدخول","Confirm sign-in"))}
+                                        TextButton(onClick={api=null;session=null;adult=false;tokenInput="";notice=null;error=null;epoch++;if(stage&&stageIdentity!=null)request{stageIdentity.signOut()}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("تبديل/خروج","Switch/sign out"))}
                                         TextButton(onClick={request{session=withContext(Dispatchers.IO){client.me()};epoch++}},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){Text(tr("تحديث","Refresh"))}
                                         HorizontalDivider()
                                     }
@@ -205,9 +233,9 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                         Text(tr("الأسئلة المجهولة","Anonymous questions"),modifier=Modifier.weight(1f));Switch(me.settings.allowAnonymous,null,enabled=!busy)
                                     }
                                     Row(horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically,
-                                        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=me.settings.allowGuest,enabled=!busy,role=Role.Switch,
+                                        modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value=me.settings.allowGuest&&!stage,enabled=!busy&&!stage,role=Role.Switch,
                                             onValueChange={v->request{val result=withContext(Dispatchers.IO){client.updateSettings(me.settings.copy(allowGuest=v),WireApi.key())};session=me.copy(settings=result)}})){
-                                        Text(tr("إرسال من المتصفح","Guest browser sending"),modifier=Modifier.weight(1f));Switch(me.settings.allowGuest,null,enabled=!busy)
+                                        Text(if(stage)tr("إرسال الضيف غير متاح في التجربة الخاصة","Guest sending unavailable in private staging") else tr("إرسال من المتصفح","Guest browser sending"),modifier=Modifier.weight(1f));Switch(me.settings.allowGuest&&!stage,null,enabled=!busy&&!stage)
                                     }
                                 }
                                 WireTab.FEED->{
@@ -352,7 +380,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                                                 if(q.eventState!="rejected")OutlinedButton(onClick={overlay=null;request{withContext(Dispatchers.IO){client.eventDecision(e.id,q.message.id,"reject",false,WireApi.key())};queue=withContext(Dispatchers.IO){client.queue(e.id)}}},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("رفض سؤال الجلسة","Reject event question"))}
                                             }
                                             // Do not retain a stale overlay on a failed refresh/hide.
-                                            OutlinedButton(onClick={overlay=null;request{overlay=withContext(Dispatchers.IO){client.overlay(e.publicSlug)}}},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("تحقق من الـOverlay الآن","Check overlay now"))}
+                                            OutlinedButton(onClick={overlay=null;request{overlay=withContext(Dispatchers.IO){client.overlay(e.publicSlug,authenticated=stage)}}},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("تحقق من الـOverlay الآن","Check overlay now"))}
                                             OutlinedButton(onClick={overlay=null;request{withContext(Dispatchers.IO){client.hideEvent(e.id,false,WireApi.key())};notice=tr("الخادم أكد الإخفاء","Server confirmed hide")}},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("إخفاء العرض","Hide display"))}
                                             OutlinedButton(onClick={overlay=null;request{withContext(Dispatchers.IO){client.hideEvent(e.id,true,WireApi.key())};selected=e.copy(active=false);queue=null;events=withContext(Dispatchers.IO){client.events()}}},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(tr("إغلاق الجلسة","Close session"))}
                                         }

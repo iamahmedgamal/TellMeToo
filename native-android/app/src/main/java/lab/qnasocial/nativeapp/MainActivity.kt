@@ -38,6 +38,11 @@ class MainActivity : ComponentActivity() {
     private val domain = LabStore(Clock.systemUTC())
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if(BuildConfig.DEBUG&&BuildConfig.QNA_STAGE_AUTH){
+            startActivity(Intent().setClassName(this,"lab.qnasocial.nativeapp.DebugWireActivity"))
+            finish()
+            return
+        }
         setContent { LabApp(domain) }
     }
 }
