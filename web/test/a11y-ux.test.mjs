@@ -71,7 +71,7 @@ test('no raw error codes or unlocalized strings leak into Arabic screens',()=>{
 
 test('focus management: skip link, current page, heading focus, modal trap survives busy',()=>{
  assert.ok(main.includes('className="skip-link" href="#main"'));
- assert.ok(main.includes("aria-current={page===n?'page':undefined}"));
+ assert.ok(main.includes("aria-current={activeTab===n?'page':undefined}"));assert.ok(main.includes("const activeTab=['settings','creator','overlay'].includes(page)?'profile':page"));
  assert.ok(main.includes('mainHeading.current?.focus()'));
  assert.ok(main.includes('busyRef')&&main.includes('box.current?.contains(document.activeElement)'));
  assert.ok(!main.includes('},[busy]);'),'modal effect must not re-run (and steal focus) on busy toggles');

@@ -27,8 +27,8 @@ export default function DiscoverPanel({mode="discover",phrase,request,openProfil
  </form>
  <p id="handle-search-hint" className="small">{phrase('اكتب حرفين إنجليزي أو أكتر من اسم المستخدم، وممكن تبدأ بـ @.','Enter at least 2 Latin characters, digits or underscores; @ is optional.')}</p>
  {invalid&&<p role="alert" className="notice">{phrase('اسم المستخدم من حرفين لـ24، حروف إنجليزية أو أرقام أو _.','Use 2–24 Latin letters, digits or underscores.')}</p>}
- {status==='loading'&&<p role="status">{phrase('جاري البحث…','Searching…')}</p>}
- {status==='error'&&<div className="notice" role="status">{phrase('معرفناش نحمّل الحسابات. جرّب تاني.','Could not load accounts. Try again.')} <button disabled={!online} onClick={()=>fetchPage(active,cursor)}>{phrase('إعادة المحاولة','Retry')}</button></div>}
+ {status==='loading'&&<p className="pending-state" role="status">{phrase('جاري البحث…','Searching…')}</p>}
+ {status==='error'&&<div className="notice status-error" role="status">{phrase('معرفناش نحمّل الحسابات. جرّب تاني.','Could not load accounts. Try again.')} <button disabled={!online} onClick={()=>fetchPage(active,cursor)}>{phrase('إعادة المحاولة','Retry')}</button></div>}
  {status==='ready'&&!items.length&&<div className="empty"><img className="studio-art empty-studio-art" src="/visuals/studio/conversation.webp" alt="" aria-hidden="true" width="512" height="512"/><p>{active?phrase('مفيش حساب مطابق للاسم ده.','No matching accounts.'):phrase('مفيش حسابات متاحة دلوقتي.','No accounts available right now.')}</p></div>}
  {items.map(p=><article className="person" key={p.username}><Avatar p={p} size="l"/><div><strong dir="auto">{p.displayName}</strong><small><bdi dir="ltr">@{p.username}</bdi></small><p dir="auto">{p.bio}</p></div><button className="primary" onClick={()=>openProfile(p)}>{phrase('الملف','Profile')}</button></article>)}
  {cursor&&status==='ready'&&<button className="discover-more" disabled={!online} onClick={()=>fetchPage(active,cursor)}>{phrase('حسابات أكتر','More accounts')}</button>}
