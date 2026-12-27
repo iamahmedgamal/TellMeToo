@@ -37,29 +37,20 @@ assert not manifest.findall('uses-permission')
 for f in r.rglob('*.xml'):ET.parse(f)
 for kind,label in [('values','TellMeToo (internal)'),('values-ar','TellMeToo (مختبر)')]:
     assert ET.parse(r/kind/'strings.xml').find('string').text==label
-# Shared exact web motif coordinates, with no automatic RTL mirroring.
-motif=['M52 24C62 10 80 6 94 8 114 11 127 28 127 49 127 66 119 78 108 86L116 108 92 95C86 97 79 97 73 95Z',
-'M12 56C12 34 30 17 55 17S98 34 98 57 80 98 55 98C47 98 39 96 33 93L10 110 20 85C15 77 12 67 12 56Z',
-'M43 43C43 32 55 28 64 34 74 41 71 51 63 56 57 60 55 63 55 69']
-for f in ['brand_mark_light','brand_mark_dark','ic_tellmetoo_foreground','ic_tellmetoo']:
-    x=ET.parse(r/'drawable'/f'{f}.xml').getroot()
-    paths=[el.attrib[ns+'pathData'] for el in x.iter('path')]
-    assert all(d in paths for d in motif)
-    assert x.attrib.get(ns+'autoMirrored','false')=='false'
-assert ET.parse(r/'drawable-v26/ic_tellmetoo.xml').getroot().tag=='adaptive-icon'
+# Byte-identical shared raster exports and canonical SVGs; no independent native redraw.
+brand=p.parent/'docs/brand'
 for mode in ['light','dark']:
-    svg=ET.parse(p.parent/'web/public'/f'wordmark-{mode}.svg').getroot()
-    webpath=svg.find('{http://www.w3.org/2000/svg}path')
-    nativepath=ET.parse(r/'drawable'/f'brand_wordmark_{mode}.xml').getroot().find('path')
-    assert nativepath.attrib[ns+'pathData']==webpath.attrib['d']
-    assert nativepath.attrib[ns+'strokeWidth']==webpath.attrib['stroke-width']
-    assert nativepath.attrib[ns+'fillColor']==webpath.attrib['fill']
-assert ET.parse(r/'drawable/brand_mark_dark.xml').getroot().find('path').attrib[ns+'fillColor']=='#F7F7F2'
-assert 'R.drawable.brand_wordmark_dark' in src and 'R.drawable.brand_wordmark_light' in src
-
+    for name,px in [('mark',512),('wordmark',1024),('lockup',1200)]:
+        assert (brand/f'{name}-{mode}-{px}.png').read_bytes()==(r/'drawable-nodpi'/f'brand_{name}_{mode}.png').read_bytes()
+        prefix='brand-' if name!='wordmark' else ''
+        assert (brand/f'{name}-{mode}.svg').read_bytes()==(p.parent/'web/public'/f'{prefix}{name}-{mode}.svg').read_bytes()
+    assert f'R.drawable.brand_lockup_{mode}' in src
+assert (brand/'app-icon-512.png').read_bytes()==(r/'drawable-nodpi/ic_tellmetoo.png').read_bytes()
+assert (brand/'adaptive-foreground-512.png').read_bytes()==(r/'drawable-nodpi/ic_tellmetoo_foreground.png').read_bytes()
+assert ET.parse(r/'drawable-v26/ic_tellmetoo.xml').getroot().tag=='adaptive-icon'
 assert 'BrandThemeMode.SYSTEM->isSystemInDarkTheme()' in src
 assert 'SYSTEM->LIGHT;LIGHT->DARK;DARK->SYSTEM' in src
-assert 'contentDescription=null' in src and 'Appearance:' in src and 'المظهر:' in src
+assert 'contentDescription="TellMeToo"' in src and 'Appearance:' in src and 'المظهر:' in src
 for s in (main,debug):
     assert 'BrandTheme(themeMode)' in s and 'BrandThemeMode.SYSTEM' in s
     assert 'BrandLockup(' in s and 'BrandThemeControl(' in s

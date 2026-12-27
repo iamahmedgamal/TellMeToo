@@ -1,4 +1,4 @@
-import {BRAND_NAME,BRAND_PALETTE,drawBrandMark} from './brand.mjs';
+import {BRAND_NAME,BRAND_PALETTE} from './brand.mjs';
 import {PROMPT_PACKS} from './prompts.mjs';
 // Local canvas composition. Exported PNG contains only the displayed prompt/approved Q&A.
 // URLs are copied separately; this canvas intentionally never sends content or calls a service.
@@ -76,7 +76,7 @@ function textLines(ctx,lines,x,y,size,color,weight=600){
   for(const line of lines){ctx.direction=directionFor(line);ctx.fillText(line,x,y);y+=Math.ceil(size*1.38);}
   return y;
 }
-export function renderCard(canvas,{type,format='story',lang,brand,handle,prompt,question,answer,allowAnonymous=true}){
+export function renderCard(canvas,{type,format='story',lang,brand,handle,prompt,question,answer,allowAnonymous=true,brandAsset=null}){
   if(!Object.hasOwn(CARD_SIZES,format))throw Error('invalid_format');
   if(type!=='invitation'&&type!=='answer')throw Error('invalid_type');
   const [w,h]=CARD_SIZES[format];canvas.width=w;canvas.height=h;const ctx=canvas.getContext('2d');
@@ -86,8 +86,8 @@ export function renderCard(canvas,{type,format='story',lang,brand,handle,prompt,
   ctx.fillStyle=accent;ctx.fillRect(0,0,w,22);
   const y0=format==='story'?246:format==='square'?168:140;
   const bottom=format==='story'?h-310:h-142;
-  drawBrandMark(ctx,w/2-36,y0-118,72);
-  textLines(ctx,[BRAND_NAME],w/2,y0,44,ink,700);
+  if(brandAsset){const width=380,height=width*brandAsset.naturalHeight/brandAsset.naturalWidth;ctx.drawImage(brandAsset,w/2-width/2,y0-118,width,height);}
+  else{textLines(ctx,[BRAND_NAME],w/2,y0,44,ink,700);}
   textLines(ctx,[String(handle||'')],w/2,y0+62,34,muted,600);
   ctx.fillStyle=accent;ctx.fillRect(440,y0+106,200,3);
   const start=y0+180;

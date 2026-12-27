@@ -696,3 +696,12 @@ html[lang="ur"] h1,html[lang="ur"] h2{padding-block:.14em}
  .inbox-filters button{font-size:12px;gap:3px}
  .inbox-section .actions button{flex:1 1 43%}
 }
+
+/* Product-specific, local decorative assets. No user image URLs or motion loops. */
+.context-art{display:block;width:min(136px,100%);height:auto;margin:0 auto 10px}
+.creator-stage-cover{position:relative;margin:0 0 18px;max-width:420px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#12151c}
+.creator-stage-cover img{width:100%;height:auto;display:block}
+.creator-stage-cover span{display:block;padding:8px 12px;color:#E4E8F0;font-size:12px;text-align:start}
+.shell button,.guest-page button{transition:background-color 160ms ease,color 160ms ease,border-color 160ms ease,transform 120ms ease}
+.shell button:active:not(:disabled),.guest-page button:active:not(:disabled){transform:scale(.985)}
+@media(prefers-reduced-motion:reduce){.shell button,.guest-page button{transition:none!important;animation:none!important;transform:none!important}}

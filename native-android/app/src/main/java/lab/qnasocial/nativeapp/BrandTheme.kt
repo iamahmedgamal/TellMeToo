@@ -78,16 +78,11 @@ private val LocalBrandDark = compositionLocalOf { false }
     }){Text(mode.label(ar))}
 }
 @Composable internal fun BrandLockup(labLabel:String,modifier:Modifier=Modifier){
-    Row(modifier,verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        // Decorative mark is not mirrored in RTL and is not announced twice.
-        Image(painterResource(if(LocalBrandDark.current)R.drawable.brand_mark_dark else R.drawable.brand_mark_light),
-            contentDescription=null,modifier=Modifier.size(32.dp))
-        Column(modifier=Modifier.weight(1f,fill=false),verticalArrangement=Arrangement.Center) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
-                Image(painterResource(if(LocalBrandDark.current)R.drawable.brand_wordmark_dark else R.drawable.brand_wordmark_light),
-                    contentDescription="TellMeToo",modifier=Modifier.widthIn(max=126.dp).height(24.dp).fillMaxWidth())
-            }
-            Text(labLabel,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(modifier=modifier,verticalArrangement=Arrangement.Center) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr){
+            Image(painterResource(if(LocalBrandDark.current)R.drawable.brand_lockup_dark else R.drawable.brand_lockup_light),
+                contentDescription="TellMeToo",modifier=Modifier.widthIn(max=164.dp).height(41.dp).fillMaxWidth())
         }
+        Text(labLabel,style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

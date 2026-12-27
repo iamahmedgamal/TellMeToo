@@ -1,0 +1,115 @@
+{
+  "colors": {
+    "cobalt": "#2748CF",
+    "ink": "#12151C",
+    "warm": "#F7F7F2",
+    "grey": "#E4E8F0"
+  },
+  "assets": [
+    {
+      "file": "docs/brand/adaptive-foreground-512.png",
+      "sha256": "3d068044d4af89b62a58edb2e7b029ea8674ba80e3b61a45caf9d704c5246979",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/adaptive-foreground.svg",
+      "sha256": "b5fb8ed06e4ab7af23b3ed4127219511f439ae6ddff2b22dfd4d93cdb2ca66d3",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/app-icon-192.png",
+      "sha256": "195eb0b906e901c3bc7a04c737d2945a2172752cb76eedf066e9ced326de551e",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/app-icon-512.png",
+      "sha256": "9d3fdd1f21240f494117f8cb372f7b0d901c6feb0a5e693fa91a5cfd493ffe26",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/app-icon.svg",
+      "sha256": "b50c7b88b6e5d5f5cac948f7ceb9733dce9d524af43c74fa1f4cdf202982e009",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/approved-original-board.png",
+      "sha256": "862e7b7f298857af27ea383b57f28ebf3caea44fde9e76aa98f51003b1aedaa7",
+      "usage": "approved reference"
+    },
+    {
+      "file": "docs/brand/lockup-dark-1200.png",
+      "sha256": "402a0eea026a96913205e39fa34849faafac5e9794be50f9a0d1084d798a042f",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/lockup-dark.svg",
+      "sha256": "19c94178669d548827e3596af835598402f9dd49be51ec718167c03f6beea2af",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/lockup-light-1200.png",
+      "sha256": "b7ffc0080dab5c9811c06eb5055f251558b07cfcb802bdd103c01f199196b2f8",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/lockup-light.svg",
+      "sha256": "c31be403d3ce5c70ed770eb719cab9dd59cb1d5b68a9915d994fbf20d1eb04d4",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/mark-dark-512.png",
+      "sha256": "2b31cbc8355ce1fe701f8574e287384c325577d7d1a47cadb241c66c375c8736",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/mark-dark.svg",
+      "sha256": "6ddda0a32e7949ead67622f60dbde24d8261f0462446a6c9695dbf674f348f25",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/mark-light-512.png",
+      "sha256": "a037fc0b6d03124d1e1bb80df5a9b280ce20f928c92125bb1078aacd3706fa75",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/mark-light.svg",
+      "sha256": "e6570e646d399601767b0d0c28679edbf4d1de4bc33aac986887d847fc92c3ff",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/wordmark-dark-1024.png",
+      "sha256": "155e93b437dbbd8b2bcd35120c75f7226f87bd9b9f0d1ad842e8b2eb1aaf4453",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/wordmark-dark.svg",
+      "sha256": "c091d513b8ef031f60685cff0fcf7a2dbd2f1aa4a4cc8986656835ec0a753a2c",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/wordmark-light-1024.png",
+      "sha256": "f645592bc03460fd39e5d82f79e03f8fc9d7722f095c0b81ca3f0fb90b1aa015",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "docs/brand/wordmark-light.svg",
+      "sha256": "f0407ad0534e0edd551d3e1f436e545dc4ebe1c13b747f73aa31cba789b113ad",
+      "usage": "canonical product asset"
+    },
+    {
+      "file": "web/public/visuals/creator-stage.svg",
+      "sha256": "97a0b28c86a7e8a496baea3520285f2671b63a79eda2ae078a3744677093412c",
+      "usage": "contextual decorative art"
+    },
+    {
+      "file": "web/public/visuals/empty-following.svg",
+      "sha256": "5087b691aa81b11496a2c1185ca68fc22112b801b80286f52285a9040102cd35",
+      "usage": "contextual decorative art"
+    },
+    {
+      "file": "web/public/visuals/empty-inbox.svg",
+      "sha256": "3bfa053772cc16b3464fd5def1202a33af0ab16830c5be9f995a4dee2cf96fa1",
+      "usage": "contextual decorative art"
+    }
+  ]
+}

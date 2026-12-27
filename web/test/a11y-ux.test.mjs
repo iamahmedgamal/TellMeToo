@@ -91,7 +91,7 @@ test('private vs publishable is explained beside the choice in member and guest 
 
 test('empty and error states exist where lists can be empty or loading can fail',()=>{
  assert.ok(main.includes("{!data.length&&<Empty t={t}/>}"),'discover empty state');
- assert.ok(main.includes("data.length?data.map(card):<Empty t={t}/>"),'detail empty state');
+ assert.ok(main.includes("data.length?data.map(card):<Empty t={t} visual={true}/>"),'detail empty state');
  assert.ok(main.includes('No questions in this session queue yet.'));
  assert.ok(main.includes('loadFailed&&<button onClick={()=>load()}>'),'load failure retry');
  assert.ok(guest.includes('t.tryAgain')&&catalog.includes("'Try again'"),'guest profile load retry');

@@ -1,0 +1,4 @@
+# Approved TellMeToo artwork
+Owner-approved reference board retained as an actual file; all mark/wordmark vectors are traced from the board, flattened to #2748CF / #12151C / #F7F7F2. The original board is retained unmodified. Parent design review approved the faithful trace, not a redesign.
+PNG exports are transparent except the cobalt rounded tile. The native resources are byte-identical to exports. Web share images load the canonical local full lockup. Do not redraw the logo in code, use system font for the wordmark, invent imagery, or replace it with a generic icon.
+`trace-reference.py` records deterministic reference geometry, and `export-png.mjs` exports assets through Chromium. `asset-manifest.json` records byte hashes and usage. The app icon preserves the traced mark shape in the blue tile as on the board. No account identifiers, user data, or credentials.

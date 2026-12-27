@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {BRAND_CARD_ASSET} from './brand.mjs';
 import {INVITATION_IDEAS,canExportAnswer,renderCard,shareCard} from './share.mjs';
 import {PROMPT_PACKS,promptPackLabel,promptPackPrompts} from './prompts.mjs';
 
@@ -31,11 +32,21 @@ export function ShareStudio({t,phrase,lang,profile,question,link,allowAnonymous=
   const profileHandle=(profile||question?.recipient)?.username;
   useEffect(()=>{
     if(!safe||!profileHandle||invitation&&!prompt.trim()){setPreview('');return;}
-    try{
+    let cancelled=false;
+    canvas.current=null;setPreview('');setError('');
+    const brandAsset=new Image();
+    brandAsset.src=BRAND_CARD_ASSET;
+    brandAsset.decode().then(()=>{
+      if(cancelled)return;
       const c=document.createElement('canvas');
-      renderCard(c,{type:invitation?'invitation':'answer',format,lang,brand:t.brand,handle:'@'+profileHandle,prompt:prompt.trim(),question:question?.text,answer:question?.answer,allowAnonymous});
+      renderCard(c,{type:invitation?'invitation':'answer',format,lang,brand:t.brand,handle:'@'+profileHandle,prompt:prompt.trim(),question:question?.text,answer:question?.answer,allowAnonymous,brandAsset});
       canvas.current=c;setPreview(c.toDataURL('image/png'));setError('');
-    }catch{canvas.current=null;setPreview('');setError(phrase('النص أكبر من مساحة الكارت. جرّب مقاس الستوري أو اختصر الدعوة.','Text does not fit. Try the Story size or a shorter invitation.'))}
+    }).catch(()=>{
+      if(cancelled)return;
+      canvas.current=null;setPreview('');setError(phrase('معرفناش نجهّز الكارت. جرّب تاني أو اختصر النص.','Could not prepare the card. Try again or shorten the text.'));
+    });
+    return()=>{cancelled=true};
+
   },[safe,format,lang,t.brand,prompt,question,profileHandle,allowAnonymous]);
   if(!safe)return <p className="notice" role="status">{phrase('المشاركة متاحة للردود العامة المعتمدة فقط.','Only approved public answers can be shared.')}</p>;
   async function copyLink(){
