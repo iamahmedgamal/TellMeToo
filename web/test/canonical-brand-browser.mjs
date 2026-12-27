@@ -13,7 +13,7 @@ for (const [lang,theme,width] of [['ar','dark',320],['en','light',390],['en','li
  const context=await browser.newContext({viewport:{width,height:width===320?780:width===390?844:960},locale:lang==='ar'?'ar-EG':'en-US',colorScheme:theme});
  const p=await context.newPage(); const errors=[];p.on('pageerror',()=>errors.push('pageerror'));
  await p.goto(url); await p.locator('.gate-card').waitFor();
- await p.locator('.language-picker select').selectOption(lang);await p.locator('.theme-choice select').selectOption(theme);
+ await p.locator('.language-picker select').selectOption(lang);
  async function snap(name){
    await p.waitForTimeout(250);
    const m=await p.evaluate(()=>{const z=e=>e?.getBoundingClientRect().toJSON(); const a=document.querySelector('.brand-wordmark'),nav=document.querySelector('.sidebar nav'),q=document.querySelector('.post');return {scroll:document.documentElement.scrollWidth,width:innerWidth,height:innerHeight,theme:document.documentElement.dataset.theme,dir:document.documentElement.dir,brand:z(a),nav:z(nav),firstPost:z(q)}})
@@ -45,7 +45,10 @@ for (const [lang,theme,width] of [['ar','dark',320],['en','light',390],['en','li
    await snap('question-compose');await p.keyboard.press('Escape');await dlg.waitFor({state:'hidden'});
  }
 
- await head(lang==='ar'?'الأمان':'Safety');await p.locator('.panel').first().waitFor();await snap('safety');
+ await head(lang==='ar'?'حسابي':'My profile');await p.getByRole('button',{name:lang==='ar'?'الإعدادات':'Settings',exact:true}).click();
+ await p.locator('.appearance-settings').waitFor();await p.locator('.theme-choice select').selectOption(theme);
+ assert.equal(await p.locator('header.top .theme-choice,header.top .language-picker').count(),0);
+ await snap('settings');
  assert.deepEqual(errors,[]);await context.close();
 }
 }finally{await browser.close()}

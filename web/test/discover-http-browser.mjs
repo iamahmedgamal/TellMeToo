@@ -1,0 +1,34 @@
+import {createRequire} from 'node:module';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const fixture=JSON.parse(await fs.readFile(process.env.QNA_FIXTURES_FILE,'utf8'));
+const base=new URL(process.env.QA_URL||'http://127.0.0.1:4296');assert.equal(base.hostname,'127.0.0.1');
+const b=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox']});
+const out=process.env.QA_OUTPUT||'evidence';await fs.mkdir(out,{recursive:true});
+try{
+ const context=await b.newContext({viewport:{width:390,height:844},locale:'en-US',colorScheme:'light'});const p=await context.newPage(),errors=[],queries=[];
+ p.on('pageerror',e=>errors.push(e.message));p.on('request',r=>{if(r.url().includes('/v1/discover'))queries.push(new URL(r.url()).search)});
+ await p.goto(new URL('/?api=local',base).href);await p.locator('.gate-card').waitFor();await p.locator('.language-picker select').selectOption('en');
+ assert.equal(await p.locator('.gate-language .theme-choice').count(),0);
+ await p.locator('.gate-card input[type=checkbox]').check();await p.locator('.gate-card input[type=password]').fill(fixture.actor.token);await p.locator('.gate-card button.primary').click();
+ await p.locator('.sidebar nav').waitFor();await p.locator('.sidebar nav button').filter({hasText:'Discover'}).click();await p.locator('.discover-search').waitFor();await p.locator('.person').first().waitFor();
+ const input=p.getByRole('textbox',{name:'Search by username'});await input.fill('a');await p.getByRole('button',{name:'Search',exact:true}).click();await p.getByRole('alert').waitFor();assert.equal(queries.length,1,'invalid query did not hit real backend');
+ await input.fill('@SeaRch');await p.getByRole('button',{name:'Search',exact:true}).click();await p.getByRole('button',{name:'More accounts'}).waitFor();assert.equal(await p.locator('.person').count(),20);
+ assert.equal(await p.getByText('@search_24',{exact:true}).count(),0,'blocked user never in results');
+ await p.screenshot({path:out+'/discover-http-page1-en-390.png'});
+ await p.getByRole('button',{name:'More accounts'}).click();await p.waitForFunction(()=>document.querySelectorAll('.person').length===24);
+ assert.equal(await p.getByText('@search_24',{exact:true}).count(),0);
+ assert.equal(await p.getByRole('button',{name:'More accounts'}).count(),0);
+ await input.fill('zz_no_result');await p.getByRole('button',{name:'Search',exact:true}).click();await p.getByText('No matching accounts.').waitFor();await p.screenshot({path:out+'/discover-http-empty-en-390.png'});
+ await p.getByRole('button',{name:'Clear',exact:true}).click();await p.locator('.person').first().waitFor();
+ await p.locator('.sidebar nav button').filter({hasText:'My profile'}).click();await p.getByRole('button',{name:'Edit profile',exact:true}).click();
+ const dlg=p.getByRole('dialog');await dlg.getByRole('textbox',{name:'Bio',exact:true}).fill('Synthetic profile bio for moderation');await dlg.getByRole('button',{name:'Save changes',exact:true}).click();await dlg.waitFor({state:'hidden'});
+ const me=await(await p.request.get(base.origin+'/v1/me',{headers:{Authorization:'Bearer '+fixture.actor.token}})).json();assert.equal(me.profilePending,true);assert.notEqual(me.profile.bio,'Synthetic profile bio for moderation');
+ await p.getByRole('button',{name:'Settings',exact:true}).click();await p.locator('.appearance-settings').waitFor();await p.locator('.theme-choice select').selectOption('dark');await p.locator('.language-picker select').selectOption('ar');await p.waitForFunction(()=>document.documentElement.dir==='rtl');
+ assert.equal(await p.locator('header.top .theme-choice,header.top .language-picker').count(),0);
+ assert.equal(await p.evaluate(async()=>{await document.fonts.load('400 16px NotoSansArabic','العربية');return document.fonts.check('400 16px NotoSansArabic','العربية')}),true);
+ await p.screenshot({path:out+'/settings-http-ar-dark-390.png'});
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
+ console.log('PASS actual HTTP search, invalid no query, 24 permitted rows paged 20+4, blocked excluded, empty/clear, bio moderation pending, centralized AR/dark settings and local fonts');
+}finally{await b.close()}

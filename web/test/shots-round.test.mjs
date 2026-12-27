@@ -20,10 +20,10 @@ test('fallback notice is in the requested language, short in English',()=>{
  assert.ok(main.includes("translate(requested.id,'fallbackNotice'"));
  assert.ok(catalog.includes('"Not in {language} yet — shown in English. The start and guest screens are in {language}."'));
 });
-test('inbox filter label fits one line; safety tab is a shield, not a sun',()=>{
+test('inbox filter label fits one line; dedicated account settings uses gear',()=>{
  assert.ok(main.includes("phrase('للنشر','Publishable')"));
  assert.ok(!main.includes('Public-permitted'));
- assert.match(main,/settings:'M12 3 5 5\.5V11/);
+ assert.match(main,/settings:'M12 8\.3a3\.7/);assert.ok(main.includes('appearance-settings')&&main.includes('safety-settings'));
 });
 test('disabled primary stays readable, not a washed-out pale block',()=>{
  assert.match(css,/button\.primary:disabled\{opacity:1;background:var\(--badge-bg\);color:var\(--muted\)/);

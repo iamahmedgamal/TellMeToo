@@ -11,12 +11,12 @@ try{for(const [lang,theme,width] of [['ar','dark',320],['en','light',1440]]){
  p.on('pageerror',e=>errors.push(e.message));
  p.on('request',r=>{if(!r.url().startsWith(url.origin)&&!r.url().startsWith('data:'))offsite.push(r.url())});
  await p.goto(new URL('/?trial=1',url).href);await p.locator('.gate-card').waitFor();
- await p.locator('.language-picker select').selectOption(lang);await p.locator('.theme-choice select').selectOption(theme);
+ await p.locator('.language-picker select').selectOption(lang);
  await p.locator('.gate-card select').last().selectOption('creator');
  await p.locator('.gate-card input[type=checkbox]').check();await p.locator('.gate-card button.primary').click();await p.locator('.sidebar nav').waitFor();
  async function nav(name){await p.locator('.sidebar nav button').filter({hasText:name}).click()}
  async function shot(name){await p.screenshot({path:output+'/assets-'+name+'-'+lang+'-'+width+'.png'});assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));}
- await nav(lang==='ar'?'غرفة البث':'Creator room');
+ // Creator role lands directly in studio; profile route also exposes Creator room.
  const cover=p.locator('.creator-stage-cover img');await cover.waitFor();assert.ok(await cover.evaluate(async i=>{await i.decode();return i.naturalWidth>0&&i.alt===''}));await shot('studio');
  const button=p.locator('.sidebar nav button').first();assert.ok((await button.evaluate(e=>getComputedStyle(e).transitionDuration)).includes('0.12s'));
  await p.emulateMedia({reducedMotion:'reduce'});assert.equal(await button.evaluate(e=>getComputedStyle(e).transitionDuration),'0s');

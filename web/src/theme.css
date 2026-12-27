@@ -714,3 +714,66 @@ html[lang="ur"] h1,html[lang="ur"] h2{padding-block:.14em}
 @media(max-width:680px){.sidebar .brand-exact-lockup .brand-name{max-width:none}.sidebar .brand-exact-lockup .brand-name strong{width:142px;max-width:100%}
  .guest-top .brand-exact-lockup .brand-name strong{width:140px;max-width:100%}}
 @media(max-width:350px){.sidebar .brand-exact-lockup .brand-name strong{width:132px;max-width:100%}}
+
+.discover-search{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;margin:0 0 8px}
+.discover-search label{min-width:0;margin:0}
+.discover-search label input{margin-top:6px}
+.discover-search .actions{margin:0;flex-wrap:nowrap}
+.discover-search .actions button,.discover-more{min-height:48px}
+.discover-more{width:100%;margin-top:12px}
+@media(max-width:420px){.discover-search{grid-template-columns:1fr;gap:8px}.discover-search .actions button{flex:1}}
+
+/* Original, local OFL fonts; no remote fonts or identity redraw. */
+@font-face{font-family:Manrope;src:url('/fonts/Manrope_400Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:Manrope;src:url('/fonts/Manrope_700Bold.ttf') format('truetype');font-weight:600 900;font-display:swap}
+@font-face{font-family:NotoSansArabic;src:url('/fonts/NotoSansArabic-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+@font-face{font-family:NotoSansArabic;src:url('/fonts/NotoSansArabic-Bold.ttf') format('truetype');font-weight:600 900;font-display:swap}
+:root{font-family:Manrope,NotoSansArabic,system-ui,sans-serif;font-kerning:normal}
+:root[lang=ar]{font-family:NotoSansArabic,Manrope,system-ui,sans-serif}
+button,input,textarea,select{font-family:inherit}
+.top{padding-block:12px 8px;border-bottom:1px solid var(--line);min-height:58px}
+.top h1{font-size:26px;line-height:1.5;margin:0;font-weight:700;letter-spacing:-.035em}
+[dir=rtl] .top h1{letter-spacing:normal}
+.labline{font-size:11px;opacity:1;margin-block:12px 20px}
+button{border-radius:8px;min-height:48px}
+.post,.person,.panel,.profileHero,.rail-box{box-shadow:none}
+.post,.person{border-width:0 0 1px;border-radius:0;margin-block:0;padding:18px 0;background:transparent}
+.post .question{border-radius:2px 8px 8px 2px;background:var(--message-bg)}
+[dir=rtl] .post .question{border-radius:8px 2px 2px 8px}
+.inbox-section .post{padding-inline:12px;border-inline-start-width:3px;border-bottom-width:1px;background:var(--paper)}
+.panel{border-radius:8px}
+.profileHero{border-top:3px solid var(--action-bg);border-radius:10px}
+.profileHero h2{font-size:24px;font-weight:700}
+.creator-stage-cover{border-radius:4px}
+.metrics{gap:0!important}
+.metrics>div{padding:8px 12px!important;min-height:70px;border:0;border-block-end:1px solid var(--line)}
+.metrics>div strong{font-size:23px!important}
+.appearance-settings{margin-block-end:20px}
+.settings-option{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-block:14px;border-top:1px solid var(--line)}
+.settings-option p{margin:4px 0 0;font-size:13px}
+.settings-option strong{font-weight:700}
+.settings-option .language-picker,.settings-option .theme-choice{flex:none;max-width:52%;min-height:48px}
+@media(max-width:420px){.top{min-height:52px;padding-block:8px}.top h1{font-size:22px}.labline{margin-block:9px 15px}
+ .post,.person{padding-block:14px}.settings-option{flex-wrap:wrap}.settings-option .language-picker,.settings-option .theme-choice{max-width:100%}
+ .profileHero{padding:18px 12px}.metrics>div{min-height:66px;padding:6px 10px!important}
+ .sidebar nav button{min-height:56px}}
+.sidebar nav .primary-nav-ask{background:var(--action-bg);color:var(--action-ink);border-radius:8px}
+.sidebar nav .primary-nav-ask.active{background:var(--action-hover);box-shadow:none!important}
+.sidebar nav .primary-nav-ask:hover{background:var(--action-hover)}
+.inbox-message-open{display:flex;align-items:flex-start;gap:10px;padding:10px 0;min-height:56px;border:0;border-radius:0;width:100%;text-align:start;background:transparent;color:var(--ink)}
+.inbox-message-open:hover{background:transparent}
+.inbox-message-open .avatar{flex:none}
+.inbox-message-body{display:flex;flex:1;min-width:0;flex-direction:column;gap:3px}
+.inbox-message-body strong{font-weight:700;color:var(--ink)}
+.inbox-message-body>span{overflow-wrap:anywhere;line-height:1.65}
+.inbox-message-body small{color:var(--accent-text);font-size:12px}
+.inbox-message-open>svg{align-self:center;flex:none;color:var(--accent-text)}
+@media(max-width:680px){.sidebar nav .primary-nav-ask{border-radius:9px;margin:3px 2px;min-height:48px}.sidebar nav .primary-nav-ask svg{width:23px;height:23px}}
+.inbox-message-body>span{font-weight:400;font-size:15px}
+.inbox-more{margin:0;border-top:1px solid var(--line)}
+.inbox-more summary{min-height:48px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;color:var(--muted);font-size:12px}
+.inbox-more summary::after{content:'···';font-size:21px;font-weight:700;color:var(--accent-text)}
+.inbox-more[open] summary::after{content:'−'}
+.inbox-more .actions{margin:0 0 8px}
+@media(max-width:420px){.profileHero .actions.center{display:grid;grid-template-columns:1fr 1fr;gap:8px}.profileHero .actions.center button{width:100%;padding:7px 8px;min-width:0;overflow-wrap:normal;word-break:normal}}
+@media(max-width:420px){.profileHero .actions.center button:last-child:nth-child(odd){grid-column:1/-1}}

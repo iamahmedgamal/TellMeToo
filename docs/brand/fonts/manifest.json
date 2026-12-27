@@ -1,0 +1,25 @@
+{
+  "fonts": [
+    {
+      "path": "web/public/fonts/Manrope_400Regular.ttf",
+      "sha256": "b5e3105945aac85a820133ec66b516a4514e6fb242b31f2696b15adf43683d46",
+      "bytes": 98004
+    },
+    {
+      "path": "web/public/fonts/Manrope_700Bold.ttf",
+      "sha256": "42f1d9457585365aff770da0605923d5adceb8a390761c031a60ae076e93b0db",
+      "bytes": 97996
+    },
+    {
+      "path": "web/public/fonts/NotoSansArabic-Bold.ttf",
+      "sha256": "ded6fc7359ca36d15d7aab9ef0c066e21ce48b26a069994d6602fa2cb9a1b952",
+      "bytes": 252940
+    },
+    {
+      "path": "web/public/fonts/NotoSansArabic-Regular.ttf",
+      "sha256": "504d7407d86875acf7d04dfaa0fd7524d0b8797723bc4aa18022f29db25b0b6e",
+      "bytes": 244072
+    }
+  ],
+  "license": "SIL OFL 1.1; original locally installed unmodified font files, no Google font network request"
+}
