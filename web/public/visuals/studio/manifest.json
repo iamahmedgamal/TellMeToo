@@ -33,6 +33,15 @@
       "height": 512,
       "sha256": "2606b449904c8f33dbb139fd309e00bb1634abac9d33fec4a213e3b90498a5ea",
       "size": 26658
+    },
+    {
+      "id": "share-formats",
+      "file": "share-formats.webp",
+      "width": 512,
+      "height": 512,
+      "sha256": "7e3000a94a8770a1e32011a4b3380653906f39cb13d84c4219b4b0df778a9c92",
+      "size": 10096,
+      "source": "Original authored Blender model and CPU render; design/studio-3d/render-share-object.py; transparent WebP, no user data or brand redraw."
     }
   ]
 }
