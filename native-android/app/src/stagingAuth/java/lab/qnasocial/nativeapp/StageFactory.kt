@@ -5,17 +5,21 @@ import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import lab.qnasocial.core.StageConfig
+import lab.qnasocial.core.StageAuthRecovery
 import lab.qnasocial.core.StageSessionGuard
 import lab.qnasocial.wire.*
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -24,6 +28,8 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.io.IOException
 
 internal fun createStageIdentity(activity:Activity):StageIdentity?{
     val cfg=StageConfig.parse(BuildConfig.QNA_STAGE_AUTH,BuildConfig.QNA_STAGE_PROJECT,BuildConfig.QNA_STAGE_API_KEY,
@@ -62,10 +68,26 @@ private class FirebaseStageIdentity(private val activity:Activity,private val cf
         val token=GoogleIdTokenCredential.createFrom(credential.data).idToken
         return GoogleAuthProvider.getCredential(token,null)
     }
+    // SDK errors may be wrapped by Tasks.await; classify typed causes without reading
+    // or reporting their raw messages (which can include account/provider information).
+    private fun failureSignal(e:Exception):StageAuthRecovery.Signal{
+        val causes=generateSequence<Throwable>(e){it.cause?.takeIf{cause->cause!==it}}.take(12).toList()
+        return when {
+            causes.any{it is GetCredentialCancellationException}->StageAuthRecovery.Signal.PROVIDER_CANCELLED
+            causes.any{it is NoCredentialException}->StageAuthRecovery.Signal.NO_CREDENTIAL
+            causes.any{it is TimeoutException}->StageAuthRecovery.Signal.TIMEOUT
+            causes.any{it is IOException||it is FirebaseNetworkException}->StageAuthRecovery.Signal.NETWORK
+            e is ApiError->StageAuthRecovery.Signal.API
+            e is ProtocolError->StageAuthRecovery.Signal.PROTOCOL
+            else->StageAuthRecovery.Signal.OTHER
+        }
+    }
     override suspend fun signIn():StageAdmission{
         invalidate();auth.signOut()
+        var phase=StageAuthRecovery.Phase.CREDENTIAL
         try{
             val credential=googleCredential()
+            phase=StageAuthRecovery.Phase.FIREBASE
             val user=withContext(Dispatchers.IO){Tasks.await(auth.signInWithCredential(credential),20,TimeUnit.SECONDS).user}
                 ?:throw ApiError(401,"provider_sign_in_failed")
             if(disposed||auth.currentUser?.uid!=user.uid)throw ApiError(401,"no_session")
@@ -78,12 +100,16 @@ private class FirebaseStageIdentity(private val activity:Activity,private val cf
                 if(!bound.accepts(auth.currentUser?.uid)||token.isNullOrBlank())throw ApiError(401,"no_session")
                 token
             }
+            phase=StageAuthRecovery.Phase.ADMISSION
             val me=withContext(Dispatchers.IO){api.me()}
             if(!bound.accepts(auth.currentUser?.uid)||me.role !in listOf("user","creator","admin"))throw ApiError(401,"no_session")
             return StageAdmission(api,me)
         }catch(e:CancellationException){invalidate();auth.signOut();throw e}
-         catch(e:ApiError){invalidate();auth.signOut();throw if(e.code in listOf("provider_sign_in_failed","no_session"))e else if(e.status==401||e.status==403)ApiError(403,"approval_required") else e}
-         catch(_:Exception){invalidate();auth.signOut();throw ApiError(401,"provider_sign_in_failed")}
+         catch(e:Exception){
+            invalidate();auth.signOut()
+            val result=StageAuthRecovery.classify(phase,failureSignal(e),(e as? ApiError)?.status?:0,(e as? ApiError)?.code)
+            throw ApiError(result.status(),result.code())
+         }
     }
     override suspend fun reauthenticate(){
         val current=auth.currentUser?:throw ApiError(401,"no_session")
@@ -97,7 +123,7 @@ private class FirebaseStageIdentity(private val activity:Activity,private val cf
                 Tasks.await(current.getIdToken(true),10,TimeUnit.SECONDS)
             }
         }catch(e:CancellationException){throw e}
-         catch(_:Exception){throw ApiError(401,"reauthentication_failed")}
+         catch(e:Exception){throw ApiError(401,if(failureSignal(e)==StageAuthRecovery.Signal.PROVIDER_CANCELLED)"reauthentication_cancelled" else "reauthentication_failed")}
     }
     override suspend fun signOut(){
         invalidate();auth.signOut()
