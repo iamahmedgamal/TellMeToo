@@ -23,6 +23,29 @@ public final class ContractChecks {
         StageSessionGuard guard=new StageSessionGuard("synthetic-1");
         ok(guard.accepts("synthetic-1")&&!guard.accepts("synthetic-2")&&!guard.accepts(null),"bound identity only");
         guard.close();ok(!guard.accepts("synthetic-1"),"closed session never resumes");
+        // Recovery classification runs on the same pure core used by native staging UI.
+        var credential=StageAuthRecovery.Phase.CREDENTIAL;
+        var firebase=StageAuthRecovery.Phase.FIREBASE;
+        var admission=StageAuthRecovery.Phase.ADMISSION;
+        ok(StageAuthRecovery.classify(credential,StageAuthRecovery.Signal.PROVIDER_CANCELLED,0,null).code().equals("provider_cancelled"),"credential cancellation is not provider failure");
+        ok(StageAuthRecovery.classify(credential,StageAuthRecovery.Signal.NO_CREDENTIAL,0,null).code().equals("provider_no_account"),"no account actionable recovery");
+        ok(StageAuthRecovery.classify(firebase,StageAuthRecovery.Signal.NETWORK,0,null).code().equals("provider_network_unavailable"),"provider offline failure");
+        ok(StageAuthRecovery.classify(firebase,StageAuthRecovery.Signal.TIMEOUT,0,null).code().equals("provider_network_unavailable"),"provider timeout failure");
+        ok(StageAuthRecovery.classify(admission,StageAuthRecovery.Signal.NETWORK,0,null).code().equals("staging_unavailable"),"backend offline not mislabelled provider failure");
+        ok(StageAuthRecovery.classify(admission,StageAuthRecovery.Signal.TIMEOUT,0,null).code().equals("staging_unavailable"),"backend timeout not mislabelled provider failure");
+        ok(StageAuthRecovery.classify(admission,StageAuthRecovery.Signal.API,503,"identity_keys_unavailable").code().equals("staging_unavailable"),"unavailable identity verifier explicitly staging outage");
+        ok(StageAuthRecovery.classify(admission,StageAuthRecovery.Signal.API,403,"adult_and_rules_required").code().equals("approval_required"),"server eligibility remains denied");
+        ok(StageAuthRecovery.classify(admission,StageAuthRecovery.Signal.API,401,"no_session").code().equals("no_session"),"lost identity remains denied");
+        ok(StageAuthRecovery.classify(admission,StageAuthRecovery.Signal.PROTOCOL,0,null).code().equals("staging_response_invalid"),"malformed backend response fails closed");
+        ok(StageAuthRecovery.classify(admission,StageAuthRecovery.Signal.API,400,"arbitrary_external_text").code().equals("staging_response_invalid"),"untrusted backend text not exposed");
+        ok(StageAuthRecovery.classify(admission,StageAuthRecovery.Signal.API,429,"rate_limited").code().equals("staging_rate_limited"),"admission rate limit asks user to wait");
+        ok(StageAuthRecovery.classify(firebase,StageAuthRecovery.Signal.OTHER,0,null).code().equals("provider_sign_in_failed"),"unknown provider exception stays safe");
+        for(String code:List.of("provider_cancelled","provider_no_account","provider_network_unavailable","provider_sign_in_failed","approval_required","staging_unavailable","staging_rate_limited","staging_response_invalid","no_session","reauthentication_cancelled","reauthentication_failed","provider_clear_failed")){
+            String ar=StageAuthRecovery.message(code,true),en=StageAuthRecovery.message(code,false);
+            ok(ar!=null&&!ar.isBlank()&&en!=null&&!en.isBlank()&&ar.matches(".*[\\p{IsArabic}].*"),"localized recovery "+code);
+        }
+        ok(StageAuthRecovery.message("untrusted_input",true)==null,"unknown recovery message not invented");
+        ok(StageAuthRecovery.message("staging_unavailable",false).contains("no app session")&&StageAuthRecovery.message("approval_required",false).contains("not age or terms"),"provider success never implies admission");
         LabStore locked=new LabStore(Clock.systemUTC());
         deny(()->locked.inbox(RECEIVER),"age gate inbox");
         deny(()->q(locked,"age"),"age gate submission");

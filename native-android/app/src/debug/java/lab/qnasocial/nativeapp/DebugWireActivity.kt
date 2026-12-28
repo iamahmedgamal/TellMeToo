@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import lab.qnasocial.core.StageAuthRecovery
 import lab.qnasocial.wire.*
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -112,11 +113,7 @@ private enum class WireTab { PROFILE, FEED, INBOX, SEND, EVENTS, SAFETY, REVIEW 
                 if(stage&&session!=null&&(e.status==401&&e.code in listOf("no_session","sign_in_required")||e.status==403&&e.code in listOf("adult_and_rules_required","account_suspended"))){
                     api=null;session=null;epoch++;try{stageIdentity?.signOut()}catch(_:Exception){}
                 }
-                error=when(e.code){
-                "approval_required"->tr("الحساب لسه مش معتمد للتجربة. تسجيل جوجل مش دليل السن أو الموافقة.","Account not approved for staging. Google sign-in is not age or terms evidence.")
-                "provider_sign_in_failed"->tr("تسجيل جوجل ما تمش.","Google sign-in did not complete.")
-                "reauthentication_failed"->tr("تأكيد تسجيل الدخول ما تمش.","Reauthentication did not complete.")
-                "provider_clear_failed"->tr("جلسة التطبيق اتقفلت، لكن مسح اختيار المزوّد ما تمش.","Local session closed, provider credential choice was not cleared.")
+                error=(if(stage)StageAuthRecovery.message(e.code,arabic) else null)?:when(e.code){
                 "duplicate_hidden_word"->tr("في كلمة أو عبارة مكررة بعد التوحيد. حمّل القائمة وحاول بتعديل مختلف.","Duplicate normalized word or phrase. Reload and try a different change.")
                 "invalid_hidden_words","invalid_hidden_word"->tr("راجع الكلمات: 20 عبارة كحد أقصى، كل واحدة 1–40 حرف بدون رموز تحكم.","Check words: up to 20 phrases, 1–40 characters each, no control characters.")
                 "fresh_auth_required"->tr("لحماية حسابك، سجّل دخولك من جديد وبعدين جرّب تاني.","For your account safety, sign in again, then try again.")

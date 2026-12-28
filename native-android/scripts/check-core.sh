@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(mktemp -d)"
 trap 'rm -rf -- "$OUT"' EXIT
-src=(core/src/main/java/lab/qnasocial/core/LabStore.java core/src/test/java/lab/qnasocial/core/ContractChecks.java)
+src=(core/src/main/java/lab/qnasocial/core/*.java core/src/test/java/lab/qnasocial/core/ContractChecks.java)
 if command -v javac > /dev/null; then
   javac --release 17 -d "$OUT" "${src[@]}"
 else
