@@ -26,6 +26,7 @@ test('env contract: good env passes; problems are names only, never values', () 
   for (const name of ['DB', 'QNA_ENVIRONMENT', 'QNA_KEY', 'FIREBASE_PROJECT_ID', 'QNA_LOCAL_KEY',
     'AI_TRIAGE_URL', 'AI_TRIAGE_MODEL', 'AI_TRIAGE_API_KEY']) assert.ok(bad.includes(name), name);
   assert.ok(!JSON.stringify(bad).includes(key));
+  assert.deepEqual(validateProductionEnv({ ...goodEnv(), QNA_LOCAL_MEDIA_LAB: 'explicit-local-media-test' }), ['QNA_LOCAL_MEDIA_LAB']);
   assert.deepEqual(validateProductionEnv({ ...goodEnv(), QNA_CORS_ORIGINS: '*' }), ['QNA_CORS_ORIGINS']);
   assert.deepEqual(validateProductionEnv({ ...goodEnv(), QNA_CORS_ORIGINS: 'http://app.example.test' }), ['QNA_CORS_ORIGINS']);
   assert.deepEqual(validateProductionEnv({ ...goodEnv(), QNA_CORS_ORIGINS: 'http://localhost:5173' }), []);
@@ -199,6 +200,10 @@ try {
     assert.deepEqual(cols, ['firebase_uid', 'uid', 'tokens_valid_after_ms', 'created', 'updated']);
     await assert.rejects(db.prepare("INSERT INTO firebase_identities(firebase_uid,uid,tokens_valid_after_ms) VALUES('fb-x','prod-user',-1)").run());
     await assert.rejects(db.prepare("INSERT INTO firebase_identities(firebase_uid,uid) VALUES('fb-y','prod-user')").run());
+  });
+
+  await test('production media lab path is unavailable with no binary route or binding', async () => {
+    const r=await call('/local-media/v1/me/profile-photo');assert.equal(r.status,404);
   });
 
   await test('prod health + CORS preflight/actual/disallowed through workerd', async () => {
