@@ -21,7 +21,7 @@
 import { fetchHandler, runScheduledAutomations } from '../worker.mjs';
 import { createFirebaseVerifier, extractBearer, requireFirebaseStagingEnv } from './firebase-id-token.mjs';
 
-const LAB_VARS = ['QNA_LOCAL_SYNTHETIC_ONLY', 'QNA_LOCAL_KEY', 'QNA_LOCAL_BODY_DEADLINE_MS'];
+const LAB_VARS = ['QNA_LOCAL_SYNTHETIC_ONLY', 'QNA_LOCAL_KEY', 'QNA_LOCAL_BODY_DEADLINE_MS', 'QNA_LOCAL_MEDIA_LAB'];
 const PROJECT_ID = /^[a-z][a-z0-9-]{4,61}[a-z0-9]$/;
 const HEX_KEY = /^[0-9a-f]{64}$/;
 const SECURITY_HEADERS = {
