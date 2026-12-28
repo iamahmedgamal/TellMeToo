@@ -36,7 +36,7 @@ export default function StagingGate({config,App,init=initStagingAuth}){
  };
  return <div className="gate welcome-gate"><section className="gate-card">
   <div className="welcome-lockup"><BrandMark size={36}/><h1 className="gate-brand" dir="ltr"><BrandWordmark/></h1></div>
-  <p className="eyebrow">{phrase('18+ · تجربة خاصة','18+ · Private staging')}</p>
+  <p className="eyebrow">{phrase('مجتمع آمن · دخول خاص','Safe community · Private staging')}</p>
   <div className="gate-studio depth-enter"><img className="studio-art" src="/visuals/studio/envelope.webp" alt="" aria-hidden="true" width="512" height="512"/><div><h2 className="gate-stage-line">{phrase('أهلاً بيك','Welcome')}</h2><p>{phrase('ادخل بحساب جوجل المعتمد للتجربة الخاصة.','Use your approved Google account for this private test.')}</p></div></div>
   {state==='disabled'?<p className="notice" role="status">{phrase('التسجيل للتجربة لسه مش متظبط. مفيش دخول تجريبي بديل أو بيانات وهمية.','Staging sign-in is not configured. No demo fallback or fabricated account.')}</p>:<button className="primary wide" disabled={state!=='ready'} onClick={signIn}>{state==='loading'?phrase('جارٍ التجهيز…','Preparing…'):state==='signing'?phrase('جارٍ تسجيل الدخول…','Signing in…'):phrase('الدخول بجوجل','Continue with Google')}</button>}
   <p role="status">{copy[message]||''}</p>

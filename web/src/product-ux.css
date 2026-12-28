@@ -72,3 +72,26 @@
 .profile-review-state h3{font-size:16px;line-height:1.4;margin:0 0 5px}
 .profile-review-state p{font-size:14px;line-height:1.65;color:var(--muted);margin:0}
 .profile-review-state button{min-height:44px;max-width:100%}
+
+/* Anonymous Random Chat & Private Reply Thread */
+.random-chat-shell{display:flex;flex-direction:column;gap:14px}
+.random-chat-hero h2{margin:6px 0 8px;font-size:20px;line-height:1.35}
+.random-chat-hero p{margin:0;color:var(--muted);font-size:14px;line-height:1.65}
+.safety-bullets{margin:0 0 14px;padding-inline-start:20px;display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:14px;line-height:1.6}
+.random-chat-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.random-chat-report{margin-top:8px;display:flex;flex-direction:column;gap:10px}
+.chat-thread{display:flex;flex-direction:column;gap:10px;max-height:360px;overflow-y:auto;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--canvas)}
+.chat-thread.compact{max-height:200px}
+.chat-empty{text-align:center;margin:20px 0}
+.chat-bubble{max-width:85%;padding:10px 13px;border-radius:14px;border:1px solid var(--line);background:var(--message-bg);color:var(--ink);display:flex;flex-direction:column;gap:3px}
+.chat-bubble.mine{align-self:flex-end;background:var(--action-bg);color:var(--action-ink);border-color:transparent}
+.chat-bubble.mine small{color:var(--action-ink);opacity:.85}
+.chat-bubble.theirs{align-self:flex-start}
+.chat-bubble small{font-size:11px;color:var(--muted)}
+.chat-bubble p{margin:0;font-size:14px;line-height:1.55;word-break:break-word}
+.chat-composer{display:flex;gap:8px;align-items:center;margin-top:10px}
+.chat-composer input{flex:1 1 auto;min-width:0}
+.chat-composer button{flex:none;min-height:44px}
+.private-reply-box{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.private-reply-box h3{margin:0;font-size:15px}
+

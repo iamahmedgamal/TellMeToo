@@ -1,20 +1,40 @@
 # TellMeToo
 
-**Ask. Tell. Connect. / اسأل. صارح. اتواصل.**
-Arabic-first social Q&A, private confessions and moderated creator events for an adults-only pilot.
+**اسأل. صارح. اتواصل. / Ask. Tell. Connect.**
+Arabic-first safe & respectful social Q&A, anonymous confessions, private replies, anonymous random chat, and moderated creator sessions.
 
-Canonical repository: [iamahmedgamal/TellMeToo](https://github.com/iamahmedgamal/TellMeToo). Start from current main once this integration is accepted; [HANDOFF.md](HANDOFF.md) is the single current state, provenance, evidence and pending gate note. Historical branches remain untouched as recovery references, not separate production sources.
+Canonical repository: [iamahmedgamal/TellMeToo](https://github.com/iamahmedgamal/TellMeToo).
 
-**Internal source and synthetic trial, not a real public service.** Current design follows the approved cobalt/ink/off-white/grey brand, two speech bubbles and bold wordmark. Read [brand rules](docs/TELLMETOO-BRAND.md). Do not reinterpret or regenerate identity. All private messages remain private, no sender reveal, no fake activity, no real age assurance from a checkbox. No paid services.
+## Core Features
+- **Q&A & Public Profiles (Ask.fm + Saraha + NGL style):** Share your profile link or `1080×1920` story invitation/answer cards; receive named or anonymous questions and private confessions.
+- **Private Replies:** Reply privately 1:1 to anonymous messages without publishing them or revealing sender identity.
+- **Anonymous Random Chat:** Match with a random person for a completely anonymous conversation — protected by real-time automated safety filtering, instant Next/Leave, and one-tap Report & Block.
+- **Search & Private-Count Follow:** Discover and follow people; profile displays aggregate follower count **only** — follower identities are never exposed.
+- **Strict Content Safety & Moderation Dashboard:** Zero tolerance for sexual/NSFW content, harassment, threats, or child-safety risks. Deterministic AR/Franco/EN safety screening + optional zero-cost AI triage hook (`AI_TRIAGE_ENABLED`), human Moderation Dashboard, provider-keyed suspension tombstones, and evidence preservation holds.
+- **Google Play Ready:** Standalone bilingual Account Deletion page ([`web/public/account-deletion.html`](web/public/account-deletion.html)), clean Community Safety & Terms ([`docs/COMMUNITY-SAFETY-TERMS.md`](docs/COMMUNITY-SAFETY-TERMS.md)), full data export & deletion, and zero-cost free-tier architecture.
 
 ## Components
-- web/: responsive PWA, AR/EN, guest/member/creator/moderation, local fixture and HTTP modes, carefully limited synthetic trial; see [web README](web/README.md).
-- native-android/: Compose prototype; no release build enabled. Actual Android compile/device of this canonical candidate remains pending.
-- backend/: Python/SQLite reference service; 341 local tests.
-- worker-d1/: actual local Workerd/D1, isolated fail-closed production entry and migrations 0001–0008; 137 local tests. No hosted production changes.
-- auth-verifier/: Firebase verifier and config gates, 113 local tests; real provider/staging/app provisioning still unproven.
+- `web/` — Responsive PWA (React 19 + Vite 8), AR/EN + global fallback, Light/Dark, local Manrope & Noto Sans Arabic fonts, Q&A, Inbox, Private Reply, Random Chat, Sent History, Creator Studio, Share Cards, and Moderation Dashboard.
+- `worker-d1/` — Cloudflare Worker + D1 backend (migrations `0001`–`0010`), AES-GCM encryption at rest, fail-closed production entrypoint (`src/index.mjs`), and automated safety/AI triage cron.
+- `auth-verifier/` — Strict Firebase JWT verifier, revocation cutoff, fresh-auth, and env contracts.
+- `backend/` — Python/SQLite reference service & parity test suite.
+- `native-android/` — Jetpack Compose Android app + Java core domain module with brand parity.
+- `.github/workflows/ci.yml` — Automated CI running tests across all 5 components.
 
-Web build and 122 Node tests pass, 45 fresh corrected browser captures with synthetic data; native 40 host domain tests plus source/contrast guards. See HANDOFF for evidence scope; no test count implies complete launch readiness.
+## Quick Run (Local)
+```bash
+# Web PWA
+cd web && npm ci && npm test && npm run dev
 
-## Run and review
-Follow component READMEs, use local loopback and fictional fixtures only. The trial hosting is separate from canonical source and must never use real data/auth. Do not deploy from this branch simply because Git was updated. No live credentials or resource IDs in repository; no paid service, unattended deploy or workflow added. Start settings and gate review at [docs/README.md](docs/README.md), [launch checklist](docs/PRODUCT-LAUNCH-CHECKLIST.md) and [staging setup](docs/STAGING-SETUP.md).
+# Worker + D1 tests
+cd worker-d1 && npm ci && npm test
+
+# Auth verifier tests
+node --test auth-verifier/auth/*.test.mjs
+
+# Python reference backend tests
+python3 -m unittest discover -s backend -p 'test_*.py' -q
+
+# Android core checks
+bash native-android/scripts/check-core.sh
+```

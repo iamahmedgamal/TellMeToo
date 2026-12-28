@@ -13,7 +13,7 @@ test('identity stays: tagline in both languages',()=>{
  assert.ok(main.includes('t.sub'));
 });
 
-test('safety promises stay honest: private never public, screenshot, no absolute anonymity, 18+',()=>{
+test('safety promises stay honest: private never public, screenshot, no absolute anonymity, community rules',()=>{
  // compose (member) and guest compose both disclose screenshots
  assert.ok(main.includes('الخاص يفضل خاص ومش بيتنشر أبدًا، بس اللي يستلم يقدر ياخد سكرين شوت'));
  assert.ok(main.includes('Private stays private and is never published — but the recipient can screenshot it'));
@@ -23,9 +23,9 @@ test('safety promises stay honest: private never public, screenshot, no absolute
  // anonymity is never promised absolutely
  assert.ok(main.includes('مش ضمان إنه مستحيل يتتبع لو حصلت إساءة'));
  assert.ok(main.includes('a guarantee against tracing if'));
- // 18+ gate wording in both flows
- assert.ok(catalog.includes("'عمري 18 سنة أو أكتر.'"));
- assert.ok(catalog.includes("'I am 18 or older.'"));
+ // community safety rules wording in both flows (no 18+ marketing)
+ assert.ok(catalog.includes('قواعد المجتمع الآمن'));
+ assert.ok(catalog.includes('community safety rules'));
  assert.ok(main.includes('t.adultConfirm')&&guest.includes('t.adultConfirm'));
 });
 

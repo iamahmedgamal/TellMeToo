@@ -195,7 +195,7 @@ test('flows audit: no duplicated or dead controls, safety gates intact',()=>{
  assert.ok(guest.includes('t.confessionLocked')&&catalog.includes('Confessions are always private, so the publishable option is locked off.'));
  assert.ok(main.includes('consentToPublic:visibility===\'public\'&&consent'));
  assert.ok(main.includes("type:'report'")&&main.includes("type:'blockSender'"));
- assert.ok(main.includes('t.adultConfirm')&&guest.includes('t.adultConfirm')&&catalog.includes("'I am 18 or older.'"));
+ assert.ok(main.includes('t.adultConfirm')&&guest.includes('t.adultConfirm')&&catalog.includes('community safety rules'));
  // Event compose starts publishable instead of forcing a switch step.
  assert.ok(main.includes("useState(m.eventId?'public':'private')"));
  // Account deletion still requires typed confirmation; message deletion is one explicit confirm.

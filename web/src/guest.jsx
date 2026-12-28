@@ -53,7 +53,7 @@ export default function GuestPage({username,requestedLocale,setLocale,formatting
  const verifyHint={adult:t.verifyHintAdult,rules:t.verifyHintRules,proof:t.verifyHintProof,offline:t.verifyHintOffline}[verifyHintKey]||'';
  return <div className="guest-shell"><a className="skip-link" href="#guest-main">{t.skip}</a>
   <header className="guest-top"><BrandLockup size={40} caption={t.guest}/><div className="top-actions"><LanguagePicker value={requestedLocale} onChange={setLocale} label={t.language}/></div></header>
-  <main className="guest-main" id="guest-main" tabIndex={-1}><span className="eyebrow">{t.noAccount} · 18+</span>
+  <main className="guest-main" id="guest-main" tabIndex={-1}><span className="eyebrow">{t.noAccount}</span>
   <h1>{t.guestTitle}</h1>
   <details className="guest-lab-note"><summary>{trialCopy?say('نسخة تجريبية · بيانات خيالية','Trial version · fictional data'):t.guestLabSummary}</summary><p>{trialCopy?say('دي نسخة تجريبية للتجربة بس: مفيش حسابات حقيقية، والرسالة مش بتروح لحد حقيقي ولا بتتخزن على سيرفر.','This is a trial version for trying things out: no real accounts, and your message goes to no real person and is stored on no server.'):t.guestLabBody}</p></details>
   {loading&&<p role="status">{t.loadingRecipient}</p>}
