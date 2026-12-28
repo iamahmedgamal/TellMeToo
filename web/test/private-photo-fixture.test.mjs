@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {photoFixtureEnabled,parsePhotoState,createPhotoFixtureClient} from '../src/private-photo-lab.mjs';
+import {photoFixtureEnabled,parsePhotoState,createPhotoFixtureClient,photoFailureCode} from '../src/private-photo-lab.mjs';
 const env={DEV:true,VITE_LOCAL_PRIVATE_PHOTO_FIXTURE:'explicit-synthetic-photo-ui'};
 const loc=new URL('http://127.0.0.1:4173/?api=local');
 const id='00000000-0000-4000-8000-000000000000',token='a'.repeat(43);
@@ -23,4 +23,9 @@ test('no transport without gate/token/consent; uploads only relative PNG scope, 
  await c.upload(png,true,id);await c.remove(id,true);
  assert.equal(calls[0].path,'/local-media/v1/me/profile-photo');assert.equal(calls[0].options.headers['X-Profile-Photo-Consent'],'profile-photo-review-v1');assert.equal(calls[0].options.redirect,'error');
  assert.equal(calls[1].path,'/local-media/v1/me/profile-photo/remove');assert.equal(calls[1].options.headers['X-Profile-Photo-Id'],id);assert.ok(!calls[1].options.body);
+});
+
+test('only known server error codes reach local copy; oversized expiry rejected',()=>{
+ assert.equal(photoFailureCode(429,{error:'photo_daily_quota'}),'photo_daily_quota');assert.equal(photoFailureCode(409,{error:'stale_photo_delete'}),'stale_photo_delete');assert.equal(photoFailureCode(401,{error:'private unexpected text'}),'sign_in_required');assert.equal(photoFailureCode(500,{error:'private unexpected text'}),'photo_request_failed');
+ assert.throws(()=>parsePhotoState({status:'pending_review',mediaId:id,expiresAt:Number.MAX_SAFE_INTEGER}));
 });
