@@ -22,7 +22,7 @@ export function validateSubmission(v){if(!v||typeof v!=='object'||Array.isArray(
 export function canPublish(q){return !!q&&q.kind==='question'&&q.visibility==='public'&&q.consentToPublic===true&&q.status==='pending'&&q.moderation==='approved';}
 export function publicProjection(q){if(!q||q.kind!=='question'||q.visibility!=='public'||q.status!=='published'||q.moderation!=='approved'||q.consentToPublic!==true)return null;return {...copy(q),sender:q.anonymous===false?copy(q.sender??null):null};}
 export function overlayProjection(q){if(!q||q.kind!=='question'||q.visibility!=='public'||q.consentToPublic!==true||q.moderation!=='approved'||!['pending','published'].includes(q.status)||typeof q.text!=='string')return null;return {id:q.id,text:q.text,answer:typeof q.answer==='string'&&q.answer?q.answer:null};}
-export function createLab(){let adult=false,role='member',self=copy(me),questions=copy(fixtures),following=new Set(['salma-demo','omar-demo']),blocked=new Set(),reported=new Set(),idem=new Map(),reacted=new Map(),events=[],reports=[{id:'report-demo-1',kind:'report',targetId:'feed-2',reason:'other',priority:'normal',status:'open',preview:'Sample report',createdAt:now}],config={...CONFIG_DEFAULT},settings={allowAnonymous:true,allowGuest:false,acceptQuestions:true},polls=[{id:'poll-demo-1',question:'تحبوا جلسة الأسئلة الجاية تكون عن إيه؟',options:[{id:'poll-demo-1-a',label:'حكايات من الشغل',votes:4},{id:'poll-demo-1-b',label:'أسئلة خفيفة',votes:2}],status:'open',createdAt:now,closedAt:null}],myVotes=new Map(),submitted=0,authored=new Set(),deleted=false,deletedUsername=null,deleteReceipt=null,exportCursors=new Map(),discoverCursors=new Map();
+export function createLab(){let adult=false,role='member',self=copy(me),questions=copy(fixtures),following=new Set(['salma-demo','omar-demo']),blocked=new Set(),reported=new Set(),idem=new Map(),reacted=new Map(),events=[],reports=[{id:'report-demo-1',kind:'report',targetId:'feed-2',reason:'other',priority:'normal',status:'open',preview:'Sample report',createdAt:now}],config={...CONFIG_DEFAULT},settings={allowAnonymous:true,allowGuest:false,acceptQuestions:true},polls=[{id:'poll-demo-1',question:'تحبوا جلسة الأسئلة الجاية تكون عن إيه؟',options:[{id:'poll-demo-1-a',label:'حكايات من الشغل',votes:4},{id:'poll-demo-1-b',label:'أسئلة خفيفة',votes:2}],status:'open',createdAt:now,closedAt:null}],myVotes=new Map(),submitted=0,authored=new Set(),deleted=false,deletedUsername=null,deleteReceipt=null,exportCursors=new Map(),discoverCursors=new Map(),sentCursors=new Map();
  const fail=(code)=>{const e=new Error(code);e.code=code;throw e};const find=id=>questions.find(x=>x.id===id);const requireAdult=()=>{if(!adult)fail('adult_required')}; const requireAdmin=()=>{requireAdult();if(role!=='admin')fail('forbidden')};const requireCreator=()=>{requireAdult();if(role!=='creator')fail('forbidden')};const getProfile=name=>deleted&&(name===deletedUsername||name==='deleted_account')?undefined:name===self.username&&!deleted?self:profiles.find(p=>p.username===name&&p.id!==me.id);let sequence=0;
  const unique=prefix=>prefix+'-'+(++sequence);
  // Poll DTO: the per-option breakdown is withheld (null) until 5 votes or
@@ -122,6 +122,15 @@ export function createLab(){let adult=false,role='member',self=copy(me),question
  state(){return {adult,role,me:copy(self),config:copy(config),settings:copy(settings)};},
  async request(method,path,body={},key){await Promise.resolve();
   const u=new URL(path,'http://lab.invalid');const p=u.pathname;
+  if(method==='GET'&&p==='/v1/me/sent'){
+   requireAdult();if(role==='admin')fail('member_required');
+   if([...u.searchParams.keys()].some(k=>!['limit','cursor'].includes(k))||u.searchParams.getAll('limit').length>1||u.searchParams.getAll('cursor').length>1)fail('invalid_query');
+   const n=Number(u.searchParams.get('limit')||20);if(!Number.isInteger(n)||n<1||n>20)fail('invalid_limit');
+   const rows=questions.filter(q=>authored.has(q.id)),cursor=u.searchParams.get('cursor');let start=0;
+   if(cursor){const last=sentCursors.get(cursor),i=rows.findIndex(q=>q.id===last);if(i<0)fail('invalid_cursor');start=i+1;}
+   const page=rows.slice(start,start+n);let nextCursor=null;if(start+n<rows.length){nextCursor=crypto.randomUUID();sentCursors.set(nextCursor,page.at(-1).id);}
+   return {items:page.map(q=>({id:q.id,kind:q.kind,visibility:q.visibility,anonymous:q.anonymous,createdAt:q.createdAt,text:q.text,status:'submitted'})),nextCursor};
+  }
   if(method==='GET'&&p==='/v1/me/export')return handleExport(u);
   if(method==='POST'&&p==='/v1/me/delete')return handleDelete(body,key);
   if(method==='GET'&&(p==='/v1/me/social-counts'||/^\/v1\/profiles\/[^/]+\/social-counts$/.test(p))){
