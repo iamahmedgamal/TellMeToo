@@ -266,6 +266,33 @@ try {
     assert.deepEqual([overview.status, overview.body.dataMode], [200, 'production']);
   });
 
+  await test('production profile review: owner-only pending flag, old public profile, duplicate draft denied and rejection releases editing', async () => {
+    const bearer = await token(), other = await token('fb-user-2'), admin = await token('fb-admin');
+    const before = await call('/v1/me', { bearer });
+    assert.equal(before.body.profilePending, false);
+    const draft = { username: 'produser_edited', displayName: 'Synthetic Review Candidate', bio: 'Synthetic draft details', avatar: 'teal' };
+    const submitted = await call('/v1/me/profile', { bearer, method: 'PATCH', body: draft });
+    assert.equal(submitted.status, 200);
+    assert.deepEqual(submitted.body, { status: 'review', profile: before.body.profile });
+    assert.equal((await call('/v1/me', { bearer })).body.profilePending, true);
+    const publicView = await call('/v1/profiles/produser', { bearer: other });
+    assert.equal(publicView.status, 200);
+    assert.equal(publicView.body.profile.username, 'produser');
+    assert.ok(!Object.hasOwn(publicView.body, 'profilePending'));
+    assert.ok(!JSON.stringify(publicView.body).includes(draft.bio));
+    assert.equal((await call('/v1/profiles/produser_edited', { bearer: other })).status, 404);
+    const duplicate = await call('/v1/me/profile', { bearer, method: 'PATCH', body: { ...draft, bio: 'Other synthetic draft' } });
+    assert.deepEqual([duplicate.status, duplicate.body.error], [409, 'profile_review_pending']);
+    assert.equal((await call('/v1/me', { bearer: other })).body.profilePending, false);
+    const cases = (await call('/v1/admin/reports', { bearer: admin })).body.items.filter(c => c.kind === 'profile' && c.targetId === 'prod-user' && c.status === 'open');
+    assert.equal(cases.length, 1);
+    const rejected = await call('/v1/admin/reports/' + cases[0].id + '/decision', { bearer: admin, method: 'POST', body: { decision: 'reject', note: 'Synthetic contract fixture' } });
+    assert.equal(rejected.status, 200);
+    const restored = await call('/v1/me', { bearer });
+    assert.equal(restored.body.profilePending, false);
+    assert.deepEqual(restored.body.profile, before.body.profile);
+  });
+
   await test('core gates: production without verifier down; lab vars in production down', async () => {
     const req = () => new Request('http://local.test/v1/me');
     assert.equal((await fetchHandler(req(), { DB: db, QNA_ENVIRONMENT: 'production', QNA_KEY: key })).status, 404);

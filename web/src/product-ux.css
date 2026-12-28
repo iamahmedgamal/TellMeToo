@@ -66,3 +66,9 @@
 .pending-state::before{content:"";width:14px;height:14px;border:2px solid var(--line);border-inline-start-color:var(--accent-text);border-radius:50%;animation:pending-spin .8s linear infinite;flex:none}
 @keyframes pending-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.pending-state::before{animation:none!important}}
+
+/* Owner-only profile moderation status. No candidate details enter public profile UI. */
+.profile-review-state{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.profile-review-state h3{font-size:16px;line-height:1.4;margin:0 0 5px}
+.profile-review-state p{font-size:14px;line-height:1.65;color:var(--muted);margin:0}
+.profile-review-state button{min-height:44px;max-width:100%}

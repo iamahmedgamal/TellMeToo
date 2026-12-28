@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=new URL(process.env.QA_URL||'http://127.0.0.1:4282');assert.equal(base.hostname,'127.0.0.1');
-const {sender,eventSender}=JSON.parse(process.env.QNA_FIXTURES);
+const {sender,eventSender,admin}=JSON.parse(process.env.QNA_FIXTURES);
 const out=process.env.QA_OUTPUT||'evidence';await fs.mkdir(out,{recursive:true});
 const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args:['--no-sandbox','--disable-dev-shm-usage']});
 function withMeta(data){
@@ -54,6 +54,14 @@ try{
   assert.equal(writes.length,1);assert.equal(writes[0].path,'/v1/me/profile');
   const payload=JSON.parse(writes[0].payload);assert.deepEqual(Object.keys(payload).sort(),['avatar','bio','displayName','username']);assert.equal(payload.avatar,'initials');assert.equal(payload.displayName,'Test profile text');
   assert.ok(!JSON.stringify(payload).includes('blob:'));
+  await p.locator('[data-profile-review=pending]').waitFor();assert.equal(await edit.isDisabled(),true);
+  const auth={Authorization:'Bearer '+admin.token};
+  const review=(await (await p.request.get(base.origin+'/v1/admin/reports',{headers:auth})).json()).items.find(r=>r.kind==='profile'&&r.targetId===(ar?eventSender:sender).id&&r.status==='open');
+  assert.ok(review);
+  const result=await p.request.post(base.origin+'/v1/admin/reports/'+review.id+'/decision',{headers:{...auth,'Idempotency-Key':crypto.randomUUID()},data:{decision:'reject',note:'Synthetic avatar test; clear pending draft'}});
+  assert.equal(result.status(),200);
+  await p.getByRole('button',{name:phrase('حدّث حالة المراجعة','Refresh review status')}).click();
+  await p.waitForFunction(()=>!document.querySelector('[data-profile-review]'));
   await edit.click();await d.locator('.local-avatar').waitFor();assert.equal(await d.locator('.local-avatar-portrait img').count(),0);await p.keyboard.press('Escape');await d.waitFor({state:'hidden'});
   assert.deepEqual(errors,[]);assert.deepEqual(offsite,[]);await ctx.close();console.log('PASS',lang,width,'canonical crop and metadata, clear/revoke, spoof, bytes/dimensions, real HTTP text-only save, no offsite requests');
  }

@@ -55,6 +55,7 @@ export function createLab(){let adult=false,role='member',self=copy(me),question
    reactionCounts:{heart:count(q.reactionCounts?.heart),support:count(q.reactionCounts?.support)},
    consentToPublic:q.consentToPublic===true,direction:received?'received':'sent'};
  };
+ function hasPendingProfile(){return reports.some(r=>r.kind==='profile'&&r.targetId===self.id&&r.status==='open'&&r.candidate);}
  function handleExport(u){
   if(deleted)fail('sign_in_required');
   requireAdult();
@@ -75,7 +76,7 @@ export function createLab(){let adult=false,role='member',self=copy(me),question
   let nextCursor=null;
   if(start+limit<rows.length){nextCursor=crypto.randomUUID();exportCursors.set(nextCursor,page[page.length-1].id);}
   const account={profile:copy(self),role,settings:copy(settings),
-   profilePending:reports.some(r=>r.kind==='profile'&&r.status==='open'&&r.candidate)};
+   profilePending:hasPendingProfile()};
   return {account,items:page.map(exportDto),nextCursor};
  }
  // Delete: exact confirmation only, admin accounts delete separately, and
@@ -129,7 +130,7 @@ export function createLab(){let adult=false,role='member',self=copy(me),question
    // This tab has one synthetic acting account; count only its actual in-memory follow edges.
    return uname===self.username?{followers:0,following:[...following].filter(n=>getProfile(n)&&!blocked.has(n)).length}:{followers:following.has(uname)?1:0,following:0};
   }
-  if(method==='GET'&&p==='/v1/me'){requireAdult();return {profile:copy(self),role,config:copy(config),settings:copy(settings)};}
+  if(method==='GET'&&p==='/v1/me'){requireAdult();return {profile:copy(self),role,config:copy(config),settings:copy(settings),profilePending:hasPendingProfile()};}
   if(method==='GET'&&p.startsWith('/v1/profiles/')){const uname=decodeURIComponent(p.split('/')[3]);const profile=getProfile(uname);if(!profile||blocked.has(uname))fail('not_found');return {profile:safeProfile(profile),acceptQuestions:uname===self.username?settings.acceptQuestions:true,allowAnonymous:uname===self.username?settings.allowAnonymous:true,following:following.has(uname),posts:questions.filter(q=>q.recipient.username===uname&&!reported.has(q.id)&&!(typeof q.sender?.username==='string'&&blocked.has(q.sender.username))).map(publicProjection).filter(Boolean)};}
   if(method==='GET'&&p==='/v1/feed'){requireAdult();return {items:questions.filter(q=>following.has(q.recipient.username)&&!blocked.has(q.recipient.username)&&!reported.has(q.id)&&!(typeof q.sender?.username==='string'&&blocked.has(q.sender.username))).map(publicProjection).filter(Boolean),nextCursor:null};}
   if(method==='GET'&&p==='/v1/inbox'){requireAdult();return {items:questions.filter(q=>q.recipient.username===self.username&&q.status!=='rejected'&&q.status!=='hidden'&&!reported.has(q.id)&&!(typeof q.sender?.username==='string'&&blocked.has(q.sender.username))).map(q=>({...copy(q),sender:q.anonymous===false?q.sender:null})),nextCursor:null};}
@@ -144,7 +145,7 @@ export function createLab(){let adult=false,role='member',self=copy(me),question
   requireAdult();
   if(!plainBody(body))fail('invalid_body');
   return replay(key||body.idempotencyKey,JSON.stringify([role,method,p,body]),()=>{
-   if(method==='PATCH'&&p==='/v1/me/profile'){const n=normalizeUsername(body.username);if(!/^[a-z0-9_]{3,24}$/.test(n)||typeof body.displayName!=='string'||!body.displayName.trim()||[...body.displayName].length>50||profiles.some(p=>p.username===n&&p.id!==self.id))fail('invalid_profile');const bio=body.bio??self.bio;if(typeof bio!=='string'||[...bio].length>160)fail('invalid_profile');const candidate={...self,username:n,displayName:body.displayName.trim(),bio:bio.trim(),avatar:null};reports.push({id:unique('profile'),kind:'profile',targetId:self.id,reason:'profile_edit',priority:'normal',status:'open',preview:candidate.displayName+' @'+candidate.username,candidate,createdAt:now});return {status:'review',profile:copy(self)};}
+   if(method==='PATCH'&&p==='/v1/me/profile'){if(hasPendingProfile())fail('profile_review_pending');const n=normalizeUsername(body.username);if(!/^[a-z0-9_]{3,24}$/.test(n)||typeof body.displayName!=='string'||!body.displayName.trim()||[...body.displayName].length>50||profiles.some(p=>p.username===n&&p.id!==self.id))fail('invalid_profile');const bio=body.bio??self.bio;if(typeof bio!=='string'||[...bio].length>160)fail('invalid_profile');const candidate={...self,username:n,displayName:body.displayName.trim(),bio:bio.trim(),avatar:null};reports.push({id:unique('profile'),kind:'profile',targetId:self.id,reason:'profile_edit',priority:'normal',status:'open',preview:candidate.displayName+' @'+candidate.username,candidate,createdAt:now});return {status:'review',profile:copy(self)};}
    if(method==='POST'&&/^\/v1\/profiles\/[^/]+\/follow$/.test(p)){const n=p.split('/')[3];if(typeof body.follow!=='boolean')fail('invalid_follow');if(!getProfile(n)||n===self.username||blocked.has(n))fail('invalid_profile');body.follow?following.add(n):following.delete(n);return {following:following.has(n)};}
    if(method==='POST'&&/^\/v1\/profiles\/[^/]+\/block$/.test(p)){const n=p.split('/')[3];if(typeof body.blocked!=='boolean')fail('invalid_block');if(n===self.username||!getProfile(n))fail('invalid_profile');if(body.blocked){blocked.add(n);following.delete(n);}else blocked.delete(n);return {blocked:blocked.has(n)};}
    if(method==='POST'&&p==='/v1/questions'){const error=validateSubmission(body);if(error)fail(error);if(submitted>=config.submissionsPerDay)fail('rate_limited');if(body.kind==='confession'&&!config.confessionsEnabled)fail('closed');if(body.visibility==='public'&&(!config.publicQueueEnabled||reports.filter(r=>r.status==='open').length>=config.queueHighWater||questions.filter(q=>q.visibility==='public'&&q.status==='published').length>=config.publicDailyCap))fail('closed');const r=getProfile(body.recipientUsername);if(!r||blocked.has(r.username))fail('not_found');if(r.username===self.username&&!settings.acceptQuestions)fail('recipient_closed');if(r.username===self.username&&body.anonymous&&!settings.allowAnonymous)fail('anonymous_disabled');const q={id:unique('q'),kind:body.kind,text:body.text.trim(),anonymous:body.anonymous,sender:body.anonymous?null:sender(self),recipient:sender(r),visibility:body.visibility,status:'pending',moderation:'screened',createdAt:now,answer:null,reactionCounts:{heart:0,support:0},consentToPublic:body.consentToPublic===true};questions.unshift(q);authored.add(q.id);submitted++;if(q.visibility==='public'){reports.push({id:unique('screen'),kind:'screen',targetId:q.id,reason:'public_question',priority:'normal',status:'open',preview:q.text,createdAt:now});}return {item:copy(q)};}
