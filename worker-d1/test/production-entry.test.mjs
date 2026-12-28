@@ -271,6 +271,20 @@ try {
     assert.deepEqual([overview.status, overview.body.dataMode], [200, 'production']);
   });
 
+  await test('production-shaped local JWT sent history: only signed original author, no receipt or anonymous identity', async () => {
+    const path='/v1/me/sent';
+    assert.equal((await call(path,{bearer:syntheticRaw})).status,401);
+    assert.equal((await call(path,{bearer:await token('fb-unknown')})).status,401);
+    assert.equal((await call(path,{bearer:await token('fb-minor')})).status,403);
+    assert.equal((await call(path,{bearer:await token('fb-admin')})).status,403);
+    assert.deepEqual((await call(path,{bearer:await token('fb-user-1')})).body,{items:[],nextCursor:null});
+    const sender=await call(path,{bearer:await token('fb-user-2')});
+    assert.equal(sender.status,200);assert.equal(sender.headers.get('Cache-Control'),'no-store');
+    assert.equal(sender.body.items.length,1);const row=sender.body.items[0];
+    assert.deepEqual(Object.keys(row).sort(),['anonymous','createdAt','id','kind','status','text','visibility']);
+    assert.equal(row.text,'اعتراف خاص');assert.equal(row.status,'submitted');assert.equal(row.anonymous,true);
+  });
+
   await test('production profile review: owner-only pending flag, old public profile, duplicate draft denied and rejection releases editing', async () => {
     const bearer = await token(), other = await token('fb-user-2'), admin = await token('fb-admin');
     const before = await call('/v1/me', { bearer });
