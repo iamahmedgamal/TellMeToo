@@ -46,18 +46,32 @@ try{
  const {p,context}=await login('alice','en',390);await p.locator('.sidebar nav button').filter({has:p.locator('svg.icon-profile')}).click();
  await p.locator('[data-photo-fixture=none]').waitFor();
  const raw=await p.evaluate(async()=>{const c=document.createElement('canvas');c.width=640;c.height=320;const x=c.getContext('2d');x.fillStyle='#236598';x.fillRect(0,0,640,320);return Array.from(new Uint8Array(await (await new Promise(r=>c.toBlob(r,'image/png'))).arrayBuffer()));});
- const fixture=p.locator('[data-photo-fixture]');await fixture.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(raw)});
+ const fixture=p.locator('[data-photo-fixture]');
+ await fixture.locator('input[type=file]').setInputFiles({name:'broken.png',mimeType:'image/png',buffer:Buffer.from('not-an-image')});
+ await fixture.getByRole('alert').waitFor();assert.ok((await fixture.getByRole('alert').innerText()).includes('Choose a still JPEG or PNG')||(await fixture.getByRole('alert').innerText()).includes('could not be read'));assert.equal(requests.filter(x=>x.method==='POST').length,0);
+ await fixture.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(raw)});
+ await fixture.locator('img').waitFor();
+ await fixture.getByRole('button',{name:'Clear preview'}).click();assert.equal(await fixture.locator('img').count(),0);assert.equal(requests.filter(x=>x.method==='POST').length,0);
+ await fixture.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(raw)});
  await fixture.locator('img').waitFor();const submit=fixture.getByRole('button',{name:'Send for private review'});assert.equal(await submit.isDisabled(),true);
  assert.equal(requests.filter(x=>x.method==='POST').length,0);
  await fixture.locator('input[type=checkbox]').check();await submit.click();await p.locator('[data-photo-fixture=pending_review]').waitFor();
- assert.equal(requests.filter(x=>x.method==='POST').length,1);assert.equal(requests.find(x=>x.method==='POST').consent,'profile-photo-review-v1');
+ assert.equal(await fixture.locator('time').count(),1);assert.ok(await fixture.locator('time').getAttribute('datetime'));assert.equal(requests.filter(x=>x.method==='POST').length,1);assert.equal(requests.find(x=>x.method==='POST').consent,'profile-photo-review-v1');
  assert.equal((await bucket.list()).objects.length,1);assert.equal((await db.prepare('SELECT count(*) n FROM profile_media').first()).n,1);
  assert.equal(await p.locator('.profile-identity .avatar img').count(),0);assert.equal((await core.prepare("SELECT avatar FROM profiles WHERE uid='fixture-alice'").first()).avatar,'initials');
  const visitor=await login('bob','ar',320,'/u/alice?api=local');await visitor.p.locator('.receiver-profile').waitFor();assert.equal(await visitor.p.locator('[data-photo-fixture]').count(),0);
  await context.close();const again=await login('alice','ar',320);await again.p.locator('.sidebar nav button').filter({has:again.p.locator('svg.icon-profile')}).click();await again.p.locator('[data-photo-fixture=pending_review]').waitFor();
  const deleteBtn=again.p.getByRole('button',{name:'اسحب واحذف الصورة'});assert.equal(await deleteBtn.isDisabled(),true);await again.p.locator('[data-photo-fixture] input[type=checkbox]').check();await deleteBtn.click();await again.p.locator('[data-photo-fixture=none]').waitFor();
  assert.equal((await bucket.list()).objects.length,0);assert.equal((await db.prepare('SELECT count(*) n FROM profile_media').first()).n,0);
+ // Actual quota refusal occurs without a second staged object or automatic retry.
+ await db.prepare("UPDATE profile_media_daily SET amount=3 WHERE scope='owner' AND actor='fixture-alice'").run();
+ const arFixture=again.p.locator('[data-photo-fixture]');
+ await arFixture.locator('input[type=file]').setInputFiles({name:'synthetic.png',mimeType:'image/png',buffer:Buffer.from(raw)});await arFixture.locator('img').waitFor();
+ await arFixture.locator('input[type=checkbox]').check();await arFixture.getByRole('button',{name:'إرسال للمراجعة الخاصة'}).click();
+ await arFixture.getByText('وصلت للحد اليومي للتجربة. مش هنحاول رفع الصورة تاني تلقائيًا.',{exact:true}).waitFor();
+ assert.equal(requests.filter(x=>x.method==='POST'&&x.path.endsWith('/profile-photo')).length,2);
+ assert.equal((await bucket.list()).objects.length,0);assert.equal((await db.prepare('SELECT count(*) n FROM profile_media').first()).n,0);
  assert.equal(await again.p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(offsite,[]);assert.deepEqual(errors,[]);
  await again.context.close();await visitor.context.close();
- console.log('PASS actual browser consent-gated PNG transfer to local encrypted D1/R2; visitor no image/status; owner fresh session pending; explicit withdrawal removes bytes; EN 390 + AR 320, no external network');
+ console.log('PASS actual browser consent-gated PNG transfer to local encrypted D1/R2; visitor no image/status; owner fresh session pending; explicit withdrawal removes bytes; invalid file/canceled preview no POST, exact quota rejection, expiry visible, EN 390 + AR 320, no external network');
 }finally{await browser?.close();await vite?.close();await mf.dispose();}
