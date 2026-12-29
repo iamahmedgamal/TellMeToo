@@ -4,6 +4,7 @@ import { screen, matchesHidden } from './filter.mjs';
 import { notify, validEndpoint } from './push.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
+import { cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
 import { about, ban, manyReports, pauseNetwork, stopped, strike, trace } from './sender.mjs';
 
 const MINUTE = 60, HOUR = 3600, DAY = 86400;
@@ -63,7 +64,6 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     if (deskFor !== id) { deskVerify = createFirebaseVerifier({ projectId: id, clockSkewSeconds: 30, ...(fetcher ? { fetcher } : {}) }); deskFor = id; }
     return deskVerify;
   };
-  let summaryCache = null;
   // The free plan's cron slots are taken, so the clean-up also runs at most once an hour from ordinary requests.
   let cleaned = now();
 
@@ -92,23 +92,24 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
     async startSession(uid, client) {
       const token = randomToken();
-      await this.q('INSERT INTO sessions VALUES(?,?,?)', await this.keys.hash('session', token), uid, now() + SESSION_TTL).run();
+      await openSession(this, await this.keys.hash('session', token), uid, SESSION_TTL, client);
       if (client === 'android') return { token };
       this.setCookies.push(cookie('tmt_s', token, SESSION_TTL, this.secure)); return {};
     }
     async user() {
       const bearer = (this.req.headers.get('Authorization') || '').match(/^Bearer ([\w-]{43})$/)?.[1], token = bearer || cookies(this.req).tmt_s;
       need(token && /^[\w-]{43}$/.test(token), 401, 'sign_in');
-      const u = await this.q('SELECT u.* FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=? AND s.expires>?', await this.keys.hash('session', token), now()).first();
-      need(u, 401, 'sign_in'); need(u.status === 'active', 403, 'suspended');
+      const hash = await this.keys.hash('session', token), u = await this.q('SELECT u.*,s.seen AS used FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=? AND s.expires>?', hash, now()).first();
+      need(u, 401, 'sign_in'); need(u.status === 'active', 403, 'suspended'); sawOwner(this, u, hash, u.used);
       u.admin = (this.env.ADMIN_HANDLES || '').split(',').map(s => s.trim()).includes(u.handle); return u;
     }
     async words(u) { return u.hidden_words ? JSON.parse(await this.keys.open(u.hidden_words, 'words:' + u.id)) : []; }
     async me(u) {
       const n = await this.q("SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE uid=? AND box='inbox' AND read=0 LIMIT 100)", u.id).first('n');
+      const warning = await this.q("SELECT id,text,at FROM notes WHERE uid=? AND kind='warning' AND seen IS NULL ORDER BY id LIMIT 1", u.id).first();
       // The owner sees how many people follow them, never who.
       const [followers, following] = await Promise.all(['followee', 'follower'].map(c => this.q(`SELECT count(*) AS n FROM follows WHERE ${c}=?`, u.id).first('n')));
-      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, followers, following, admin: u.admin || undefined };
+      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following, admin: u.admin || undefined };
     }
     async freeHandle(handle) {
       return !await this.q('SELECT 1 FROM users WHERE handle=?1', handle).first() &&
@@ -156,7 +157,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await this.keys.hash('handle', u.handle), now() + 180 * DAY),
         ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
         this.q('DELETE FROM follows WHERE follower=?1 OR followee=?1', u.id),
-        this.q('DELETE FROM users WHERE id=?', u.id),
+        ...forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
       await dropAll(this.env, u.id);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
@@ -173,17 +174,18 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
     async viewer() { try { return await this.user(); } catch { return null; } }
     async publicPage(handle) {
-      const u = await this.page(handle), v = await this.viewer();
+      const u = await this.page(handle), v = await this.viewer(); if (v?.id !== u.id) sawVisit(this, u.id);
       const following = v && v.id !== u.id ? !!await this.q('SELECT 1 FROM follows WHERE follower=? AND followee=?', v.id, u.id).first() : undefined;
       const { results } = await this.q('SELECT id,uid,body,reply,replied,pic FROM messages WHERE uid=? AND reply_public=1 ORDER BY id DESC LIMIT 10', u.id).all();
       return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), following, mine: v?.id === u.id || undefined,
         answers: await Promise.all(results.map(async m => ({ id: m.id, text: await this.keys.open(m.body, 'msg:' + u.id), reply: await this.keys.open(m.reply, 'reply:' + u.id), pic: picUrl(m.pic), at: m.replied }))) };
     }
-    async device() {
+    deviceId() {
       let id = this.req.headers.get('X-Device') || cookies(this.req).tmt_d;
       if (!/^[\w-]{43}$/.test(id || '')) { id = randomToken(); this.setCookies.push(cookie('tmt_d', id, 365 * DAY, this.secure)); }
-      return this.keys.hash('device', id);
+      return id;
     }
+    async device() { return this.keys.hash('device', this.deviceId()); }
     async send(handle, b) {
       const u = await this.page(handle), text = line(b.text, 500, 'bad_text', { multiline: true });
       need(typeof b.receipt === 'string' && /^[\w-]{43}$/.test(b.receipt), 400, 'bad_receipt');
@@ -195,17 +197,18 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       // Mobile carriers put thousands of people behind one address, so the
       // per-network limit is loose and the per-device one does the real work.
       await this.limit('send-device', sender + u.id, 5, 10 * MINUTE);
-      await this.limit('send-day', sender, 60, DAY);
+      await this.limit('send-day', sender, app.sendsPerDay, DAY);
       await this.limit('send-net', this.net() + u.id, 60, 10 * MINUTE);
       need(!await stopped(this, sender), 403, 'suspended');
       const verdict = screen(text);
-      if (verdict.action === 'block') await strike(this, sender);
+      if (verdict.action === 'block') await strike(this, sender, app.autoStrikes);
       need(verdict.action !== 'block' && !matchesHidden(text, app.blockWords), 422, 'not_allowed');
       // Someone who was blocked is not told so.
       if (await this.q('SELECT 1 FROM blocks WHERE uid=? AND sender=?', u.id, sender).first()) return { ok: true };
       const box = verdict.action === 'filter' || matchesHidden(text, app.filterWords) || matchesHidden(text, await this.words(u)) ? 'filtered' : 'inbox';
       await this.q('INSERT INTO messages(uid,body,sender,receipt,box,created,trace) VALUES(?,?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING',
         u.id, await this.keys.seal(text, 'msg:' + u.id), sender, receipt, box, now(), await this.keys.seal(JSON.stringify(trace(this.req)), 'trace:' + u.id)).run();
+      sawMessage(this);
       if (box === 'inbox') this.ctx?.waitUntil?.(notify(this.env, u.id, this.url.origin, pushFetcher));
       return { ok: true, care: verdict.action === 'care' || undefined };
     }
@@ -280,7 +283,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         await this.env.DB.batch([
           this.q("INSERT INTO reports(kind,uid,message_id,sender,reason,body,created,trace) VALUES('message',?,?,?,?,?,?,?)", u.id, m.id, m.sender, b.reason, await this.keys.seal(text, 'report:' + u.id), now(), m.trace ? new Uint8Array(m.trace) : null),
           this.q('INSERT OR IGNORE INTO blocks VALUES(?,?,?)', u.id, m.sender, now()), this.q('DELETE FROM messages WHERE id=?', m.id)]);
-        await drop(this.env, [m.pic]); await manyReports(this, m.sender);
+        await drop(this.env, [m.pic]); await manyReports(this, m.sender, (await settings(this.env)).autoReporters);
       }
       const after = await this.q('SELECT * FROM messages WHERE id=?', m.id).first(); return after ? this.message(after) : { ok: true };
     }
@@ -314,17 +317,16 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       need((this.env.DESK_UIDS || '').split(',').map(s => s.trim()).filter(Boolean).includes(who.uid), 403, 'not_staff'); this.staffId = who.uid;
     }
     async summary() {
-      // Counting scans whole tables, so the numbers are kept for a minute.
-      if (summaryCache && now() - summaryCache.at < 60) return summaryCache;
-      const week = now() - 7 * DAY;
-      const [a, m, r] = await this.env.DB.batch([
-        this.q("SELECT count(*) AS total, coalesce(sum(status='suspended'),0) AS suspended, coalesce(sum(created>?),0) AS week FROM users", week),
-        this.q("SELECT count(*) AS total, coalesce(sum(created>?),0) AS week, coalesce(sum(box='filtered'),0) AS filtered FROM messages", week),
-        this.q("SELECT count(*) AS open, min(created) AS oldest FROM reports WHERE status='open'"),
+      // The queue and the switches are always fresh. Counting every message reads the whole table, so that number is kept for a while.
+      const t = now(), [a, r, stops] = await this.env.DB.batch([
+        this.q("SELECT count(*) AS total, coalesce(sum(status='suspended'),0) AS suspended, coalesce(sum(created>?),0) AS week FROM users", t - 7 * DAY),
+        this.q("SELECT count(*) AS open, min(created) AS oldest, coalesce(sum(reason='minor'),0) AS minor FROM reports WHERE status='open'"),
+        this.q('SELECT count(*) AS n FROM bans WHERE until>? AND note IS NOT NULL', t),
       ]);
-      return summaryCache = { accounts: a.results[0], messages: m.results[0], reports: { open: r.results[0].open, oldest: r.results[0].oldest ?? null },
+      const { at: counted, ...messages } = await messageTotals(this), { signups, sending, pictures } = await settings(this.env, true);
+      return { accounts: a.results[0], messages, reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, paused: stops.results[0].n, switches: { signups, sending, pictures },
         // The free plan holds 500 MB in each database, and a full one stops the app, so staff see how full they are.
-        space: { limit: 500e6, data: r.meta.size_after, pictures: (await this.env.PICS.prepare('SELECT 1').all()).meta.size_after }, at: now() };
+        space: { limit: 500e6, data: r.meta.size_after, pictures: (await this.env.PICS.prepare('SELECT 1').all()).meta.size_after }, at: t };
     }
     async deskReports() {
       const open = this.url.searchParams.get('status') !== 'closed', p = this.url.searchParams;
@@ -354,8 +356,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         await this.staff();
         if (m === 'GET' && p === '/desk/summary') return this.summary();
         if (m === 'GET' && p === '/desk/reports') return this.deskReports();
-        if (m === 'POST' && (x = p.match(/^\/desk\/reports\/(\d+)$/))) { summaryCache = null; return this.close(x[1], await this.body()); }
-        if (m !== 'GET') summaryCache = null;
+        if (m === 'POST' && (x = p.match(/^\/desk\/reports\/(\d+)$/))) return this.close(x[1], await this.body());
         return desk(this, m, p, { need, line, cleanHandle });
       }
       if (m === 'POST' && (x = p.match(/^\/pics\/(avatar|reply)$/))) { const u = await this.user(); need((await settings(this.env)).pictures, 403, 'pictures_closed'); return upload(this, u, x[1], { need, now, DAY, randomToken }); }
@@ -367,6 +368,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (m === 'DELETE' && (x = p.match(/^\/r\/([\w-]{43})$/))) return this.unsend(x[1]);
       const u = await this.user();
       if (p === '/me') { if (m === 'GET') return this.me(u); if (m === 'PATCH') return this.updateMe(u, b); if (m === 'DELETE') return this.deleteMe(u, b); }
+      if (m === 'POST' && (x = p.match(/^\/me\/warning\/(\d+)$/))) { await this.q("UPDATE notes SET seen=? WHERE id=? AND uid=? AND kind='warning' AND seen IS NULL", now(), Number(x[1]), u.id).run(); return this.me(u); }
       if (m === 'GET' && p === '/me/export') return this.exportMe(u);
       if (m === 'POST' && p === '/logout') {
         const token = (this.req.headers.get('Authorization') || '').slice(7) || cookies(this.req).tmt_s;
@@ -453,7 +455,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         run("DELETE FROM reports WHERE status='closed' AND closed<?", t - 90 * DAY),
         run('UPDATE messages SET trace=NULL WHERE trace IS NOT NULL AND created<?', t - 90 * DAY), run('DELETE FROM bans WHERE until<?', t),
         run('DELETE FROM desk_log WHERE at<?', t - 365 * DAY),
-        run("DELETE FROM messages WHERE box='filtered' AND created<?", t - 30 * DAY),
+        ...cleanup(run, t), run("DELETE FROM messages WHERE box='filtered' AND created<?", t - 30 * DAY),
       ]);
       await dropUnused(env, t - DAY);
     },

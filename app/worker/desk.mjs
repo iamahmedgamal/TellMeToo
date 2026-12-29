@@ -1,10 +1,14 @@
 import { drop as dropPics, picUrl } from './pics.mjs';
+import { activity, answers, devices, face, overview } from './insight.mjs';
 // What the project dashboard can do beyond reports. Every route here has already passed Api.staff().
 // `api` is the request's Api object; `kit` holds app.mjs's own checks, so both sides refuse the same things.
 const DAY = 86400, PAGE = 50;
 const now = () => Math.floor(Date.now() / 1000);
 
-const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, question: null, blockWords: [], filterWords: [] };
+const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, question: null, blockWords: [], filterWords: [],
+  explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500,
+  // Limits only the server knows: refused messages in a day, and different reporters in a month, before a sender is paused.
+  autoStrikes: 5, autoReporters: 3, sendsPerDay: 60 };
 const saved = new WeakMap();
 // Read on every send, so it is kept for a minute. A change reaches every server within that minute.
 export async function settings(env, fresh = false) {
@@ -15,32 +19,40 @@ export async function settings(env, fresh = false) {
   saved.set(env.DB, { at: now(), value }); return value;
 }
 
-const log = (api, action, handle = null, detail = null) => api.q('INSERT INTO desk_log(at,staff,action,handle,detail) VALUES(?,?,?,?,?)', now(), api.staffId, action, handle, detail);
-export const logDecision = (api, report, decision, handle) => log(api, 'report_' + decision, handle, report.reason);
+const log = (api, action, handle = null, detail = null, uid = null) => api.q('INSERT INTO desk_log(at,staff,action,handle,detail,uid) VALUES(?,?,?,?,?,?)', now(), api.staffId, action, handle, detail, uid);
+export const logDecision = (api, report, decision, handle) => log(api, 'report_' + decision, handle, report.reason, report.uid);
 
 const cut = (rows, cursor) => ({ rows: rows.slice(0, PAGE), next: rows.length > PAGE ? cursor(rows[PAGE - 1]) : null });
 const before = api => Number(api.url.searchParams.get('cursor')) || Number.MAX_SAFE_INTEGER;
 
 async function person(api, id, need) { const u = await api.q('SELECT * FROM users WHERE id=?', id).first(); need(u, 404, 'not_found'); return u; }
 
+const SORTS = { new: null, seen: 'coalesce(u.seen,0)', followers: 'followers', messages: 'messages', reports: 'reports' };
+const FILTERS = { '': '1', active: "u.status='active'", suspended: "u.status='suspended'", verified: 'u.verified=1', plus: 'u.plus_until>?4', featured: 'u.explore=1', hidden: 'u.explore=-1',
+  reported: "EXISTS(SELECT 1 FROM reports r WHERE r.uid=u.id AND r.kind='page')" };
 async function people(api, need) {
-  const p = api.url.searchParams, q = (p.get('q') || '').trim().slice(0, 40).replace(/[\\%_]/g, '\\$&'), status = p.get('status');
-  need(!status || ['active', 'suspended', 'verified', 'plus'].includes(status), 400, 'bad_value');
-  const { results } = await api.q(`SELECT u.rowid AS n,u.id,u.handle,u.name,u.status,u.paused,u.avatar,u.verified,u.plus_until,u.created,(SELECT count(*) FROM messages m WHERE m.uid=u.id) AS messages FROM users u
-    WHERE u.rowid<?1 AND (?2='' OR u.handle LIKE ?2||'%' ESCAPE '\\' OR u.name LIKE '%'||?2||'%' ESCAPE '\\' OR u.email LIKE ?2||'%' ESCAPE '\\') AND (?3='' OR u.status=?3 OR (?3='verified' AND u.verified=1) OR (?3='plus' AND u.plus_until>?5)) ORDER BY u.rowid DESC LIMIT ?4`,
-  before(api), q, status || '', PAGE + 1, now()).all();
-  const { rows, next } = cut(results, r => r.n);
-  return { items: rows.map(({ n, plus_until, ...u }) => ({ ...u, paused: !!u.paused, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: !!u.verified, plus: plus_until > now() })), next };
+  const p = api.url.searchParams, q = (p.get('q') || '').trim().slice(0, 40).replace(/[\\%_]/g, '\\$&'), status = p.get('status') || '', sort = p.get('sort') || 'new';
+  need(Object.hasOwn(FILTERS, status) && Object.hasOwn(SORTS, sort), 400, 'bad_value');
+  // Newest first pages by row number, which stays right while people join. The other orders count from the top.
+  const by = SORTS[sort], at = by ? Number(p.get('cursor')) || 0 : before(api);
+  const { results } = await api.q(`SELECT u.rowid AS n,u.id,u.handle,u.name,u.status,u.paused,u.avatar,u.verified,u.plus_until,u.created,u.seen,u.explore,(SELECT count(*) FROM messages m WHERE m.uid=u.id) AS messages,
+    (SELECT count(*) FROM follows f WHERE f.followee=u.id) AS followers,(SELECT count(*) FROM reports r WHERE r.uid=u.id AND r.kind='page') AS reports FROM users u
+    WHERE ${by ? '?1=?1' : 'u.rowid<?1'} AND ?4=?4 AND (?2='' OR u.handle LIKE ?2||'%' ESCAPE '\\' OR u.name LIKE '%'||?2||'%' ESCAPE '\\' OR u.email LIKE ?2||'%' ESCAPE '\\') AND ${FILTERS[status]} ORDER BY ${by ? by + ' DESC,' : ''}u.rowid DESC LIMIT ?3 ${by ? 'OFFSET ?1' : ''}`,
+  at, q, PAGE + 1, now()).all();
+  const { rows, next } = cut(results, r => by ? at + PAGE : r.n);
+  return { items: rows.map(u => ({ ...face(api, u), status: u.status, paused: !!u.paused, created: u.created, seen: u.seen, explore: u.explore, messages: u.messages, followers: u.followers, reports: u.reports })), next };
 }
 
 async function detail(api, u) {
   const one = r => r.results[0], count = (table, more = '') => api.q(`SELECT count(*) AS n FROM ${table} WHERE uid=?${more}`, u.id);
-  const [m, blocks, sessions, devices, about, made, followers, following] = await api.env.DB.batch([
-    api.q("SELECT count(*) AS total, coalesce(sum(created>?),0) AS week, coalesce(sum(read=0 AND box='inbox'),0) AS unread, coalesce(sum(box='filtered'),0) AS filtered, count(reply) AS replied, coalesce(sum(reply_public),0) AS published, max(created) AS last FROM messages WHERE uid=?", now() - 7 * DAY, u.id),
+  const [m, blocks, sessions, devices, about, made, followers, following, visits, notes, others] = await api.env.DB.batch([
+    api.q("SELECT count(*) AS total, coalesce(sum(created>?),0) AS week, coalesce(sum(read=0 AND box='inbox'),0) AS unread, coalesce(sum(box='filtered'),0) AS filtered, count(replied) AS replied, coalesce(sum(likes),0) AS likes, max(replied) AS lastReply, coalesce(sum(reply_public),0) AS published, max(created) AS last FROM messages WHERE uid=?", now() - 7 * DAY, u.id),
     count('blocks'), count('sessions', ` AND expires>${now()}`), count('push'), count('reports', " AND kind='page'"), count('reports', " AND kind='message'"),
     api.q('SELECT count(*) AS n FROM follows WHERE followee=?', u.id), api.q('SELECT count(*) AS n FROM follows WHERE follower=?', u.id),
+    api.q('SELECT coalesce(sum(n),0) AS n FROM visits WHERE uid=? AND day>?', u.id, Math.floor(now() / DAY) - 30), api.q("SELECT coalesce(sum(kind='note'),0) AS notes, coalesce(sum(kind='warning'),0) AS warnings FROM notes WHERE uid=?", u.id),
+    api.q('SELECT count(DISTINCT o.uid) AS n FROM owner_devices d JOIN owner_devices o ON o.dev=d.dev AND o.uid<>d.uid WHERE d.uid=?', u.id),
   ]);
-  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, theme: u.theme, paused: !!u.paused, status: u.status,
+  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, bio: u.bio ?? '', explore: u.explore ?? 0, seen: u.seen ?? null, visits: one(visits).n, ...one(notes), sameDevice: one(others).n, theme: u.theme, paused: !!u.paused, status: u.status,
     verified: !!u.verified, plusUntil: u.plus_until ?? null, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, created: u.created, messages: one(m),
     hiddenWords: (await api.words(u)).length, blocks: one(blocks).n, sessions: one(sessions).n, devices: one(devices).n, followers: one(followers).n, following: one(following).n, reports: { about: one(about).n, made: one(made).n } };
 }
@@ -49,26 +61,30 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
   const next = { ...u }, todo = [], fields = [];
   if ('name' in b) next.name = line(b.name, 40, 'bad_name');
   if ('prompt' in b) next.prompt = line(b.prompt, 100, 'bad_prompt', { empty: true });
+  if ('bio' in b) next.bio = line(b.bio, 160, 'bad_bio', { empty: true });
+  // 1 puts the page among the suggested ones in Explore, -1 keeps it and its answers out of it.
+  if ('explore' in b) { need([-1, 0, 1].includes(b.explore), 400, 'bad_value'); next.explore = b.explore; }
   if ('paused' in b) { need(typeof b.paused === 'boolean', 400, 'bad_value'); next.paused = +b.paused; }
   if ('handle' in b) next.handle = cleanHandle(b.handle);
   if ('status' in b) { need(['active', 'suspended'].includes(b.status), 400, 'bad_value'); next.status = b.status; }
   // Verified is a mark staff give by hand. Plus is shown on the page; until payments exist staff set it, with an end date or none.
   if ('verified' in b) { need(typeof b.verified === 'boolean', 400, 'bad_value'); next.verified = +b.verified; }
   if ('plusUntil' in b) { need(b.plusUntil === null || (Number.isInteger(b.plusUntil) && b.plusUntil > 0), 400, 'bad_value'); next.plus_until = b.plusUntil; }
-  if (b.avatar === null && u.avatar) { next.avatar = null; todo.push(log(api, 'avatar_remove', next.handle)); }
+  if (b.avatar === null && u.avatar) { next.avatar = null; todo.push(log(api, 'avatar_remove', next.handle, null, u.id)); }
   if (next.handle !== u.handle) {
     need(await api.freeHandle(next.handle), 409, 'handle_taken');
     todo.push(api.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await api.keys.hash('handle', u.handle), now() + 180 * DAY));
   }
-  for (const k of ['name', 'prompt', 'paused', 'handle', 'verified', 'plus_until']) if ((next[k] ?? null) !== (u[k] ?? null)) fields.push(k);
-  if (fields.length) todo.push(log(api, 'user_edit', next.handle, fields.join(', ')));
+  for (const k of ['name', 'prompt', 'bio', 'paused', 'handle', 'verified', 'plus_until']) if ((next[k] ?? null) !== (u[k] ?? null)) fields.push(k);
+  if (fields.length) todo.push(log(api, 'user_edit', next.handle, fields.join(', '), u.id));
+  if (next.explore !== u.explore) todo.push(log(api, 'explore', next.handle, String(next.explore), u.id));
   if (next.status !== u.status) {
     const key = await api.keys.hash('fuid', u.fuid);
-    if (next.status === 'suspended') todo.push(api.q("INSERT OR IGNORE INTO bans(key,created,kind) VALUES(?,?,'account')", key, now()), api.q('DELETE FROM sessions WHERE uid=?', u.id), log(api, 'user_suspend', next.handle));
-    else todo.push(api.q('DELETE FROM bans WHERE key=?', key), log(api, 'user_restore', next.handle));
+    if (next.status === 'suspended') todo.push(api.q("INSERT OR IGNORE INTO bans(key,created,kind) VALUES(?,?,'account')", key, now()), api.q('DELETE FROM sessions WHERE uid=?', u.id), log(api, 'user_suspend', next.handle, b.reason ? line(b.reason, 200, 'bad_note') : null, u.id));
+    else todo.push(api.q('DELETE FROM bans WHERE key=?', key), log(api, 'user_restore', next.handle, null, u.id));
   }
   if (todo.length) {
-    todo.unshift(api.q('UPDATE users SET name=?,prompt=?,paused=?,handle=?,status=?,verified=?,plus_until=?,avatar=? WHERE id=?', next.name, next.prompt, next.paused, next.handle, next.status, next.verified ?? 0, next.plus_until ?? null, next.avatar ?? null, u.id));
+    todo.unshift(api.q('UPDATE users SET name=?,prompt=?,bio=?,explore=?,paused=?,handle=?,status=?,verified=?,plus_until=?,avatar=? WHERE id=?', next.name, next.prompt, next.bio, next.explore, next.paused, next.handle, next.status, next.verified ?? 0, next.plus_until ?? null, next.avatar ?? null, u.id));
     try { await api.env.DB.batch(todo); } catch (e) { need(!/UNIQUE/.test(String(e?.message)), 409, 'handle_taken'); throw e; }
     if (u.avatar && !next.avatar) await dropPics(api.env, [u.avatar]);
   }
@@ -79,16 +95,16 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
 async function follows(api, u, side) {
   const [mine, other] = side === 'followers' ? ['followee', 'follower'] : ['follower', 'followee'];
   const [at, id] = (api.url.searchParams.get('cursor') || '').split('~'), created = Number(at) || Number.MAX_SAFE_INTEGER;
-  const { results } = await api.q(`SELECT u.id,u.handle,u.name,u.status,f.created FROM follows f JOIN users u ON u.id=f.${other} WHERE f.${mine}=?1 AND (f.created<?2 OR (f.created=?2 AND u.id>?3)) ORDER BY f.created DESC,u.id LIMIT ?4`, u.id, created, id || '', PAGE + 1).all();
-  const { rows, next } = cut(results, r => `${r.created}~${r.id}`); return { items: rows, next };
+  const { results } = await api.q(`SELECT u.id,u.handle,u.name,u.status,u.avatar,u.verified,u.plus_until,f.created FROM follows f JOIN users u ON u.id=f.${other} WHERE f.${mine}=?1 AND (f.created<?2 OR (f.created=?2 AND u.id>?3)) ORDER BY f.created DESC,u.id LIMIT ?4`, u.id, created, id || '', PAGE + 1).all();
+  const { rows, next } = cut(results, r => `${r.created}~${r.id}`); return { items: rows.map(r => ({ ...face(api, r), status: r.status, created: r.created })), next };
 }
 
 // What the person already shows on their own page. A private message is never returned by the dashboard:
 // the privacy page promises only its owner and its sender see it, unless someone reports it.
 async function published(api, u) {
-  const { results } = await api.q('SELECT id,body,reply,replied,pic FROM messages WHERE uid=? AND reply_public=1 AND id<? ORDER BY id DESC LIMIT ?', u.id, before(api), PAGE + 1).all();
+  const { results } = await api.q('SELECT id,body,reply,replied,pic,likes FROM messages WHERE uid=? AND reply_public=1 AND id<? ORDER BY id DESC LIMIT ?', u.id, before(api), PAGE + 1).all();
   const { rows, next } = cut(results, r => r.id);
-  return { next, items: await Promise.all(rows.map(async m => ({ id: m.id, at: m.replied, text: await api.keys.open(m.body, 'msg:' + u.id), reply: await api.keys.open(m.reply, 'reply:' + u.id), pic: m.pic ? api.url.origin + picUrl(m.pic) : null }))) };
+  return { next, items: await Promise.all(rows.map(async m => ({ id: m.id, at: m.replied, likes: m.likes, text: await api.keys.open(m.body, 'msg:' + u.id), reply: await api.keys.open(m.reply, 'reply:' + u.id), pic: m.pic ? api.url.origin + picUrl(m.pic) : null }))) };
 }
 
 async function bans(api) {
@@ -101,7 +117,10 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending', 'pictures']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
+  if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
+  if ('headline' in b) put.headline = b.headline === null ? null : { ar: line(b.headline?.ar, 60, 'bad_headline'), en: line(b.headline?.en, 60, 'bad_headline') };
   if ('notice' in b) put.notice = b.notice === null ? null : { ar: line(b.notice?.ar, 200, 'bad_notice'), en: line(b.notice?.en, 200, 'bad_notice') };
   // Stands in for the app's own question of the day until it is cleared. 100 is the most a page's question can hold.
   if ('question' in b) put.question = b.question === null ? null : { ar: line(b.question?.ar, 100, 'bad_question'), en: line(b.question?.en, 100, 'bad_question') };
@@ -110,7 +129,7 @@ async function saveSettings(api, b, { need, line }) {
   }
   const keys = Object.keys(put);
   if (keys.length) await api.env.DB.batch([...keys.map(k => api.q('INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', k, JSON.stringify(put[k]))),
-    log(api, 'settings', null, keys.map(k => typeof put[k] === 'boolean' ? `${k}: ${put[k] ? 'on' : 'off'}` : k).join(', '))]);
+    log(api, 'settings', null, keys.map(k => typeof put[k] === 'boolean' ? `${k}: ${put[k] ? 'on' : 'off'}` : typeof put[k] === 'number' ? `${k}: ${put[k]}` : k).join(', '))]);
   return settings(api.env, true);
 }
 
@@ -131,30 +150,50 @@ async function daily(api, need) {
   kept.set(span, { at: now(), value }); return value;
 }
 
+// Notes stay between staff. A warning reaches the person inside the app and waits until they confirm it.
+async function notes(api, u) { return { items: (await api.q('SELECT id,at,staff,kind,text,seen FROM notes WHERE uid=? ORDER BY id DESC LIMIT 100', u.id).all()).results }; }
+async function addNote(api, u, b, { need, line }) {
+  need(['note', 'warning'].includes(b.kind), 400, 'bad_value'); const text = line(b.text, 500, 'bad_note', { multiline: true });
+  await api.env.DB.batch([api.q('INSERT INTO notes(uid,at,staff,kind,text) VALUES(?,?,?,?,?)', u.id, now(), api.staffId, b.kind, text), ...(b.kind === 'warning' ? [log(api, 'warn', u.handle, null, u.id)] : [])]);
+  return notes(api, u);
+}
+
 export async function desk(api, m, p, kit) {
   const { need } = kit; let x;
   if (m === 'GET') {
     if (p === '/desk/users') return people(api, need);
+    if (p === '/desk/overview') { const span = Number(api.url.searchParams.get('days') || 30); need([7, 30, 90].includes(span), 400, 'bad_value'); return overview(api, span); }
+    if (p === '/desk/answers') { const f = api.url.searchParams; return answers(api, { sort: f.get('sort'), pics: f.get('pics') === '1', cursor: f.get('cursor') }); }
     if (p === '/desk/bans') return bans(api);
     if (p === '/desk/settings') return settings(api.env, true);
     if (p === '/desk/daily') return daily(api, need);
     if (p === '/desk/log') {
-      const { results } = await api.q('SELECT * FROM desk_log WHERE id<? ORDER BY id DESC LIMIT ?', before(api), PAGE + 1).all();
+      const uid = api.url.searchParams.get('uid');
+      const { results } = await api.q(`SELECT * FROM desk_log WHERE id<?1 ${uid ? 'AND uid=?3' : ''} ORDER BY id DESC LIMIT ?2`, ...[before(api), PAGE + 1, ...(uid ? [uid] : [])]).all();
       const { rows, next } = cut(results, r => r.id); return { items: rows, next };
     }
   }
-  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published|followers|following))?$/))) {
+  if (m === 'DELETE' && (x = p.match(/^\/desk\/notes\/(\d+)$/))) { const gone = await api.q('DELETE FROM notes WHERE id=?', Number(x[1])).run(); need(gone.meta.changes, 404, 'not_found'); return { ok: true }; }
+  if (m === 'DELETE' && (x = p.match(/^\/desk\/users\/([\w-]{1,64})\/devices\/(\d+)$/))) {
+    const u = await person(api, x[1], need), gone = await api.q('DELETE FROM sessions WHERE rowid=? AND uid=?', Number(x[2]), u.id).run(); need(gone.meta.changes, 404, 'not_found');
+    await log(api, 'device_signout', u.handle, null, u.id).run(); return devices(api, u);
+  }
+  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published|followers|following|activity|devices|notes))?$/))) {
     const u = await person(api, x[1], need);
-    if (m === 'GET') { need(x[2] !== 'signout', 404, 'not_found'); return !x[2] ? detail(api, u) : x[2] === 'published' ? published(api, u) : follows(api, u, x[2]); }
+    if (m === 'GET') { 
+      const more = { published, activity: () => activity(api, u, 30), devices, notes }[x[2]]; need(x[2] !== 'signout', 404, 'not_found');
+      return !x[2] ? detail(api, u) : more ? more(api, u) : follows(api, u, x[2]);
+    }
     const b = await api.body();
     if (m === 'PATCH' && !x[2]) return edit(api, u, b, kit);
-    if (m === 'POST' && x[2] === 'signout') { await api.env.DB.batch([api.q('DELETE FROM sessions WHERE uid=?', u.id), log(api, 'user_signout', u.handle)]); return { ok: true }; }
+    if (m === 'POST' && x[2] === 'notes') return addNote(api, u, b, kit);
+    if (m === 'POST' && x[2] === 'signout') { await api.env.DB.batch([api.q('DELETE FROM sessions WHERE uid=?', u.id), log(api, 'user_signout', u.handle, null, u.id)]); return { ok: true }; }
     if (m === 'DELETE' && !x[2]) { const done = await api.deleteMe(u, b); api.setCookies = []; await log(api, 'user_delete', u.handle).run(); return done; }
   }
   // Takes an answer off the public page. The owner keeps the message and the reply in their inbox.
   if (m === 'POST' && (x = p.match(/^\/desk\/messages\/(\d+)\/unpublish$/))) {
-    const t = await api.q('SELECT m.id,u.handle FROM messages m JOIN users u ON u.id=m.uid WHERE m.id=? AND m.reply_public=1', Number(x[1])).first(); need(t, 404, 'not_found');
-    await api.env.DB.batch([api.q('UPDATE messages SET reply_public=0 WHERE id=?', t.id), log(api, 'unpublish', t.handle)]); return { ok: true };
+    const t = await api.q('SELECT m.id,m.uid,u.handle FROM messages m JOIN users u ON u.id=m.uid WHERE m.id=? AND m.reply_public=1', Number(x[1])).first(); need(t, 404, 'not_found');
+    await api.env.DB.batch([api.q('UPDATE messages SET reply_public=0 WHERE id=?', t.id), log(api, 'unpublish', t.handle, null, t.uid)]); return { ok: true };
   }
   if (m === 'DELETE' && (x = p.match(/^\/desk\/bans\/([\w-]{43})$/))) {
     const gone = await api.q("DELETE FROM bans WHERE key=? AND kind<>'account'", x[1]).run(); need(gone.meta.changes, 404, 'not_found');
