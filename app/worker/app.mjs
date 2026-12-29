@@ -3,6 +3,8 @@ import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
 import { notify, validEndpoint } from './push.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
+import * as questions from './questions.mjs';
+import * as streak from './streak.mjs';
 import * as notices from './notices.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
 import { uploadVoice, claimVoice, dropVoices, dropAllVoices, dropUnusedVoices, serveVoice, voiceUrl } from './voices.mjs';
@@ -114,15 +116,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const [followers, following] = await Promise.all(['followee', 'follower'].map(c => this.q(`SELECT count(*) AS n FROM follows WHERE ${c}=?`, u.id).first('n')));
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
-        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), streak: await this.streak(u), namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined };
-    }
-    // Days in a row, up to today or yesterday (Cairo time), with at least one reply.
-    async streak(u) {
-      const day = t => Math.floor((t + 2 * HOUR) / DAY), today = day(now());
-      const { results } = await this.q('SELECT DISTINCT CAST((replied + ?) / ? AS INTEGER) AS d FROM messages WHERE uid=? AND replied>? ORDER BY d DESC', 2 * HOUR, DAY, u.id, now() - 120 * DAY).all();
-      let n = 0, want = results[0]?.d === today ? today : today - 1;
-      for (const r of results) { if (r.d === want) { n++; want--; } else if (r.d < want) break; }
-      return n;
+        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...await streak.brief(this, u), namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined };
     }
     // How much happened since the owner last looked: likes from others and new followers, up to 99.
     async fresh(u) {
@@ -196,7 +190,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q('UPDATE messages SET from_uid=NULL WHERE from_uid=?', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
         this.q('DELETE FROM likes WHERE uid=?1 OR mid IN (SELECT id FROM messages WHERE uid=?1)', u.id),
-        ...forget(this, u.id), ...notices.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
+        ...forget(this, u.id), ...notices.forget(this, u.id), ...streak.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
       await dropAll(this.env, u.id); await dropAllVoices(this.env, u.id);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
@@ -429,6 +423,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         if (pic && pic !== m.pic) await claim(this.env, u.id, pic, need);
         const secs = voice && voice !== m.voice ? await claimVoice(this.env, u.id, voice, need) : voice ? m.voice_secs : null;
         await this.q("UPDATE messages SET reply=?,reply_public=?,replied=?,read=1,box='inbox',pic=?,voice=?,voice_secs=? WHERE id=?", await this.keys.seal(text, 'reply:' + u.id), +b.public, now(), pic || null, voice || null, secs, m.id).run();
+        await streak.answered(this, u).run();
         if (m.pic && m.pic !== pic) await drop(this.env, [m.pic]);
         if (m.voice && m.voice !== voice) await dropVoices(this.env, [m.voice]);
       } else if (action === 'delete') { await this.env.DB.batch([this.q('DELETE FROM likes WHERE mid=?', m.id), this.q('DELETE FROM messages WHERE id=?', m.id)]); await drop(this.env, [m.pic]); await dropVoices(this.env, [m.voice]); }
@@ -511,8 +506,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
 
     async publicSettings() {
-      const { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, voice, voiceSeconds } = await settings(this.env);
-      return { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, voice, voiceSeconds };
+      const { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds } = await settings(this.env);
+      return { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -557,6 +552,10 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if ((x = p.match(/^\/answers\/(\d+)\/like$/)) && (m === 'POST' || m === 'DELETE')) return this.like(u, x[1], m === 'POST');
       if (m === 'GET' && p === '/feed') return this.feed(u);
       if (m === 'GET' && p === '/activity') return this.activity(u);
+      if (m === 'GET' && p === '/streak') return streak.status(this, u);
+      if (m === 'GET' && p === '/questions') return questions.list(this, u);
+      if (m === 'POST' && p === '/questions/more') return questions.more(this, u, need);
+      if (m === 'POST' && (x = p.match(/^\/questions\/(\d+)\/(skip|answer)$/))) return x[2] === 'skip' ? questions.skip(this, u, x[1], need) : questions.answer(this, u, x[1], b, need);
       if (m === 'GET' && p === '/notices') return notices.list(this, u);
       if (m === 'POST' && p === '/notices/seen') return notices.saw(this, u, b.id, need);
       if (m === 'POST' && p === '/notices/opened') return notices.opened(this, u, b.id, need);

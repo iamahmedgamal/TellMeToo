@@ -1,4 +1,6 @@
 import { send, sent, takeBack } from './notices.mjs';
+import * as questions from './questions.mjs';
+import * as streak from './streak.mjs';
 import { drop as dropPics, picUrl } from './pics.mjs';
 import { activity, answers, devices, face, overview, waiting } from './insight.mjs';
 // What the project dashboard can do beyond reports. Every route here has already passed Api.staff().
@@ -9,6 +11,8 @@ const now = () => Math.floor(Date.now() / 1000);
 // Features staff can switch off, texts they can set, and limits. Every client reads these from /api/config.
 const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, question: null, blockWords: [], filterWords: [],
   explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500, voice: true, voiceSeconds: 30,
+  // An ad can bring back a missed day only once the app has ads, so that starts closed.
+  streak: true, streakAds: false, streakMaxDays: 3, plusFreezes: 2,
   // Limits only the server knows: refused messages in a day, and different reporters in a month, before a sender is paused.
   autoStrikes: 5, autoReporters: 3, sendsPerDay: 60 };
 const saved = new WeakMap();
@@ -54,7 +58,7 @@ async function detail(api, u) {
     api.q('SELECT coalesce(sum(n),0) AS n FROM visits WHERE uid=? AND day>?', u.id, Math.floor(now() / DAY) - 30), api.q("SELECT coalesce(sum(kind='note'),0) AS notes, coalesce(sum(kind='warning'),0) AS warnings FROM notes WHERE uid=?", u.id),
     api.q('SELECT count(DISTINCT o.uid) AS n FROM owner_devices d JOIN owner_devices o ON o.dev=d.dev AND o.uid<>d.uid WHERE d.uid=?', u.id),
   ]);
-  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, bio: u.bio ?? '', explore: u.explore ?? 0, seen: u.seen ?? null, visits: one(visits).n, ...one(notes), sameDevice: one(others).n, theme: u.theme, paused: !!u.paused, status: u.status, suspendedUntil: u.suspended_until ?? null,
+  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, bio: u.bio ?? '', explore: u.explore ?? 0, seen: u.seen ?? null, visits: one(visits).n, ...one(notes), sameDevice: one(others).n, theme: u.theme, paused: !!u.paused, status: u.status, suspendedUntil: u.suspended_until ?? null, namedOnly: !!u.named_only, streak: await streak.forStaff(api, u),
     verified: !!u.verified, plusUntil: u.plus_until ?? null, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, created: u.created, messages: one(m),
     hiddenWords: (await api.words(u)).length, blocks: one(blocks).n, sessions: one(sessions).n, devices: one(devices).n, followers: one(followers).n, following: one(following).n, reports: { about: one(about).n, made: one(made).n } };
 }
@@ -123,8 +127,8 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'voice']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
-  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
   if ('headline' in b) put.headline = b.headline === null ? null : { ar: line(b.headline?.ar, 60, 'bad_headline'), en: line(b.headline?.en, 60, 'bad_headline') };
   if ('notice' in b) put.notice = b.notice === null ? null : { ar: line(b.notice?.ar, 200, 'bad_notice'), en: line(b.notice?.en, 200, 'bad_notice') };
@@ -171,6 +175,7 @@ export async function desk(api, m, p, kit) {
     if (p === '/desk/overview') { const span = Number(api.url.searchParams.get('days') || 30); need([7, 30, 90].includes(span), 400, 'bad_value'); return overview(api, span); }
     if (p === '/desk/answers') { const f = api.url.searchParams; return answers(api, { sort: f.get('sort'), pics: f.get('pics') === '1', cursor: f.get('cursor') }); }
     if (p === '/desk/bans') return bans(api);
+    if (p === '/desk/questions') return questions.bank(api, need);
     if (p === '/desk/notices') return sent(api);
     if (p === '/desk/settings') return settings(api.env, true);
     if (p === '/desk/daily') return daily(api, need);
@@ -180,6 +185,9 @@ export async function desk(api, m, p, kit) {
       const { rows, next } = cut(results, r => r.id); return { items: rows, next };
     }
   }
+  if (m === 'POST' && p === '/desk/questions') return questions.add(api, await api.body(), kit, log);
+  if ((x = p.match(/^\/desk\/questions\/(\d+)$/)) && m === 'PATCH') return questions.change(api, Number(x[1]), await api.body(), kit, log);
+  if (x && m === 'DELETE') return questions.remove(api, Number(x[1]), need, log);
   if (m === 'POST' && p === '/desk/notices') return send(api, await api.body(), kit, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notices\/(\d+)$/))) return takeBack(api, Number(x[1]), need, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notes\/(\d+)$/))) { const gone = await api.q('DELETE FROM notes WHERE id=?', Number(x[1])).run(); need(gone.meta.changes, 404, 'not_found'); return { ok: true }; }
@@ -187,15 +195,16 @@ export async function desk(api, m, p, kit) {
     const u = await person(api, x[1], need), gone = await api.q('DELETE FROM sessions WHERE rowid=? AND uid=?', Number(x[2]), u.id).run(); need(gone.meta.changes, 404, 'not_found');
     await log(api, 'device_signout', u.handle, null, u.id).run(); return devices(api, u);
   }
-  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published|followers|following|activity|devices|notes|waiting))?$/))) {
+  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published|followers|following|activity|devices|notes|waiting|streak))?$/))) {
     const u = await person(api, x[1], need);
     if (m === 'GET') { 
-      const more = { published, activity: () => activity(api, u, 30), devices, notes, waiting }[x[2]]; need(x[2] !== 'signout', 404, 'not_found');
+      const more = { published, activity: () => activity(api, u, 30), devices, notes, waiting }[x[2]]; need(!['signout', 'streak'].includes(x[2]), 404, 'not_found');
       return !x[2] ? detail(api, u) : more ? more(api, u) : follows(api, u, x[2]);
     }
     const b = await api.body();
     if (m === 'PATCH' && !x[2]) return edit(api, u, b, kit);
     if (m === 'POST' && x[2] === 'notes') return addNote(api, u, b, kit);
+    if (m === 'POST' && x[2] === 'streak') { await streak.setByStaff(api, u, b, need, log); return detail(api, u); }
     if (m === 'POST' && x[2] === 'signout') { await api.env.DB.batch([api.q('DELETE FROM sessions WHERE uid=?', u.id), log(api, 'user_signout', u.handle, null, u.id)]); return { ok: true }; }
     if (m === 'DELETE' && !x[2]) { const done = await api.deleteMe(u, b); api.setCookies = []; await log(api, 'user_delete', u.handle).run(); return done; }
   }
