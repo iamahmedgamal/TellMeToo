@@ -35,11 +35,11 @@ test('only listed staff from the dashboard project get in', async () => {
 
 test('summary counts, reports list oldest first, and a decision closes the report', async () => {
   const owner = browser(mf, '10.1.0.1'), g = browser(mf, '20.1.0.1'), token = await staff('staff-2');
-  await owner('POST', '/api/signup', { idToken: await idToken('google-owner'), handle: 'owner', name: 'Owner', birthYear: 1990, terms: true });
-  for (const text of ['أول رسالة', 'تانية', 'كلام مؤذي']) await g('POST', '/api/p/owner', { text, receipt: secret() });
+  await owner('POST', '/api/signup', { idToken: await idToken('google-owner'), handle: 'shopper', name: 'Owner', birthYear: 1990, terms: true });
+  for (const text of ['أول رسالة', 'تانية', 'كلام مؤذي']) await g('POST', '/api/p/shopper', { text, receipt: secret() });
   const items = (await owner('GET', '/api/messages')).data.items;
   await owner('POST', `/api/messages/${items[0].id}/report`, { reason: 'harassment' });
-  await g('POST', '/api/p/owner/report', { reason: 'spam' });
+  await g('POST', '/api/p/shopper/report', { reason: 'spam' });
 
   const s = (await desk('GET', '/api/desk/summary', token)).data;
   assert.equal(s.accounts.total, 1); assert.equal(s.accounts.week, 1); assert.equal(s.accounts.suspended, 0);
@@ -47,7 +47,7 @@ test('summary counts, reports list oldest first, and a decision closes the repor
 
   const open = (await desk('GET', '/api/desk/reports?status=open', token)).data;
   assert.deepEqual(open.items.map(r => r.kind), ['message', 'page']); assert.equal(open.next, null);
-  assert.equal(open.items[0].text, 'كلام مؤذي'); assert.equal(open.items[0].handle, 'owner');
+  assert.equal(open.items[0].text, 'كلام مؤذي'); assert.equal(open.items[0].handle, 'shopper');
   assert.equal(open.items[1].name, 'Owner'); assert.equal(open.items[1].text, null);
   assert.deepEqual((await desk('GET', '/api/desk/reports?reason=spam', token)).data.items.map(r => r.kind), ['page']);
   assert.equal((await desk('GET', '/api/desk/reports?reason=nope', token)).data.error, 'bad_reason');
@@ -88,7 +88,7 @@ test('people: search, details, edit, suspend, restore, sign out, delete', async 
   assert.equal((await go('POST', `/messages/${pub.id}/unpublish`, {})).status, 200);
   assert.equal((await g('GET', '/api/p/mona')).data.answers.length, 0); assert.equal((await mona('GET', '/api/messages')).data.items.length, 2);
 
-  assert.equal((await go('PATCH', '/users/' + id, { handle: 'owner' })).data.error, 'handle_taken');
+  assert.equal((await go('PATCH', '/users/' + id, { handle: 'shopper' })).data.error, 'handle_taken');
   assert.equal((await go('PATCH', '/users/' + id, { handle: 'mona.new', prompt: 'سؤال', paused: true })).data.handle, 'mona.new');
   assert.equal((await g('GET', '/api/p/mona')).status, 404); assert.equal((await g('GET', '/api/p/mona.new')).data.paused, true);
 

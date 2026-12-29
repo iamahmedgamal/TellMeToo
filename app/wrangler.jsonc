@@ -15,6 +15,8 @@
   },
   "d1_databases": [{ "binding": "DB", "database_name": "tellmetoo", "database_id": "f76ed4d9-082f-4d29-a1f9-efa06c314acb", "migrations_dir": "migrations" },
     { "binding": "PICS", "database_name": "tellmetoo-pics", "database_id": "59ad215a-8099-4ae9-baba-035312aef519", "migrations_dir": "migrations-pics" }],
+  // Looks at public pictures, inside the free daily allowance. The free plan stops there; it never charges.
+  "ai": { "binding": "AI" },
   "vars": {
     "FIREBASE_PROJECT_ID": "qna-social-staging",
     "FIREBASE_API_KEY": "AIzaSyBnzKDYm68JJnGCXwO1GKeuFoESBfTh0Q8",

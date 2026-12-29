@@ -10,6 +10,8 @@ import * as held from './held.mjs';
 import * as support from './support.mjs';
 import * as crashes from './crashes.mjs';
 import * as team from './team.mjs';
+import * as looks from './looks.mjs';
+import { ROUTES, handles, taken } from './handles.mjs';
 import * as polls from './polls.mjs';
 import * as extras from './extras.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
@@ -21,15 +23,12 @@ const MINUTE = 60, HOUR = 3600, DAY = 86400;
 const SESSION_TTL = 60 * DAY, PAGE = 20;
 export const THEMES = ['yellow', 'red', 'green', 'blue', 'pink'];
 const REASONS = ['threat', 'sexual', 'harassment', 'minor', 'spam', 'other'];
-const RESERVED = new Set(['api', 'admin', 'assets', 'r', 'privacy', 'terms', 'settings', 'login', 'logout', 'signup', 'help', 'support',
-  'about', 'inbox', 'following', 'feed', 'activity', 'a', 'home', 'explore', 'search', 'profile', 'messages', 'likes', 'me', 'follow', 'tellmetoo', 'official', 'staff', 'moderator', 'security', 'fonts', 'img', 'app', 'www', 'null', 'undefined']);
-
 class Fail extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
 const need = (ok, status, code) => { if (!ok) throw new Fail(status, code); };
 const now = () => Math.floor(Date.now() / 1000);
 // What a page shows next to a name: a picture, a verified mark, and Plus while it lasts.
 const voiceOf = m => (m.voice ? { voice: voiceUrl(m.voice), secs: m.voice_secs } : {});
-const marks = u => ({ avatar: picUrl(u.avatar), verified: !!u.verified || undefined, plus: u.plus_until > now() || undefined });
+const marks = u => ({ avatar: picUrl(u.avatar), verified: u.verified === 1 || undefined, official: u.verified === 2 || undefined, staff: u.verified === 3 || undefined, plus: u.plus_until > now() || undefined });
 
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
@@ -44,7 +43,6 @@ function line(v, max, code, { empty = false, multiline = false } = {}) {
   need(!/[\p{Cc}\p{Cs}\p{Co}\u202a-\u202e\u2066-\u2069]/u.test(multiline ? s.replace(/\n/g, '') : s), 400, code);
   return s.replace(/\n{3,}/g, '\n\n');
 }
-const cleanHandle = v => { const h = String(v ?? '').toLowerCase(); need(/^[a-z0-9](?:[a-z0-9_.]{1,22})[a-z0-9]$/.test(h) && !/[_.]{2}/.test(h) && !RESERVED.has(h), 400, 'bad_handle'); return h; };
 const ownText = text => { need(screen(text).action !== 'block', 400, 'not_allowed'); return text; };
 const cookies = req => Object.fromEntries((req.headers.get('Cookie') || '').split(/;\s*/).map(c => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)]; }));
 const cookie = (name, value, age, secure) => `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
@@ -58,7 +56,7 @@ export function configProblems(env) {
   return bad;
 }
 
-export function createHandler({ fetcher, pushFetcher } = {}) {
+export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } = {}) {
   let verify, verifyFor;
   const verifier = env => {
     if (verifyFor !== env.FIREBASE_PROJECT_ID) {
@@ -80,7 +78,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
 
   const listed = v => (v || '').split(',').map(s => s.trim()).filter(Boolean);
   class Api {
-    constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [], pushFetcher }); this.secure = this.url.protocol === 'https:'; }
+    constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [], pushFetcher, looker }); this.secure = this.url.protocol === 'https:'; }
     q(sql, ...p) { return this.env.DB.prepare(sql).bind(...p); }
     async body() {
       need((this.req.headers.get('Content-Type') || '').startsWith('application/json'), 415, 'json_only');
@@ -113,7 +111,13 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       need(token && /^[\w-]{43}$/.test(token), 401, 'sign_in');
       const hash = await this.keys.hash('session', token), u = await this.q('SELECT u.*,s.seen AS used FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=? AND s.expires>?', hash, now()).first();
       need(u, 401, 'sign_in'); need(u.status === 'active', 403, 'suspended'); sawOwner(this, u, hash, u.used);
-      u.admin = (this.env.ADMIN_HANDLES || '').split(',').map(s => s.trim()).includes(u.handle); return u;
+      u.admin = (this.env.ADMIN_HANDLES || '').split(',').map(s => s.trim()).includes(u.handle);
+      if (this.req.headers.get('X-Act-As') !== 'official') return u;
+      // Someone the owner chose uses the app as the app's own account. Everything they do that way is written down.
+      const app = u.acts && await this.q("SELECT * FROM users WHERE verified=2 AND status='active'").first(), path = this.url.pathname.slice(4), wrote = this.req.method !== 'GET';
+      need(app, 403, 'not_allowed'); need(!/^\/(push|logout|me\/export)$/.test(path) && !(path === '/me' && this.req.method === 'DELETE'), 403, 'not_as_official');
+      if (wrote && !this.noted && !/seen|opened|read$/.test(path)) { this.noted = true; const at = path.match(/^\/p\/([\w.]+)$/)?.[1]; await this.q('INSERT INTO desk_log(at,staff,action,handle,detail,uid) VALUES(?,?,?,?,?,NULL)', now(), '@' + u.handle, 'official_act', at ?? null, at ? 'ask' : path.split('/').filter(p => /^[a-z]+$/.test(p)).pop() ?? null).run(); }
+      app.actor = u.id; return app;
     }
     async words(u) { return u.hidden_words ? JSON.parse(await this.keys.open(u.hidden_words, 'words:' + u.id)) : []; }
     async me(u) {
@@ -124,7 +128,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       const days = await streak.brief(this, u); u.best_streak = Math.max(u.best_streak || 0, days.streak);
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
-        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: extras.weekReady(u), namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined };
+        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: extras.weekReady(u), namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined,
+        avatarHeld: await looks.avatarHeld(this, u), actAs: u.acts || u.actor ? 'official' : undefined, acting: u.actor ? 'official' : undefined };
     }
     // How much happened since the owner last looked: likes from others and new followers, up to 99.
     async fresh(u) {
@@ -150,13 +155,13 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         !await this.q('SELECT 1 FROM retired_handles WHERE hash=? AND until>?', await this.keys.hash('handle', handle), now()).first();
     }
     async signup(b) {
-      const fuid = await this.identity(b.idToken), handle = cleanHandle(b.handle), name = ownText(line(b.name, 40, 'bad_name'));
+      const fuid = await this.identity(b.idToken), handle = await handles(this, b.handle, need), name = ownText(line(b.name, 40, 'bad_name'));
       const born = Number(b.birthYear), year = new Date().getUTCFullYear();
       need(Number.isInteger(born) && born > 1900 && born <= year, 400, 'bad_year'); need(year - born > 18, 403, 'too_young');
       need(b.terms === true, 400, 'terms_required');
       need(!await this.q('SELECT 1 FROM users WHERE fuid=?', fuid).first(), 409, 'has_account');
       need((await settings(this.env)).signups, 403, 'signups_closed');
-      need(await this.freeHandle(handle), 409, 'handle_taken');
+      need(!await taken(this, handle) && await this.freeHandle(handle), 409, 'handle_taken');
       const u = { id: crypto.randomUUID(), handle, name, prompt: '', theme: 'yellow', paused: 0, created: now(), week_seen: 0 };
       try { await this.q('INSERT INTO users(id,fuid,handle,name,email,created) VALUES(?,?,?,?,?,?)', u.id, fuid, handle, name, this.email, u.created).run(); }
       catch { throw new Fail(409, 'handle_taken'); }
@@ -199,7 +204,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q('UPDATE messages SET from_uid=NULL WHERE from_uid=?', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
         this.q('DELETE FROM likes WHERE uid=?1 OR mid IN (SELECT id FROM messages WHERE uid=?1)', u.id),
-        ...held.forget(this, u.id), ...forget(this, u.id), ...notices.forget(this, u.id), ...streak.forget(this, u.id), ...polls.forget(this, u.id), ...support.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
+        ...held.forget(this, u.id), ...forget(this, u.id), ...notices.forget(this, u.id), ...streak.forget(this, u.id), ...polls.forget(this, u.id), ...support.forget(this, u.id), ...looks.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
       await dropAll(this.env, u.id); await dropAllVoices(this.env, u.id);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
@@ -214,7 +219,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     async page(raw) {
       const u = await this.q("SELECT * FROM users WHERE handle=? AND status='active'", String(raw).toLowerCase()).first(); need(u, 404, 'no_page'); return u;
     }
-    async viewer() { try { return await this.user(); } catch { return null; } }
+    async viewer() { try { return await this.user(); } catch (e) { if (e.code?.startsWith('not_a')) throw e; return null; } }
     async publicPage(handle) {
       const u = await this.page(handle), v = await this.viewer(); 
       if (v?.id !== u.id && !this.url.searchParams.get('before')) { sawVisit(this, u.id); extras.sawViewer(this, u.id); }
@@ -437,6 +442,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         if (pic && pic !== m.pic) await claim(this.env, u.id, pic, need);
         const secs = voice && voice !== m.voice ? await claimVoice(this.env, u.id, voice, need) : voice ? m.voice_secs : null;
         await this.q("UPDATE messages SET reply=?,reply_public=?,replied=?,read=1,box='inbox',pic=?,voice=?,voice_secs=? WHERE id=?", await this.keys.seal(text, 'reply:' + u.id), +b.public, now(), pic || null, voice || null, secs, m.id).run();
+        if (pic && b.public) await looks.check(this, u.id, 'reply', [pic], m.id);
         await streak.answered(this, u).run(); await extras.settled(this, u);
         if (m.pic && m.pic !== pic) await drop(this.env, [m.pic]);
         if (m.voice && m.voice !== voice) await dropVoices(this.env, [m.voice]);
@@ -493,14 +499,14 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
     async summary() {
       // The queue and the switches are always fresh. Counting every message reads the whole table, so that number is kept for a while.
-      const t = now(), [a, r, stops, wait, asks, broken] = await this.env.DB.batch([
+      const t = now(), [a, r, stops, wait, asks, broken, looked] = await this.env.DB.batch([
         this.q("SELECT count(*) AS total, coalesce(sum(status='suspended'),0) AS suspended, coalesce(sum(created>?),0) AS week FROM users", t - 7 * DAY),
         this.q("SELECT count(*) AS open, min(created) AS oldest, coalesce(sum(reason='minor'),0) AS minor FROM reports WHERE status='open'"),
-        this.q('SELECT count(*) AS n FROM bans WHERE until>? AND note IS NOT NULL', t), held.counts(this), support.counts(this), crashes.counts(this),
+        this.q('SELECT count(*) AS n FROM bans WHERE until>? AND note IS NOT NULL', t), held.counts(this), support.counts(this), crashes.counts(this), looks.counts(this),
       ]);
-      if (this.can) return { me: { name: this.staffName, can: this.can }, at: t, ...(this.can.includes('safety') ? { reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, held: wait.results[0] } : {}), ...(this.can.includes('support') ? { support: asks.results[0] } : {}), ...(this.can.includes('app') ? { crashes: broken.results[0] } : {}) };
+      if (this.can) return { me: { name: this.staffName, can: this.can }, at: t, ...(this.can.includes('safety') ? { reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, held: wait.results[0], pics: looked.results[0] } : {}), ...(this.can.includes('support') ? { support: asks.results[0] } : {}), ...(this.can.includes('app') ? { crashes: broken.results[0] } : {}) };
       const { at: counted, ...messages } = await messageTotals(this), { signups, sending, pictures } = await settings(this.env, true);
-      return { accounts: a.results[0], messages, reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, held: wait.results[0], support: asks.results[0], crashes: broken.results[0], me: { can: null }, paused: stops.results[0].n, switches: { signups, sending, pictures },
+      return { accounts: a.results[0], messages, reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, held: wait.results[0], support: asks.results[0], crashes: broken.results[0], pics: looked.results[0], me: { can: null }, paused: stops.results[0].n, switches: { signups, sending, pictures },
         // The free plan holds 500 MB in each database, and a full one stops the app, so staff see how full they are.
         space: { limit: 500e6, data: r.meta.size_after, pictures: (await this.env.PICS.prepare('SELECT 1').all()).meta.size_after }, at: t };
     }
@@ -522,15 +528,15 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, updateText } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, updateText };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, updateText, handleMin, handleMax } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, updateText, handle: { min: handleMin, max: handleMax, dots: false } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
     async route() {
       const m = this.req.method, p = this.url.pathname.slice(4); let x;
       if (m === 'GET' && p === '/config') return { firebase: { projectId: this.env.FIREBASE_PROJECT_ID, apiKey: this.env.FIREBASE_API_KEY, appId: this.env.FIREBASE_APP_ID, authDomain: this.env.FIREBASE_PROJECT_ID + '.firebaseapp.com' }, push: this.env.VAPID_PUBLIC || null, contact: this.env.CONTACT_EMAIL || null, ...await this.publicSettings() };
-      if (m === 'GET' && (x = p.match(/^\/handle\/([^/]+)$/))) { await this.limit('handle', this.net(), 200, HOUR); return { free: await this.freeHandle(cleanHandle(x[1])) }; }
+      if (m === 'GET' && (x = p.match(/^\/handle\/([^/]+)$/))) { await this.limit('handle', this.net(), 200, HOUR); const h = await handles(this, x[1], need); return { free: !await taken(this, h) && await this.freeHandle(h) }; }
       if (m === 'GET' && (x = p.match(/^\/p\/([\w.]+)$/))) return this.publicPage(x[1]);
       if (m === 'GET' && (x = p.match(/^\/r\/([\w-]{43})$/))) return this.receipt(x[1]);
       if (m === 'GET' && p === '/explore') return this.explore();
@@ -543,7 +549,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         if (m === 'GET' && p === '/desk/summary') return this.summary();
         if (m === 'GET' && p === '/desk/reports') return this.deskReports();
         if (m === 'POST' && (x = p.match(/^\/desk\/reports\/(\d+)$/))) return this.close(x[1], await this.body());
-        return desk(this, m, p, { need, line, cleanHandle, ban, isOwner: email => listed(this.env.DESK_EMAILS).includes(email), notify: uid => this.ctx?.waitUntil?.(notify(this.env, uid, 'https://' + (this.env.PUBLIC_HOST || this.url.host), pushFetcher)) });
+        return desk(this, m, p, { need, line, now, randomToken, ban, isOwner: email => listed(this.env.DESK_EMAILS).includes(email), notify: uid => this.ctx?.waitUntil?.(notify(this.env, uid, 'https://' + (this.env.PUBLIC_HOST || this.url.host), pushFetcher)) });
       }
       if (m === 'POST' && p === '/voices') { const u = await this.user(); return uploadVoice(this, u, await settings(this.env), { need, now, DAY, randomToken }); }
       if (m === 'POST' && (x = p.match(/^\/pics\/(avatar|reply)$/))) { const u = await this.user(); need((await settings(this.env)).pictures, 403, 'pictures_closed'); return upload(this, u, x[1], { need, now, DAY, randomToken }); }
@@ -614,7 +620,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     let page = new Response(res.body, { status: 200, headers });
     const handle = url.pathname.match(/^\/([a-z0-9][a-z0-9_.]{1,22}[a-z0-9])\/?$/i)?.[1]?.toLowerCase();
     let title = 'TellMeToo', about = 'اعمل لينك، والناس تبعتلك رسايل من غير ما تقول هي مين.', status = 200;
-    if (handle && !RESERVED.has(handle)) {
+    if (handle && !ROUTES.has(handle)) {
       const u = await env.DB.prepare("SELECT name,prompt FROM users WHERE handle=? AND status='active'").bind(handle).first();
       if (u) { title = u.prompt || `ابعت رسالة لـ ${u.name}`; about = `${u.name} مش هيعرف مين اللي بعت.`; } else status = 404;
     }
@@ -684,7 +690,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         // Likes left behind by messages removed in other ways (blocks, reports, unsend).
         run('DELETE FROM likes WHERE mid IN (SELECT l.mid FROM likes l LEFT JOIN messages m ON m.id=l.mid WHERE m.id IS NULL LIMIT 500)'),
       ]);
-      await dropUnused(env, t - DAY); await dropUnusedVoices(env, t - DAY);
+      await dropUnused(env, t - DAY); await dropUnusedVoices(env, t - DAY); await looks.again(env, looker);
     },
   };
   return handler;

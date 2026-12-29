@@ -55,7 +55,7 @@ export async function kept(api, key, seconds, work) {
 export const messageTotals = api => kept(api, 'totals', 600, async () =>
   (await api.q("SELECT count(*) AS total, coalesce(sum(created>?),0) AS week, coalesce(sum(box='filtered'),0) AS filtered FROM messages", now() - 7 * DAY).first()));
 
-export const face = (api, u) => ({ id: u.uid ?? u.id, handle: u.handle, name: u.name, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: !!u.verified, plus: u.plus_until > now() });
+export const face = (api, u) => ({ id: u.uid ?? u.id, handle: u.handle, name: u.name, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: u.verified === 1, official: u.verified === 2, staff: u.verified === 3, plus: u.plus_until > now() });
 const FACE = 'u.handle,u.name,u.avatar,u.verified,u.plus_until';
 // Only answers their owner has published. A private message never leaves through here.
 export const heard = (api, m) => (m.voice ? { voice: api.url.origin + voiceUrl(m.voice), secs: m.voice_secs } : {});

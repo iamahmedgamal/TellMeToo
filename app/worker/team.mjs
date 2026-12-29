@@ -8,7 +8,7 @@ const RULES = [
   [/^\/desk\/users\/[\w-]+\/support$|^\/desk\/support$/, 'support'],
   [/^\/desk\/users(\/|$)|^\/desk\/notes\//, 'people'],
   [/^\/desk\/(answers$|questions|polls|messages\/)/, 'content'],
-  [/^\/desk\/(reports|held|bans)/, 'safety'],
+  [/^\/desk\/(reports|held|bans|pics)/, 'safety'],
   [/^\/desk\/(notices|planned)/, 'notices'],
   [/^\/desk\/(settings$|versions$|crashes)/, 'app'],
 ];

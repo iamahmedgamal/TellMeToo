@@ -1,6 +1,7 @@
 // Polls: a page owner asks, signed-in people vote once, and everyone sees only how many chose what.
 // The title is sealed like messages; option words are short and public, picture options are reply pictures.
 import { claim, drop, picUrl } from './pics.mjs';
+import { check } from './looks.mjs';
 const now = () => Math.floor(Date.now() / 1000);
 const OPEN = 10;
 
@@ -22,6 +23,7 @@ export async function make(api, u, b, { need, line, ownText }) {
   await api.limit('poll', u.id, 20, 86400);
   if (pics) for (const id of options) await claim(api.env, u.id, id, need);
   const r = await api.q('INSERT INTO polls(uid,title,options,pics,counts,created) VALUES(?,?,?,?,?,?) RETURNING *', u.id, await api.keys.seal(title, 'poll:' + u.id), JSON.stringify(options), +pics, JSON.stringify(options.map(() => 0)), now()).first();
+  if (pics) await check(api, u.id, 'poll', options, r.id);
   return shape(api, r, u);
 }
 export async function ofPage(api, uid, v) {

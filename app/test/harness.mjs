@@ -15,7 +15,7 @@ export async function start({ port, dist = false, vars = {} } = {}) {
   const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
   const jwk = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'local', alg: 'RS256', use: 'sig' };
   const entry = `import { createHandler } from './worker/app.mjs';
-export default createHandler({ fetcher: async (u, o) => { new Request(u, o); return Response.json({ keys: [${JSON.stringify(jwk)}] }, { headers: { 'Cache-Control': 'max-age=600' } }); }, pushFetcher: async (u, o) => { await globalThis.PUSHED?.(u, o); return new Response(null, { status: u.includes('gone') ? 410 : 201 }); } });`;
+export default createHandler({ fetcher: async (u, o) => { new Request(u, o); return Response.json({ keys: [${JSON.stringify(jwk)}] }, { headers: { 'Cache-Control': 'max-age=600' } }); }, looker: async (env, data) => { const mark = data[data.length - 1]; if (mark === 9) throw new Error('model down'); return mark === 1 ? 'sexual' : 'ok'; }, pushFetcher: async (u, o) => { await globalThis.PUSHED?.(u, o); return new Response(null, { status: u.includes('gone') ? 410 : 201 }); } });`;
   const files = (await readdir(new URL('worker/', root))).filter(f => f !== 'index.mjs');
   const mf = new Miniflare(convertV4MiniflareOptions({
     ...(port ? { port, host: '127.0.0.1' } : {}),
@@ -34,6 +34,8 @@ export default createHandler({ fetcher: async (u, o) => { new Request(u, o); ret
   for (const [d, dir] of [[db, 'migrations/'], [pics, 'migrations-pics/']])
     for (const f of (await readdir(new URL(dir, root))).sort())
       await d.batch((await read(dir + f)).replace(/^--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean).map(s => d.prepare(s)));
+  // The tests are full of short names from before the five-letter rule, so they start with a lower limit.
+  await db.prepare("INSERT INTO settings VALUES('handleMin','3')").run();
   const part = o => Buffer.from(JSON.stringify(o)).toString('base64url');
   const idToken = async (sub, claims = {}) => {
     const t = Math.floor(Date.now() / 1000);
