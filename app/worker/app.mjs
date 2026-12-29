@@ -50,6 +50,15 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     return verify;
   };
 
+  // The project dashboard (ijimmy.pages.dev/tellmetoo) signs its staff in with its own Firebase project.
+  let deskVerify, deskFor;
+  const deskVerifier = env => {
+    const id = env.DESK_FIREBASE_PROJECT || 'rafeeq-22196';
+    if (deskFor !== id) { deskVerify = createFirebaseVerifier({ projectId: id, clockSkewSeconds: 30, ...(fetcher ? { fetcher } : {}) }); deskFor = id; }
+    return deskVerify;
+  };
+  let summaryCache = null;
+
   class Api {
     constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [] }); this.secure = this.url.protocol === 'https:'; }
     q(sql, ...p) { return this.env.DB.prepare(sql).bind(...p); }
@@ -229,8 +238,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const { results } = await this.q("SELECT r.*,u.handle,u.status AS ustatus FROM reports r LEFT JOIN users u ON u.id=r.uid WHERE r.status='open' ORDER BY r.id DESC LIMIT 50").all();
       return { items: await Promise.all(results.map(async r => ({ id: r.id, kind: r.kind, reason: r.reason, at: r.created, handle: r.handle, text: await this.keys.open(r.body, 'report:' + r.uid) }))) };
     }
-    async decide(u, id, b) {
-      need(u.admin, 404, 'not_found'); need(['dismiss', 'ban'].includes(b.decision), 400, 'bad_value');
+    async decide(u, id, b) { need(u.admin, 404, 'not_found'); return this.close(id, b); }
+    async close(id, b) {
+      need(['dismiss', 'ban'].includes(b.decision), 400, 'bad_value');
       const r = await this.q("SELECT * FROM reports WHERE id=? AND status='open'", Number(id)).first(); need(r, 404, 'not_found');
       const todo = [this.q("UPDATE reports SET status='closed',decision=?,closed=? WHERE id=?", b.decision, now(), r.id)];
       if (b.decision === 'ban' && r.kind === 'message') todo.push(this.q('INSERT OR IGNORE INTO bans VALUES(?,?)', r.sender, now()));
@@ -242,12 +252,52 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       await this.env.DB.batch(todo); return { ok: true };
     }
 
+    // --- the project dashboard ---
+    async staff() {
+      await this.limit('desk', this.net(), 600, HOUR);
+      const token = (this.req.headers.get('Authorization') || '').match(/^Bearer ([\w.-]+)$/)?.[1]; need(token, 401, 'sign_in');
+      let who; try { who = await deskVerifier(this.env)(token); } catch (e) { throw new Fail(e.code === 'keys-unavailable' ? 503 : 401, e.code === 'keys-unavailable' ? 'try_later' : 'sign_in'); }
+      need((this.env.DESK_UIDS || '').split(',').map(s => s.trim()).filter(Boolean).includes(who.uid), 403, 'not_staff');
+    }
+    async summary() {
+      // Counting scans whole tables, so the numbers are kept for a minute.
+      if (summaryCache && now() - summaryCache.at < 60) return summaryCache;
+      const week = now() - 7 * DAY;
+      const [a, m, r] = await this.env.DB.batch([
+        this.q("SELECT count(*) AS total, coalesce(sum(status='suspended'),0) AS suspended, coalesce(sum(created>?),0) AS week FROM users", week),
+        this.q("SELECT count(*) AS total, coalesce(sum(created>?),0) AS week, coalesce(sum(box='filtered'),0) AS filtered FROM messages", week),
+        this.q("SELECT count(*) AS open, min(created) AS oldest FROM reports WHERE status='open'"),
+      ]);
+      return summaryCache = { accounts: a.results[0], messages: m.results[0], reports: { open: r.results[0].open, oldest: r.results[0].oldest ?? null }, at: now() };
+    }
+    async deskReports() {
+      const open = this.url.searchParams.get('status') !== 'closed', p = this.url.searchParams;
+      const cursor = Number(p.get('cursor') || p.get('before')) || (open ? 0 : Number.MAX_SAFE_INTEGER);
+      // Open reports come oldest first, so the longest-waiting gets seen; closed ones newest first.
+      const { results } = await this.q(`SELECT r.*,u.handle,u.status AS ustatus FROM reports r LEFT JOIN users u ON u.id=r.uid WHERE r.status=? AND r.id${open ? '>' : '<'}? ORDER BY r.id ${open ? 'ASC' : 'DESC'} LIMIT 51`,
+        open ? 'open' : 'closed', cursor).all();
+      const rows = results.slice(0, 50);
+      const items = await Promise.all(rows.map(async r => {
+        const shown = await this.keys.open(r.body, 'report:' + r.uid), page = r.kind === 'page' ? JSON.parse(shown || '{}') : null;
+        return { id: r.id, kind: r.kind, reason: r.reason, at: r.created, handle: r.handle ?? null, suspended: r.ustatus === 'suspended',
+          text: page ? null : shown, name: page?.name ?? null, prompt: page?.prompt ?? null, decision: r.decision ?? null, closed: r.closed ?? null };
+      }));
+      return { items, next: results.length > 50 ? rows.at(-1).id : null };
+    }
+
     async route() {
       const m = this.req.method, p = this.url.pathname.slice(4); let x;
       if (m === 'GET' && p === '/config') return { firebase: { projectId: this.env.FIREBASE_PROJECT_ID, apiKey: this.env.FIREBASE_API_KEY, appId: this.env.FIREBASE_APP_ID, authDomain: this.env.FIREBASE_PROJECT_ID + '.firebaseapp.com' }, push: this.env.VAPID_PUBLIC || null, contact: this.env.CONTACT_EMAIL || null };
       if (m === 'GET' && (x = p.match(/^\/handle\/([^/]+)$/))) { await this.limit('handle', this.net(), 200, HOUR); return { free: await this.freeHandle(cleanHandle(x[1])) }; }
       if (m === 'GET' && (x = p.match(/^\/p\/([\w.]+)$/))) return this.publicPage(x[1]);
       if (m === 'GET' && (x = p.match(/^\/r\/([\w-]{43})$/))) return this.receipt(x[1]);
+      if (p.startsWith('/desk/')) {
+        await this.staff();
+        if (m === 'GET' && p === '/desk/summary') return this.summary();
+        if (m === 'GET' && p === '/desk/reports') return this.deskReports();
+        if (m === 'POST' && (x = p.match(/^\/desk\/reports\/(\d+)$/))) { summaryCache = null; return this.close(x[1], await this.body()); }
+        throw new Fail(404, 'not_found');
+      }
       const b = m === 'GET' ? {} : await this.body();
       if (m === 'POST' && p === '/login') return this.login(b);
       if (m === 'POST' && p === '/signup') return this.signup(b);
@@ -312,6 +362,11 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         if (/^\/(assets|img)\/|\.(png|svg|js|webmanifest|ico|txt)$/.test(url.pathname)) return env.ASSETS.fetch(req);
         return shell(req, env, url);
       }
+      // The dashboard is on another site, so it gets CORS for its exact address and nothing else.
+      const desk = url.pathname.startsWith('/api/desk/'), origin = req.headers.get('Origin');
+      const cors = desk && origin && (env.DESK_ORIGINS || '').split(',').map(s => s.trim()).includes(origin)
+        ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '600', Vary: 'Origin' } : {};
+      if (desk && req.method === 'OPTIONS') return new Response(null, { status: cors['Access-Control-Allow-Origin'] ? 204 : 403, headers: { ...SECURITY, ...cors } });
       const api = new Api(req, env, ctx, await keyring(env.APP_KEY));
       let out, status = 200;
       try {
@@ -322,7 +377,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         if (!(e instanceof Fail)) console.error('api error', e?.name, url.pathname.replace(/[\w-]{43}/, '*'));
         out = { error: e instanceof Fail ? e.code : 'try_later' }; status = e instanceof Fail ? e.status : 500;
       }
-      const res = json(out, status); for (const c of api.setCookies) res.headers.append('Set-Cookie', c); return res;
+      const res = json(out, status, desk ? cors : {}); for (const c of api.setCookies) res.headers.append('Set-Cookie', c); return res;
     },
     async scheduled(_event, env) {
       if (configProblems(env).length) return;

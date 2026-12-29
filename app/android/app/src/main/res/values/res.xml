@@ -1,10 +1,8 @@
 <resources>
     <color name="yellow">#FFC815</color>
     <color name="night">#161616</color>
-    <style name="Launch" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/yellow</item>
-        <item name="android:statusBarColor">@color/yellow</item>
-        <item name="android:navigationBarColor">@color/yellow</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

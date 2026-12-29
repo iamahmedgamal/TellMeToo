@@ -1,0 +1,64 @@
+package com.tellmetoo.app
+
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Runs the real screens against the local server (app/test/local.mjs) and saves pictures of them.
+ * gradle :app:testDebugUnitTest -Dtmt.server=http://127.0.0.1:8787 -Dtmt.token=<session> -Dtmt.shots=<dir>
+ * Without those it does nothing, so a normal test run doesn't need a server.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w393dp-h852dp-xxhdpi")
+class Screens {
+    @get:Rule val rule = createComposeRule()
+    private val server = System.getProperty("tmt.server")
+    private val shots = File(System.getProperty("tmt.shots") ?: "build/shots")
+
+    @Before fun setUp() {
+        assumeTrue(server != null)
+        Api.init(ApplicationProvider.getApplicationContext())
+        Api.base = server!!
+        Api.store.edit().clear().apply()
+    }
+
+    private fun open(token: Boolean, mode: String = "light", ar: Boolean = true) {
+        Api.token = if (token) System.getProperty("tmt.token") else null
+        Api.store.edit().putString("mode", mode).putBoolean("bellAsked", true).apply()
+        Lang.ar = ar
+        rule.setContent { Root() }
+    }
+    private fun waitFor(text: String) = rule.waitUntil(15_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        shots.mkdirs()
+        rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, File(shots, "$name.png").outputStream())
+    }
+
+    @Test fun start() { open(false); waitFor("كمّل بحساب جوجل"); shot("1-start") }
+    @Test fun inbox() { open(true); waitFor("يا حمار"); shot("2-inbox") }
+    @Test fun message() { open(true); waitFor("المدرج"); rule.onNodeWithText("المدرج", substring = true).performClick(); waitFor("انشر الرد"); shot("3-message") }
+    @Test fun replied() { open(true); waitFor("شعر"); rule.onNodeWithText("شعر", substring = true).performClick(); waitFor("عدّل الرد"); shot("4-replied") }
+    @Test fun settings() { open(true); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
+    @Test fun dark() { open(true, "dark"); waitFor("يا حمار"); shot("6-inbox-dark") }
+    @Test fun english() { open(true, ar = false); waitFor("Your messages"); shot("7-inbox-english") }
+    @Test fun story() {
+        val c = ApplicationProvider.getApplicationContext<android.content.Context>()
+        shots.mkdirs()
+        drawStory(c, "yellow", "قولّي اللي في بالك بصراحة", url = "tellmetoo.app/boss").compress(Bitmap.CompressFormat.PNG, 100, File(shots, "8-story.png").outputStream())
+        drawStory(c, "pink", "هو إنت لسه بتكتب شعر ولا بطلت؟", note = "بطلت من ساعة ما اشتغلت، بس عندي كشكول كامل لو عايز تقرا").compress(Bitmap.CompressFormat.PNG, 100, File(shots, "9-story-reply.png").outputStream())
+    }
+}

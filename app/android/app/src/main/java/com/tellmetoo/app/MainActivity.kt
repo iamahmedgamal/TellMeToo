@@ -1,0 +1,95 @@
+package com.tellmetoo.app
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(state: Bundle?) {
+        enableEdgeToEdge(SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
+        super.onCreate(state)
+        Api.init(this)
+        setContent { Root() }
+    }
+}
+
+fun openSite(context: android.content.Context, path: String) =
+    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Api.base + path)))
+
+fun setLang(ar: Boolean) { Lang.ar = ar; Api.store.edit().putBoolean("ar", ar).apply() }
+
+private enum class Screen { Loading, Offline, Start, Home, Settings }
+
+@Composable
+fun Root() {
+    var mode by remember { mutableStateOf(Api.store.getString("mode", "auto")!!) }
+    val dark = when (mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+    var me by remember { mutableStateOf<Me?>(null) }
+    var screen by remember { mutableStateOf(if (Api.token == null) Screen.Start else Screen.Loading) }
+    var tries by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(tries) {
+        if (screen != Screen.Loading && screen != Screen.Offline) return@LaunchedEffect
+        screen = try { me = Api.me(); Screen.Home } catch (e: Fail) { if (Api.token == null) Screen.Start else Screen.Offline }
+    }
+    // Coming back to the app refreshes the account, and sends you to sign in if the session ended.
+    LifecycleResumeEffect(screen) {
+        if (screen == Screen.Home || screen == Screen.Settings) if (Api.token == null) { me = null; screen = Screen.Start }
+        onPauseOrDispose {}
+    }
+
+    val l = Look(dark, COLORS[me?.theme] ?: Yellow)
+    val view = LocalView.current
+    val context = LocalContext.current
+    // The top of the start and home screens is the coloured poster, which is light, unless the app is dark.
+    SideEffect {
+        val w = (context as ComponentActivity).window
+        WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+    }
+    MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = l.c, surface = l.paper, background = l.page) else lightColorScheme(primary = Color.Black, surface = l.paper, background = l.page)) {
+        CompositionLocalProvider(LocalLook provides l, LocalLayoutDirection provides if (Lang.ar) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+            Ink(l.ink) {
+                Box(Modifier.fillMaxSize().background(if (screen == Screen.Start || screen == Screen.Loading) l.poster else l.page)) {
+                    when (screen) {
+                        Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Mark(96.dp, l.posterInk, if (dark) l.c else Color.White) }
+                        Screen.Offline -> Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
+                            Logo(30.dp)
+                            Text(t("مش قادرين نوصل للسيرفر. اتأكد من النت وجرّب تاني.", "We can’t reach TellMeToo. Check your connection and try again."), style = strong, modifier = Modifier.padding(vertical = 20.dp))
+                            Btn(t("جرّب تاني", "Try again"), { screen = Screen.Loading; tries++ })
+                        }
+                        Screen.Start -> Start(onIn = { me = it; screen = Screen.Home })
+                        Screen.Home -> me?.let { Home(it, setMe = { x -> me = x }, onSettings = { screen = Screen.Settings }, onOut = { me = null; screen = Screen.Start }) }
+                        Screen.Settings -> me?.let {
+                            BackHandler { screen = Screen.Home }
+                            Settings(it, mode, setMode = { m -> mode = m; Api.store.edit().putString("mode", m).apply() }, setMe = { x -> me = x },
+                                onBack = { screen = Screen.Home }, onOut = { me = null; screen = Screen.Start })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
