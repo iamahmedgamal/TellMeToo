@@ -210,3 +210,56 @@ test('staff close picture uploads, set the question of the day, and see pictures
   const d = (await go('GET', '/daily?days=8')).data; assert.ok(d.top.some(x => x.handle === 'pics' && x.messages === 1)); assert.ok(d.days.at(-1).replies >= 1);
   const { space } = (await go('GET', '/summary')).data; assert.ok(space.data > 0 && space.pictures > 0 && space.limit === 500e6);
 });
+
+test('the overview, a person’s activity, devices, notes and warnings', async () => {
+  const token = await staff('staff-1'), go = (m, p, b) => desk(m, '/api/desk' + p, token, b), g = browser(mf, '20.9.0.1');
+  const rana = browser(mf, '10.9.0.1'), twin = async sub => ({ idToken: await idToken(sub), birthYear: 1995, terms: true });
+  await rana('POST', '/api/signup', { ...await twin('google-rana'), handle: 'rana', name: 'Rana' });
+  await g('GET', '/api/p/rana'); await rana('GET', '/api/p/rana');
+  for (const text of ['سؤال علني', 'سر خاص جدا']) await g('POST', '/api/p/rana', { text, receipt: secret() }, { 'User-Agent': 'iPhone Instagram' });
+  const [, first] = (await rana('GET', '/api/messages')).data.items; await rana('POST', `/api/messages/${first.id}/reply`, { text: 'رد علني', public: true });
+  await rana('POST', '/api/logout', {}); await rana('POST', '/api/signup', { ...await twin('google-rana2'), handle: 'rana2', name: 'Rana 2' });
+  await rana('POST', '/api/login', { idToken: await idToken('google-rana') });
+  const { id } = (await go('GET', '/users?q=rana&sort=messages')).data.items[0];
+
+  const o = (await go('GET', '/overview?days=7')).data, day = o.days.at(-1);
+  assert.equal(o.days.length, 7); assert.ok(day.messages >= 2 && day.replies >= 1 && day.published >= 1 && day.active >= 2 && day.visits >= 1);
+  assert.equal(o.answered.total, o.answered.waiting + o.answered.private + o.answered.public);
+  assert.ok(o.devices.some(d => d.device === 'iPhone, Instagram')); assert.ok(o.best.some(m => m.text === 'سؤال علني'));
+  assert.equal((await go('GET', '/overview?days=8')).data.error, 'bad_value');
+
+  // Nothing the dashboard returns about a person holds a private message.
+  const all = await Promise.all(['', '/published', '/activity', '/devices', '/notes'].map(p => go('GET', `/users/${id}${p}`)));
+  const feed = await go('GET', '/answers?sort=top'); assert.ok(!JSON.stringify([all, feed, o]).includes('سر خاص'));
+  const [who, , act, dev] = all.map(r => r.data);
+  assert.equal(who.visits, 1); assert.equal(who.sameDevice, 1); assert.ok(who.seen > 0);
+  assert.deepEqual([act.days.length, act.days.at(-1).messages, act.days.at(-1).replies, act.days.at(-1).active], [30, 2, 1, 1]);
+  assert.deepEqual(dev.others.map(x => x.handle), ['rana2']); assert.equal(dev.items.length, 1);
+
+  await go('POST', `/users/${id}/notes`, { kind: 'note', text: 'اتكلمت معاها' });
+  assert.equal((await rana('GET', '/api/me')).data.warning, undefined);
+  await go('POST', `/users/${id}/notes`, { kind: 'warning', text: 'شيلي الكلام ده' });
+  const { warning } = (await rana('GET', '/api/me')).data; assert.equal(warning.text, 'شيلي الكلام ده');
+  assert.equal((await rana('POST', '/api/me/warning/' + warning.id, {})).data.warning, undefined);
+  const notes = (await go('GET', `/users/${id}/notes`)).data.items; assert.deepEqual(notes.map(n => n.kind), ['warning', 'note']); assert.ok(notes[0].seen > 0);
+  assert.deepEqual((await go('DELETE', '/notes/' + notes[1].id)).data, { ok: true });
+
+  await go('PATCH', '/users/' + id, { explore: -1, bio: 'أهلا' }); await go('PATCH', '/users/' + id, { status: 'suspended', reason: 'انتحال شخصية' });
+  const log = (await go('GET', '/log?uid=' + id)).data.items; assert.deepEqual(log.map(l => l.action), ['user_suspend', 'explore', 'user_edit', 'warn']); assert.equal(log[0].detail, 'انتحال شخصية');
+  assert.equal((await go('GET', '/users?status=hidden')).data.items[0].handle, 'rana');
+  for (const sort of ['seen', 'followers', 'reports']) assert.equal((await go('GET', '/users?sort=' + sort)).status, 200);
+  await go('PATCH', '/users/' + id, { status: 'active' }); await rana('POST', '/api/login', { idToken: await idToken('google-rana') });
+  const [one] = (await go('GET', `/users/${id}/devices`)).data.items; await go('DELETE', `/users/${id}/devices/${one.id}`);
+  assert.equal((await rana('GET', '/api/me')).status, 401);
+  assert.equal((await go('DELETE', '/users/' + id, { confirm: 'rana' })).data.ok, true);
+  for (const t of ['notes', 'visits', 'active', 'owner_devices']) assert.equal(await (await mf.getD1Database('DB')).prepare(`SELECT count(*) AS n FROM ${t} WHERE uid=?`).bind(id).first('n'), 0);
+});
+
+test('app settings: features, words, colours and limits', async () => {
+  const token = await staff('staff-1'), save = b => desk('PATCH', '/api/desk/settings', token, b), g = browser(mf, '20.10.0.1');
+  await save({ likes: false, headline: { ar: 'اسأل', en: 'Ask' }, themes: ['blue', 'yellow'], minAndroid: 3, maxMessage: 200, autoStrikes: 7 });
+  const c = (await g('GET', '/api/config')).data;
+  assert.deepEqual([c.likes, c.headline.en, c.themes, c.minAndroid, c.maxMessage, c.autoStrikes], [false, 'Ask', ['yellow', 'blue'], 3, 200, undefined]);
+  for (const bad of [{ themes: [] }, { themes: ['black'] }, { maxMessage: 10 }, { autoStrikes: 1 }, { likes: 'no' }]) assert.equal((await save(bad)).status, 400);
+  await save({ likes: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500, autoStrikes: 5 });
+});

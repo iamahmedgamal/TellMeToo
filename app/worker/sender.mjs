@@ -27,16 +27,16 @@ export async function stopped(api, sender) {
   const row = await api.q('SELECT 1 FROM bans WHERE key IN (?,?) AND (until IS NULL OR until>?)', sender, await networkKey(api.keys, api.net()), now()).first();
   return !!row;
 }
-// Five refused messages in a day is someone looking for a way around the filter, not an accident.
-export async function strike(api, sender) {
+// Several refused messages in a day is someone looking for a way around the filter, not an accident.
+export async function strike(api, sender, max) {
   const slot = Math.floor(now() / DAY), k = await api.keys.hash('hit', `strike:${sender}:${slot}`);
   const { n } = await api.q('INSERT INTO hits VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n', k, (slot + 1) * DAY).first();
-  if (n === 5) await api.env.DB.batch(pause(api, sender, DAY, 'refused'));
+  if (n === max) await api.env.DB.batch(pause(api, sender, DAY, 'refused'));
 }
-// Three different people reporting one sender within a month stops them for a week, or until staff decide.
-export async function manyReports(api, sender) {
+// Several different people reporting one sender within a month stops them for a week, or until staff decide.
+export async function manyReports(api, sender, max) {
   const n = await api.q("SELECT count(DISTINCT uid) AS n FROM reports WHERE sender=? AND created>? AND coalesce(decision,'')<>'dismiss'", sender, now() - 30 * DAY).first('n');
-  if (n >= 3 && !await api.q('SELECT 1 FROM bans WHERE key=? AND (until IS NULL OR until>?)', sender, now()).first()) await api.env.DB.batch(pause(api, sender, 7 * DAY, 'reports'));
+  if (n >= max && !await api.q('SELECT 1 FROM bans WHERE key=? AND (until IS NULL OR until>?)', sender, now()).first()) await api.env.DB.batch(pause(api, sender, 7 * DAY, 'reports'));
 }
 // Staff's own decision outranks a temporary pause.
 export const ban = (api, sender) => api.q("INSERT INTO bans(key,created) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET until=NULL,note=NULL", sender, now());
