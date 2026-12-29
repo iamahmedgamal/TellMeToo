@@ -3,8 +3,9 @@ import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
 import { notify, validEndpoint } from './push.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
+import * as notices from './notices.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
-import { cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
+import { bannedPhone, cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
 import { about, ban, manyReports, pauseNetwork, stopped, strike, trace } from './sender.mjs';
 
 const MINUTE = 60, HOUR = 3600, DAY = 86400;
@@ -68,7 +69,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
   let cleaned = now();
 
   class Api {
-    constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [] }); this.secure = this.url.protocol === 'https:'; }
+    constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [], pushFetcher }); this.secure = this.url.protocol === 'https:'; }
     q(sql, ...p) { return this.env.DB.prepare(sql).bind(...p); }
     async body() {
       need((this.req.headers.get('Content-Type') || '').startsWith('application/json'), 415, 'json_only');
@@ -87,7 +88,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       await this.limit('auth', this.net(), 60, HOUR);
       let who; try { who = await verifier(this.env)(idToken); } catch (e) { throw new Fail(e.code === 'keys-unavailable' ? 503 : 401, e.code === 'keys-unavailable' ? 'try_later' : 'sign_in'); }
       need(who.provider === 'google.com', 401, 'sign_in');
-      need(!await this.q('SELECT 1 FROM bans WHERE key=?', await this.keys.hash('fuid', who.uid)).first(), 403, 'suspended');
+      need(!await this.q('SELECT 1 FROM bans WHERE key=? AND (until IS NULL OR until>?)', await this.keys.hash('fuid', who.uid), now()).first() && !await bannedPhone(this), 403, 'suspended');
       this.email = who.email; return who.uid;
     }
     async startSession(uid, client) {
@@ -111,7 +112,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const [followers, following] = await Promise.all(['followee', 'follower'].map(c => this.q(`SELECT count(*) AS n FROM follows WHERE ${c}=?`, u.id).first('n')));
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
-        answers: s.answers, likes: s.likes, activity: await this.fresh(u), admin: u.admin || undefined };
+        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), admin: u.admin || undefined };
     }
     // How much happened since the owner last looked: likes from others and new followers, up to 99.
     async fresh(u) {
@@ -144,14 +145,15 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       need(!await this.q('SELECT 1 FROM users WHERE fuid=?', fuid).first(), 409, 'has_account');
       need((await settings(this.env)).signups, 403, 'signups_closed');
       need(await this.freeHandle(handle), 409, 'handle_taken');
-      const u = { id: crypto.randomUUID(), handle, name, prompt: '', theme: 'yellow', paused: 0 };
-      try { await this.q('INSERT INTO users(id,fuid,handle,name,email,created) VALUES(?,?,?,?,?,?)', u.id, fuid, handle, name, this.email, now()).run(); }
+      const u = { id: crypto.randomUUID(), handle, name, prompt: '', theme: 'yellow', paused: 0, created: now() };
+      try { await this.q('INSERT INTO users(id,fuid,handle,name,email,created) VALUES(?,?,?,?,?,?)', u.id, fuid, handle, name, this.email, u.created).run(); }
       catch { throw new Fail(409, 'handle_taken'); }
       return { ...await this.startSession(u.id, b.client), me: await this.me(u) };
     }
     async login(b) {
       const fuid = await this.identity(b.idToken), u = await this.q('SELECT * FROM users WHERE fuid=?', fuid).first();
       if (!u) return { isNew: true };
+      if (u.suspended_until && u.suspended_until <= now()) { await this.q("UPDATE users SET status='active',suspended_until=NULL WHERE id=?", u.id).run(); u.status = 'active'; }
       need(u.status === 'active', 403, 'suspended');
       if (this.email && this.email !== u.email) await this.q('UPDATE users SET email=? WHERE id=?', this.email, u.id).run();
       return { ...await this.startSession(u.id, b.client), me: await this.me(u) };
@@ -182,7 +184,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q('UPDATE messages SET from_uid=NULL WHERE from_uid=?', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
         this.q('DELETE FROM likes WHERE uid=?1 OR mid IN (SELECT id FROM messages WHERE uid=?1)', u.id),
-        ...forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
+        ...forget(this, u.id), ...notices.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
       await dropAll(this.env, u.id);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
@@ -441,8 +443,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (b.decision === 'remove') todo.push(this.q('UPDATE messages SET reply_public=0 WHERE id=? AND uid=?', r.message_id, r.uid), this.q('UPDATE users SET pinned=NULL WHERE id=? AND pinned=?', r.uid, r.message_id));
       if (b.decision === 'ban' && r.kind === 'page') {
         const t = await this.q('SELECT fuid FROM users WHERE id=?', r.uid).first();
-        if (t) todo.push(this.q("INSERT OR IGNORE INTO bans(key,created,kind) VALUES(?,?,'account')", await this.keys.hash('fuid', t.fuid), now()),
-          this.q("UPDATE users SET status='suspended' WHERE id=?", r.uid), this.q('DELETE FROM sessions WHERE uid=?', r.uid));
+        if (t) todo.push(this.q("INSERT INTO bans(key,created,kind) VALUES(?,?,'account') ON CONFLICT(key) DO UPDATE SET until=NULL", await this.keys.hash('fuid', t.fuid), now()),
+          this.q("UPDATE users SET status='suspended',suspended_until=NULL WHERE id=?", r.uid), this.q('DELETE FROM sessions WHERE uid=?', r.uid));
       }
       if (this.staffId) todo.push(logDecision(this, r, b.decision, (await this.q('SELECT handle FROM users WHERE id=?', r.uid).first())?.handle));
       await this.env.DB.batch(todo); return { ok: true };
@@ -532,6 +534,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if ((x = p.match(/^\/answers\/(\d+)\/like$/)) && (m === 'POST' || m === 'DELETE')) return this.like(u, x[1], m === 'POST');
       if (m === 'GET' && p === '/feed') return this.feed(u);
       if (m === 'GET' && p === '/activity') return this.activity(u);
+      if (m === 'GET' && p === '/notices') return notices.list(this, u);
+      if (m === 'POST' && p === '/notices/seen') return notices.saw(this, u, b.id, need);
+      if (m === 'POST' && p === '/notices/opened') return notices.opened(this, u, b.id, need);
       if (m === 'POST' && p === '/activity/seen') { await this.q('UPDATE users SET activity_seen=? WHERE id=?', now(), u.id).run(); return { ok: true }; }
       if ((x = p.match(/^\/answers\/(\d+)\/pin$/)) && (m === 'POST' || m === 'DELETE')) return this.pin(u, x[1], m === 'POST');
       if (m === 'GET' && p === '/messages') return this.inbox(u);
