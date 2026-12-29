@@ -1,14 +1,9 @@
 package lab.qnasocial.nativeapp
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -16,574 +11,396 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
-internal enum class AppTab { FEED, DISCOVER, CHAT, INBOX, PROFILE }
-internal enum class SubScreen { NONE, NOTIFICATIONS, CREATOR, MODERATION, SETTINGS }
+private enum class MainTab { FEED, EXPLORE, INBOX, PROFILE }
 
-internal data class UserProfile(
-    val username: String,
-    val displayName: String,
-    val bio: String,
-    val followers: Int,
-    val following: Int,
-    val isFollowed: Boolean = false,
-    val acceptQuestions: Boolean = true,
-    val allowAnonymous: Boolean = true
-)
-
-internal data class FeedPost(
-    val id: String,
-    val recipientName: String,
-    val recipientUsername: String,
-    val senderLabel: String,
-    val question: String,
-    val answer: String,
-    val hearts: Int,
-    val supports: Int,
-    val heartedByMe: Boolean = false,
-    val supportedByMe: Boolean = false,
-    val timeAgoAr: String,
-    val timeAgoEn: String
-)
-
-internal data class PrivateReplyItem(
-    val id: String,
-    val fromMe: Boolean,
-    val text: String
-)
-
-internal data class StudioInboxItem(
-    val id: String,
-    val kind: String, // "question" | "confession"
-    val isPrivate: Boolean,
-    val anonymous: Boolean,
-    val senderName: String?,
-    val text: String,
-    val answer: String? = null,
-    val favorited: Boolean = false,
-    val replies: List<PrivateReplyItem> = emptyList()
-)
-
-internal data class ChatMessage(
-    val id: String,
-    val fromMe: Boolean,
-    val text: String
-)
-
-internal data class AppNotification(
-    val id: String,
-    val kind: String, // "message" | "private_reply" | "follow" | "reaction" | "chat_match"
-    val read: Boolean
-)
-
-internal data class ModCase(
-    val id: String,
-    val source: String,
-    val reason: String,
-    val priority: String,
-    val preview: String,
-    val status: String = "open"
-)
-
-private fun copyToClipboard(ctx: Context, text: String) {
-    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    cm?.setPrimaryClip(ClipData.newPlainText("TellMeToo", text))
+private sealed class AppRoute {
+    data object Main : AppRoute()
+    data class PublicProfile(val username: String) : AppRoute()
+    data class MessageDetail(val messageId: String) : AppRoute()
+    data object RandomChat : AppRoute()
+    data object Notifications : AppRoute()
+    data object EditProfile : AppRoute()
+    data object Settings : AppRoute()
+    data object CreatorStudio : AppRoute()
 }
 
-private fun shareViaAndroid(ctx: Context, text: String) {
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_TEXT, text)
-    }
-    ctx.startActivity(Intent.createChooser(intent, "TellMeToo"))
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TellMeTooStudioApp() {
-    var arabic by rememberSaveable { mutableStateOf(true) }
-    var themeMode by rememberSaveable { mutableStateOf(BrandThemeMode.SYSTEM) }
-    var entered by rememberSaveable { mutableStateOf(false) }
-    var rulesAccepted by rememberSaveable { mutableStateOf(false) }
-    var activeTab by rememberSaveable { mutableStateOf(AppTab.FEED) }
-    var subScreen by rememberSaveable { mutableStateOf(SubScreen.NONE) }
-    var toastMsg by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val store = remember(context) { TellMeTooStore(context.applicationContext) }
+    var state by remember { mutableStateOf(store.load()) }
+    var currentTab by remember { mutableStateOf(MainTab.FEED) }
+    var route by remember { mutableStateOf<AppRoute>(AppRoute.Main) }
+    var bannerText by remember { mutableStateOf<String?>(null) }
+    var bannerError by remember { mutableStateOf(false) }
 
-    val t: (String, String) -> String = { a, b -> if (arabic) a else b }
-    val ctx = LocalContext.current
-
-    // Rich, alive initial state
-    var myProfile by remember {
-        mutableStateOf(
-            UserProfile(
-                username = "ahmed_g",
-                displayName = "أحمد جمال",
-                bio = "اسألني أي سؤال أو صارحني بحاجة في بالك · الخاص يفضل خاص",
-                followers = 148,
-                following = 24
-            )
-        )
+    val updateState: (AppState) -> Unit = { next ->
+        state = next
+        store.save(next)
     }
-    var people by remember {
-        mutableStateOf(
-            listOf(
-                UserProfile("salma_n", "سلمى نبيل", "قهوة، كتب، وأسئلة صريحة", 312, 41, isFollowed = true),
-                UserProfile("omar_k", "عمر خالد", "مبرمج وبحب الحكايات الحقيقية", 205, 19, isFollowed = true),
-                UserProfile("mariam_a", "مريم عادل", "تصميم وتصوير · ابعتلي رأيك بصراحة", 489, 63, isFollowed = false),
-                UserProfile("youssef_m", "يوسف محمود", "جيمينج وبث مباشر كل جمعة", 620, 35, isFollowed = false)
-            )
-        )
-    }
-    var feed by remember {
-        mutableStateOf(
-            listOf(
-                FeedPost(
-                    "f1", "سلمى نبيل", "salma_n", "مجهول",
-                    "إيه عادة بسيطة فرقت معاك جداً السنة دي؟",
-                    "إني أكتب 3 حاجات حلوة حصلت في يومي قبل ما أنام — بتغير المود تماماً.",
-                    hearts = 24, supports = 9, timeAgoAr = "منذ 15 دقيقة", timeAgoEn = "15m ago"
-                ),
-                FeedPost(
-                    "f2", "عمر خالد", "omar_k", "سلمى نبيل",
-                    "لو عندك يوم فاضي بالكامل من غير موبايل، هتقضيه إزاي؟",
-                    "قهوة على البحر مع كتاب حلو ومشي ساعتين من غير استعجال.",
-                    hearts = 18, supports = 6, timeAgoAr = "منذ ساعة", timeAgoEn = "1h ago"
-                )
-            )
-        )
-    }
-    var inbox by remember {
-        mutableStateOf(
-            listOf(
-                StudioInboxItem(
-                    "in1", "confession", isPrivate = true, anonymous = true, senderName = null,
-                    text = "بصراحة كلامك وطريقتك في المساعدة فرقت معايا جداً الأسبوع ده، شكراً ليك!",
-                    favorited = true,
-                    replies = listOf(PrivateReplyItem("pr0", true, "كلامك فرحني جداً، ربنا يسعدك!"))
-                ),
-                StudioInboxItem(
-                    "in2", "question", isPrivate = false, anonymous = true, senderName = null,
-                    text = "إيه أكتر مشروع فخور إنك اشتغلت عليه الفترة الأخيرة؟"
-                ),
-                StudioInboxItem(
-                    "in3", "question", isPrivate = true, anonymous = false, senderName = "سلمى نبيل",
-                    text = "ترشحلي كتاب خفيف أبدأ بيه الأسبوع ده؟"
-                )
-            )
-        )
-    }
-    var notifications by remember {
-        mutableStateOf(
-            listOf(
-                AppNotification("n1", "message", read = false),
-                AppNotification("n2", "follow", read = false),
-                AppNotification("n3", "reaction", read = true)
-            )
-        )
-    }
-    var modCases by remember {
-        mutableStateOf(
-            listOf(
-                ModCase("mc1", "Random Chat", "sexual", "high", "تم حظر محتوى غير لائق تلقائياً قبل الوصول للطرف التاني")
-            )
-        )
-    }
-    var hiddenWords by remember { mutableStateOf(listOf("إعلان", "spam")) }
 
-    // Random Chat state
-    var chatActive by remember { mutableStateOf(false) }
-    var chatMessages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
-    var chatNotice by remember { mutableStateOf<String?>(null) }
+    val showBanner: (String, Boolean) -> Unit = { msg, err ->
+        bannerText = msg
+        bannerError = err
+    }
 
-    // OBS / Creator state
-    var obsLive by remember { mutableStateOf(false) }
-    var obsTitle by remember { mutableStateOf("جلسة أسئلة اللايف") }
-    var obsShownQuestion by remember { mutableStateOf<String?>(null) }
+    // Auto-clear transient status banner
+    LaunchedEffect(bannerText) {
+        if (bannerText != null) {
+            kotlinx.coroutines.delay(4000L)
+            bannerText = null
+        }
+    }
 
-    // Dialog states
-    var composeTarget by remember { mutableStateOf<Pair<UserProfile, String>?>(null) } // profile + "question"|"confession"
-    var activeStudioInboxItem by remember { mutableStateOf<StudioInboxItem?>(null) }
+    BackHandler(enabled = route !is AppRoute.Main) {
+        route = AppRoute.Main
+    }
 
-    val unreadCount = notifications.count { !it.read }
+    val ar = state.arabic
+    val t: (String, String) -> String = { a, b -> if (ar) a else b }
 
-    CompositionLocalProvider(LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-        BrandTheme(themeMode) {
-            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                if (!entered) {
-                    WelcomeScreen(
-                        arabic = arabic,
-                        themeMode = themeMode,
-                        rulesAccepted = rulesAccepted,
-                        onToggleRules = { rulesAccepted = it },
-                        onToggleLang = { arabic = !arabic },
-                        onCycleTheme = { themeMode = themeMode.next() },
-                        onEnter = { entered = true },
-                        t = t
-                    )
-                } else {
-                    Scaffold(
-                        containerColor = MaterialTheme.colorScheme.background,
-                        topBar = {
-                            StudioTopBar(
-                                title = when (subScreen) {
-                                    SubScreen.NOTIFICATIONS -> t("الإشعارات", "Notifications")
-                                    SubScreen.CREATOR -> t("غرفة البث و OBS", "Creator & OBS")
-                                    SubScreen.MODERATION -> t("لوحة المراجعة والأمان", "Moderation & Safety")
-                                    SubScreen.SETTINGS -> t("الإعدادات", "Settings")
-                                    SubScreen.NONE -> when (activeTab) {
-                                        AppTab.FEED -> t("الرئيسية", "Home")
-                                        AppTab.DISCOVER -> t("اكتشف واسأل", "Discover & Ask")
-                                        AppTab.CHAT -> t("دردشة عشوائية", "Random Chat")
-                                        AppTab.INBOX -> t("الرسائل", "Inbox")
-                                        AppTab.PROFILE -> t("حسابي", "My Profile")
-                                    }
-                                },
-                                showBack = subScreen != SubScreen.NONE,
-                                unreadCount = unreadCount,
-                                onBack = { subScreen = SubScreen.NONE },
-                                onOpenNotifications = { subScreen = SubScreen.NOTIFICATIONS },
-                                t = t
-                            )
-                        },
-                        bottomBar = {
-                            if (subScreen == SubScreen.NONE) {
-                                StudioBottomNav(
-                                    active = activeTab,
-                                    inboxCount = inbox.count { it.answer == null },
-                                    onSelect = { activeTab = it; toastMsg = null },
-                                    t = t
+    CompositionLocalProvider(
+        LocalLayoutDirection provides if (ar) LayoutDirection.Rtl else LayoutDirection.Ltr
+    ) {
+        BrandTheme(state.themeMode) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Box(Modifier.fillMaxSize()) {
+                    if (!state.onboarded) {
+                        OnboardingFlow(
+                            ar = ar,
+                            onToggleLang = { updateState(state.copy(arabic = !state.arabic)) },
+                            onComplete = { displayName, username, bio ->
+                                val welcomeMsgs = defaultWelcomeInbox(username)
+                                val welcomeNotif = NotificationRecord(
+                                    id = "notif-welcome",
+                                    kind = "safety",
+                                    titleAr = "أهلاً بك في TellMeToo",
+                                    titleEn = "Welcome to TellMeToo",
+                                    bodyAr = "صفحتك جاهزة الآن! شارك رابطك في الستوري لتبدأ استقبال الأسئلة والمصارحات بأمان.",
+                                    bodyEn = "Your page is ready! Share your link to your Story to start receiving questions safely.",
+                                    createdAt = System.currentTimeMillis(),
+                                    isRead = false
+                                )
+                                updateState(
+                                    state.copy(
+                                        onboarded = true,
+                                        profile = state.profile.copy(
+                                            displayName = displayName,
+                                            username = username,
+                                            bio = bio
+                                        ),
+                                        messages = if (state.messages.isEmpty()) welcomeMsgs else state.messages,
+                                        notifications = if (state.notifications.isEmpty()) listOf(welcomeNotif) else state.notifications
+                                    )
                                 )
                             }
-                        }
-                    ) { insets ->
-                        Column(
-                            Modifier
-                                .fillMaxSize()
-                                .padding(insets)
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            AnimatedVisibility(visible = toastMsg != null) {
-                                toastMsg?.let { msg ->
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Row(
-                                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(msg, Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.bodyMedium)
-                                            TextButton(onClick = { toastMsg = null }) { Text(t("تم", "OK")) }
+                        )
+                    } else {
+                        when (val r = route) {
+                            is AppRoute.Main -> {
+                                MainShell(
+                                    state = state,
+                                    currentTab = currentTab,
+                                    onSelectTab = { currentTab = it },
+                                    onOpenNotifications = { route = AppRoute.Notifications },
+                                    onOpenSettings = { route = AppRoute.Settings },
+                                    onOpenEditProfile = { route = AppRoute.EditProfile },
+                                    onOpenRandomChat = { route = AppRoute.RandomChat },
+                                    onOpenCreatorStudio = { route = AppRoute.CreatorStudio },
+                                    onOpenPublicProfile = { username -> route = AppRoute.PublicProfile(username) },
+                                    onOpenMessage = { messageId ->
+                                        val updatedMsgs = state.messages.map {
+                                            if (it.id == messageId) it.copy(isRead = true) else it
                                         }
-                                    }
-                                }
+                                        updateState(state.copy(messages = updatedMsgs))
+                                        route = AppRoute.MessageDetail(messageId)
+                                    },
+                                    onUpdateState = updateState,
+                                    onBanner = showBanner
+                                )
                             }
 
-                            when (subScreen) {
-                                SubScreen.NOTIFICATIONS -> NotificationsScreen(
-                                    items = notifications,
-                                    onMarkAllRead = {
-                                        notifications = notifications.map { it.copy(read = true) }
-                                        toastMsg = t("تم تحديد كل الإشعارات كمقروءة", "All notifications marked as read")
-                                    },
-                                    onOpen = { kind ->
-                                        subScreen = SubScreen.NONE
-                                        activeTab = when (kind) {
-                                            "follow" -> AppTab.PROFILE
-                                            "chat_match" -> AppTab.CHAT
-                                            else -> AppTab.INBOX
-                                        }
-                                    },
-                                    t = t
-                                )
-                                SubScreen.CREATOR -> CreatorObsScreen(
-                                    obsLive = obsLive,
-                                    obsTitle = obsTitle,
-                                    obsShownQuestion = obsShownQuestion,
-                                    questions = inbox.filter { !it.isPrivate },
-                                    onTitleChange = { obsTitle = it },
-                                    onToggleLive = {
-                                        obsLive = !obsLive
-                                        if (!obsLive) obsShownQuestion = null
-                                    },
-                                    onShowQuestion = { obsShownQuestion = it },
-                                    onPanicHide = {
-                                        obsShownQuestion = null
-                                        toastMsg = t("تم إخفاء السؤال من البث فوراً", "Question hidden from OBS immediately")
-                                    },
-                                    onCopyObs = {
-                                        copyToClipboard(ctx, "https://tellmetoo.app/obs/${myProfile.username}?obs=1")
-                                        toastMsg = t("تم نسخ رابط OBS الشفاف", "Transparent OBS link copied")
-                                    },
-                                    t = t
-                                )
-                                SubScreen.MODERATION -> ModerationDashboardScreen(
-                                    cases = modCases,
-                                    onResolve = { cid, action ->
-                                        modCases = modCases.map { if (it.id == cid) it.copy(status = action) else it }
-                                        toastMsg = t("تم تنفيذ القرار وحماية المجتمع", "Moderation action applied")
-                                    },
-                                    t = t
-                                )
-                                SubScreen.SETTINGS -> SettingsScreen(
-                                    arabic = arabic,
-                                    themeMode = themeMode,
-                                    profile = myProfile,
-                                    hiddenWords = hiddenWords,
-                                    onToggleLang = { arabic = !arabic },
-                                    onCycleTheme = { themeMode = themeMode.next() },
-                                    onToggleAnon = { myProfile = myProfile.copy(allowAnonymous = it) },
-                                    onAddHiddenWord = { w ->
-                                        val clean = w.trim()
-                                        if (clean.isNotEmpty() && !hiddenWords.contains(clean)) {
-                                            hiddenWords = hiddenWords + clean
-                                        }
-                                    },
-                                    onRemoveHiddenWord = { w -> hiddenWords = hiddenWords - w },
-                                    onSignOut = {
-                                        entered = false
-                                        subScreen = SubScreen.NONE
-                                    },
-                                    t = t
-                                )
-                                SubScreen.NONE -> when (activeTab) {
-                                    AppTab.FEED -> FeedTabScreen(
-                                        posts = feed,
-                                        onAskFriend = { activeTab = AppTab.DISCOVER },
-                                        onStartChat = { activeTab = AppTab.CHAT },
-                                        onReactHeart = { id ->
-                                            feed = feed.map { p ->
-                                                if (p.id == id) p.copy(
-                                                    heartedByMe = !p.heartedByMe,
-                                                    hearts = if (p.heartedByMe) p.hearts - 1 else p.hearts + 1
-                                                ) else p
+                            is AppRoute.PublicProfile -> {
+                                val target = state.directory.firstOrNull { it.username.equals(r.username, ignoreCase = true) }
+                                if (target == null) {
+                                    route = AppRoute.Main
+                                } else {
+                                    val answers = state.publishedAnswers.filter {
+                                        it.authorUsername.equals(target.username, ignoreCase = true)
+                                    }
+                                    PublicProfileScreen(
+                                        profile = target,
+                                        answers = answers,
+                                        myProfile = state.profile,
+                                        ar = ar,
+                                        onBack = { route = AppRoute.Main },
+                                        onToggleFollow = {
+                                            val updated = state.directory.map { p ->
+                                                if (p.username == target.username) {
+                                                    val nowFollowing = !p.isFollowing
+                                                    p.copy(
+                                                        isFollowing = nowFollowing,
+                                                        followerCount = (p.followerCount + if (nowFollowing) 1 else -1).coerceAtLeast(0)
+                                                    )
+                                                } else p
                                             }
+                                            updateState(state.copy(directory = updated))
                                         },
-                                        onReactSupport = { id ->
-                                            feed = feed.map { p ->
-                                                if (p.id == id) p.copy(
-                                                    supportedByMe = !p.supportedByMe,
-                                                    supports = if (p.supportedByMe) p.supports - 1 else p.supports + 1
-                                                ) else p
-                                            }
+                                        onReact = { answerId, kind ->
+                                            updateState(state.copy(publishedAnswers = toggleAnswerReaction(state.publishedAnswers, answerId, kind)))
                                         },
-                                        onShare = { p ->
-                                            shareViaAndroid(ctx, "${p.question}\n\n${p.answer}\n— @${p.recipientUsername} على TellMeToo")
-                                        },
-                                        onReport = { p ->
-                                            modCases = listOf(ModCase(UUID.randomUUID().toString(), "Feed", "report", "high", p.question)) + modCases
-                                            feed = feed.filterNot { it.id == p.id }
-                                            toastMsg = t("تم إخفاء المنشور وإرسال البلاغ للمراجعة", "Post hidden and reported for review")
-                                        },
-                                        t = t
-                                    )
-                                    AppTab.DISCOVER -> DiscoverTabScreen(
-                                        people = people,
-                                        onToggleFollow = { uname ->
-                                            people = people.map { u ->
-                                                if (u.username == uname) u.copy(
-                                                    isFollowed = !u.isFollowed,
-                                                    followers = if (u.isFollowed) u.followers - 1 else u.followers + 1
-                                                ) else u
-                                            }
-                                        },
-                                        onCompose = { person, kind -> composeTarget = person to kind },
-                                        t = t
-                                    )
-                                    AppTab.CHAT -> RandomChatTabScreen(
-                                        active = chatActive,
-                                        messages = chatMessages,
-                                        notice = chatNotice,
-                                        onJoin = {
-                                            chatActive = true
-                                            chatNotice = null
-                                            chatMessages = listOf(
-                                                ChatMessage(
-                                                    UUID.randomUUID().toString(),
-                                                    fromMe = false,
-                                                    text = t("أهلاً! أنا متصل مجهول. تحب نتكلم في إيه النهاردة؟", "Hey! Anonymous partner here. What's on your mind today?")
-                                                )
+                                        onSendQuestion = { text, isPrivate, anon ->
+                                            val sentMsg = InboxMessage(
+                                                id = "sent-${UUID.randomUUID()}",
+                                                senderName = if (anon) null else state.profile.displayName,
+                                                recipientUsername = target.username,
+                                                direction = "sent",
+                                                isPrivateConfession = isPrivate,
+                                                text = text,
+                                                createdAt = System.currentTimeMillis(),
+                                                isRead = true
                                             )
-                                        },
-                                        onNext = {
-                                            chatNotice = t("تم توصيلك بشخص مجهول جديد", "Matched with a new anonymous partner")
-                                            chatMessages = listOf(
-                                                ChatMessage(
-                                                    UUID.randomUUID().toString(),
-                                                    fromMe = false,
-                                                    text = t("مساء الخير! يومك عامل إيه؟", "Hi there! How's your day going?")
-                                                )
-                                            )
-                                        },
-                                        onLeave = {
-                                            chatActive = false
-                                            chatMessages = emptyList()
-                                            chatNotice = t("تم إنهاء المحادثة بنجاح", "Chat ended")
-                                        },
-                                        onSend = { text ->
-                                            val verdict = ContentSafety.check(text)
-                                            if (!verdict.safe && verdict.severity == "high") {
-                                                chatNotice = t(
-                                                    "تم منع الرسالة تلقائياً لمخالفة قواعد المجتمع الآمن (ممنوع أي محتوى جنسي أو مؤذي) وتم تسجيلها للمراجعة.",
-                                                    "Message blocked by community safety rules (sexual or harmful content prohibited) and flagged for review."
-                                                )
-                                                modCases = listOf(
-                                                    ModCase(UUID.randomUUID().toString(), "Random Chat", verdict.reason ?: "sexual", "high", text)
-                                                ) + modCases
+                                            updateState(state.copy(messages = listOf(sentMsg) + state.messages))
+                                            showBanner(
+                                                if (isPrivate) t("تم إرسال مصارحتك الخاصة بأمان.", "Private confession sent safely.")
+                                                else t("تم إرسال سؤالك إلى ${target.displayName}.", "Question sent to ${target.displayName}."),
                                                 false
-                                            } else {
-                                                chatNotice = null
-                                                chatMessages = chatMessages + ChatMessage(UUID.randomUUID().toString(), true, text)
-                                                true
-                                            }
-                                        },
-                                        onReport = { reason ->
-                                            modCases = listOf(
-                                                ModCase(UUID.randomUUID().toString(), "Random Chat", reason, "high", "بلاغ مباشر من دردشة عشوائية")
-                                            ) + modCases
-                                            chatActive = false
-                                            chatMessages = emptyList()
-                                            chatNotice = t("تم استلام البلاغ وإنهاء المحادثة وحظر الطرف التاني نهائياً.", "Report received. Chat ended and partner blocked.")
-                                        },
-                                        t = t
-                                    )
-                                    AppTab.INBOX -> InboxTabScreen(
-                                        items = inbox,
-                                        onToggleFav = { id ->
-                                            inbox = inbox.map { if (it.id == id) it.copy(favorited = !it.favorited) else it }
-                                        },
-                                        onOpenItem = { activeStudioInboxItem = it },
-                                        onCopyLink = {
-                                            copyToClipboard(ctx, "https://tellmetoo.app/u/${myProfile.username}")
-                                            toastMsg = t("تم نسخ رابطك الخاص!", "Your profile link is copied!")
-                                        },
-                                        t = t
-                                    )
-                                    AppTab.PROFILE -> ProfileTabScreen(
-                                        profile = myProfile,
-                                        openCasesCount = modCases.count { it.status == "open" },
-                                        onToggleAccept = { myProfile = myProfile.copy(acceptQuestions = it) },
-                                        onCopyLink = {
-                                            copyToClipboard(ctx, "https://tellmetoo.app/u/${myProfile.username}")
-                                            toastMsg = t("تم نسخ رابطك: tellmetoo.app/u/${myProfile.username}", "Copied: tellmetoo.app/u/${myProfile.username}")
-                                        },
-                                        onShareStory = {
-                                            shareViaAndroid(
-                                                ctx,
-                                                t(
-                                                    "اسألني أي سؤال أو صارحني بحاجة في بالك (الخاص يفضل خاص) 👇\nhttps://tellmetoo.app/u/${myProfile.username}",
-                                                    "Ask me anything or leave an anonymous note (private stays private) 👇\nhttps://tellmetoo.app/u/${myProfile.username}"
-                                                )
                                             )
                                         },
-                                        onOpenCreator = { subScreen = SubScreen.CREATOR },
-                                        onOpenModeration = { subScreen = SubScreen.MODERATION },
-                                        onOpenSettings = { subScreen = SubScreen.SETTINGS },
-                                        t = t
+                                        onBanner = showBanner
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(16.dp))
+
+                            is AppRoute.MessageDetail -> {
+                                val msg = state.messages.firstOrNull { it.id == r.messageId }
+                                if (msg == null) {
+                                    route = AppRoute.Main
+                                } else {
+                                    MessageDetailScreen(
+                                        message = msg,
+                                        ar = ar,
+                                        onBack = { route = AppRoute.Main },
+                                        onToggleFavorite = {
+                                            val updated = state.messages.map {
+                                                if (it.id == msg.id) it.copy(isFavorite = !it.isFavorite) else it
+                                            }
+                                            updateState(state.copy(messages = updated))
+                                        },
+                                        onSendPrivateReply = { replyText ->
+                                            val newReply = PrivateReplyItem(
+                                                id = "rep-${UUID.randomUUID()}",
+                                                fromOwner = true,
+                                                text = replyText,
+                                                createdAt = System.currentTimeMillis()
+                                            )
+                                            val updated = state.messages.map {
+                                                if (it.id == msg.id) it.copy(privateReplies = it.privateReplies + newReply) else it
+                                            }
+                                            updateState(state.copy(messages = updated))
+                                            showBanner(t("تم إرسال الرد الخاص 1:1.", "Private 1:1 reply sent."), false)
+                                        },
+                                        onPublishPublicAnswer = { answerText ->
+                                            val updatedMsgs = state.messages.map {
+                                                if (it.id == msg.id) it.copy(publicAnswer = answerText) else it
+                                            }
+                                            val newPub = PublishedAnswerItem(
+                                                id = "pub-${msg.id}",
+                                                authorUsername = state.profile.username,
+                                                authorDisplayName = state.profile.displayName,
+                                                senderName = msg.senderName,
+                                                question = msg.text,
+                                                answer = answerText,
+                                                createdAt = System.currentTimeMillis()
+                                            )
+                                            val filteredPubs = state.publishedAnswers.filterNot { it.id == newPub.id }
+                                            updateState(
+                                                state.copy(
+                                                    messages = updatedMsgs,
+                                                    publishedAnswers = listOf(newPub) + filteredPubs
+                                                )
+                                            )
+                                            showBanner(t("تم نشر إجابتك على ملفك الشخصي.", "Answer published to your profile."), false)
+                                        },
+                                        onReport = {
+                                            val updated = state.messages.map {
+                                                if (it.id == msg.id) it.copy(isReported = true, isBlocked = true) else it
+                                            }
+                                            updateState(state.copy(messages = updated))
+                                            route = AppRoute.Main
+                                            showBanner(t("تم الإبلاغ وإخفاء الرسالة فوراً.", "Reported and hidden immediately."), false)
+                                        },
+                                        onBlock = {
+                                            val updated = state.messages.map {
+                                                if (it.id == msg.id) it.copy(isBlocked = true) else it
+                                            }
+                                            updateState(state.copy(messages = updated))
+                                            route = AppRoute.Main
+                                            showBanner(t("تم حظر المرسل وإخفاء رسائله.", "Sender blocked and messages hidden."), false)
+                                        },
+                                        onDelete = {
+                                            updateState(state.copy(messages = state.messages.filterNot { it.id == msg.id }))
+                                            route = AppRoute.Main
+                                            showBanner(t("تم حذف الرسالة.", "Message deleted."), false)
+                                        },
+                                        onBanner = showBanner
+                                    )
+                                }
+                            }
+
+                            is AppRoute.RandomChat -> {
+                                RandomChatScreen(
+                                    server = state.server,
+                                    ar = ar,
+                                    onBack = { route = AppRoute.Main },
+                                    onOpenServerSettings = { route = AppRoute.Settings },
+                                    onBanner = showBanner
+                                )
+                            }
+
+                            is AppRoute.Notifications -> {
+                                NotificationsScreen(
+                                    notifications = state.notifications,
+                                    ar = ar,
+                                    onBack = { route = AppRoute.Main },
+                                    onMarkAllRead = {
+                                        updateState(state.copy(notifications = state.notifications.map { it.copy(isRead = true) }))
+                                    },
+                                    onOpenNotification = { n ->
+                                        updateState(
+                                            state.copy(
+                                                notifications = state.notifications.map {
+                                                    if (it.id == n.id) it.copy(isRead = true) else it
+                                                }
+                                            )
+                                        )
+                                        if (n.targetMessageId != null) {
+                                            route = AppRoute.MessageDetail(n.targetMessageId)
+                                        } else {
+                                            currentTab = MainTab.INBOX
+                                            route = AppRoute.Main
+                                        }
+                                    }
+                                )
+                            }
+
+                            is AppRoute.EditProfile -> {
+                                EditProfileScreen(
+                                    profile = state.profile,
+                                    ar = ar,
+                                    onBack = { route = AppRoute.Main },
+                                    onSave = { name, handle, bio ->
+                                        updateState(
+                                            state.copy(
+                                                profile = state.profile.copy(
+                                                    displayName = name,
+                                                    username = handle,
+                                                    bio = bio
+                                                )
+                                            )
+                                        )
+                                        showBanner(t("تم حفظ بيانات ملفك الشخصي.", "Profile updated."), false)
+                                    },
+                                    onBanner = showBanner
+                                )
+                            }
+
+                            is AppRoute.Settings -> {
+                                SettingsScreen(
+                                    state = state,
+                                    onBack = { route = AppRoute.Main },
+                                    onUpdateState = updateState,
+                                    onOpenCreatorStudio = { route = AppRoute.CreatorStudio },
+                                    onResetLocalData = {
+                                        store.clear()
+                                        state = AppState(arabic = ar)
+                                        route = AppRoute.Main
+                                        currentTab = MainTab.FEED
+                                    },
+                                    onBanner = showBanner
+                                )
+                            }
+
+                            is AppRoute.CreatorStudio -> {
+                                CreatorStudioScreen(
+                                    state = state,
+                                    onBack = { route = AppRoute.Main },
+                                    onCreateSession = { title ->
+                                        val slug = "live-${UUID.randomUUID().toString().take(6)}"
+                                        val session = LiveObsSession(
+                                            id = UUID.randomUUID().toString(),
+                                            title = title,
+                                            slug = slug,
+                                            isOpen = true
+                                        )
+                                        updateState(state.copy(liveSessions = listOf(session) + state.liveSessions))
+                                        showBanner(t("تم إنشاء جلسة البث وتوليد رابط OBS.", "Live session created."), false)
+                                    },
+                                    onCloseSession = { sid ->
+                                        updateState(
+                                            state.copy(
+                                                liveSessions = state.liveSessions.map {
+                                                    if (it.id == sid) it.copy(isOpen = false, selectedQuestionId = null) else it
+                                                }
+                                            )
+                                        )
+                                    },
+                                    onSelectQuestion = { sid, qid ->
+                                        updateState(
+                                            state.copy(
+                                                liveSessions = state.liveSessions.map {
+                                                    if (it.id == sid) it.copy(selectedQuestionId = qid) else it
+                                                }
+                                            )
+                                        )
+                                    },
+                                    onBanner = showBanner
+                                )
+                            }
                         }
                     }
 
-                    // Compose Question / Confession Dialog
-                    composeTarget?.let { (person, initialKind) ->
-                        ComposeDialog(
-                            person = person,
-                            initialKind = initialKind,
-                            onDismiss = { composeTarget = null },
-                            onSubmit = { text, kind, anon ->
-                                val verdict = ContentSafety.check(text)
-                                if (!verdict.safe && verdict.severity == "high") {
-                                    modCases = listOf(
-                                        ModCase(UUID.randomUUID().toString(), "Compose", verdict.reason ?: "sexual", "high", text)
-                                    ) + modCases
-                                    toastMsg = t(
-                                        "تم منع الرسالة تلقائياً لمخالفة قواعد المجتمع الآمن.",
-                                        "Blocked automatically by community safety rules."
-                                    )
-                                    false
-                                } else {
-                                    toastMsg = t("تم إرسال رسالتك إلى ${person.displayName} بنجاح!", "Sent to ${person.displayName}!")
-                                    composeTarget = null
-                                    true
-                                }
-                            },
-                            t = t
-                        )
-                    }
-
-                    // Inbox Message Detail + Private Reply + Public Answer Dialog
-                    activeStudioInboxItem?.let { item ->
-                        val fresh = inbox.find { it.id == item.id } ?: item
-                        InboxDetailDialog(
-                            item = fresh,
-                            onDismiss = { activeStudioInboxItem = null },
-                            onSendPrivateReply = { replyText ->
-                                val verdict = ContentSafety.check(replyText)
-                                if (!verdict.safe && verdict.severity == "high") {
-                                    modCases = listOf(
-                                        ModCase(UUID.randomUUID().toString(), "Private Reply", verdict.reason ?: "sexual", "high", replyText)
-                                    ) + modCases
-                                    toastMsg = t("تم منع الرد لمخالفة قواعد المجتمع الآمن.", "Reply blocked by safety rules.")
-                                    false
-                                } else {
-                                    val newReply = PrivateReplyItem(UUID.randomUUID().toString(), true, replyText)
-                                    inbox = inbox.map { if (it.id == fresh.id) it.copy(replies = it.replies + newReply) else it }
-                                    true
-                                }
-                            },
-                            onPublishAnswer = { answerText ->
-                                inbox = inbox.map { if (it.id == fresh.id) it.copy(answer = answerText) else it }
-                                feed = listOf(
-                                    FeedPost(
-                                        UUID.randomUUID().toString(),
-                                        myProfile.displayName,
-                                        myProfile.username,
-                                        if (fresh.anonymous) t("مجهول", "Anonymous") else fresh.senderName ?: t("مجهول", "Anonymous"),
-                                        fresh.text,
-                                        answerText,
-                                        hearts = 1,
-                                        supports = 0,
-                                        timeAgoAr = "الآن",
-                                        timeAgoEn = "Just now"
-                                    )
-                                ) + feed
-                                toastMsg = t("تم نشر ردك في الصفحة الرئيسية!", "Your answer is now live on the feed!")
-                                activeStudioInboxItem = null
-                            },
-                            onReport = {
-                                modCases = listOf(ModCase(UUID.randomUUID().toString(), "Inbox", "report", "high", fresh.text)) + modCases
-                                inbox = inbox.filterNot { it.id == fresh.id }
-                                activeStudioInboxItem = null
-                                toastMsg = t("تم إخفاء الرسالة وإرسال البلاغ وحظر المرسل.", "Message hidden, reported, and sender blocked.")
-                            },
-                            onDelete = {
-                                inbox = inbox.filterNot { it.id == fresh.id }
-                                activeStudioInboxItem = null
-                                toastMsg = t("تم حذف الرسالة نهائياً.", "Message deleted permanently.")
-                            },
-                            t = t
-                        )
+                    // Floating Toast-style Banner
+                    bannerText?.let { msg ->
+                        Box(
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (bannerError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.inverseSurface,
+                                shadowElevation = 4.dp
+                            ) {
+                                Text(
+                                    msg,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (bannerError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.inverseOnSurface
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -592,453 +409,165 @@ internal fun TellMeTooStudioApp() {
 }
 
 @Composable
-private fun WelcomeScreen(
-    arabic: Boolean,
-    themeMode: BrandThemeMode,
-    rulesAccepted: Boolean,
-    onToggleRules: (Boolean) -> Unit,
+private fun OnboardingFlow(
+    ar: Boolean,
     onToggleLang: () -> Unit,
-    onCycleTheme: () -> Unit,
-    onEnter: () -> Unit,
-    t: (String, String) -> String
+    onComplete: (displayName: String, username: String, bio: String) -> Unit
 ) {
+    val t: (String, String) -> String = { a, b -> if (ar) a else b }
+    var step by remember { mutableIntStateOf(0) }
+    var displayName by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var bio by remember { mutableStateOf("") }
+    var agreed by remember { mutableStateOf(false) }
+
+    val cleanHandle = username.trim().removePrefix("@").lowercase()
+    val handleValid = cleanHandle.matches(Regex("[a-z0-9_]{3,24}"))
+
     Column(
         Modifier
             .fillMaxSize()
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             BrandLockup("", compact = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AssistChip(onClick = onToggleLang, label = { Text(if (arabic) "EN" else "عربي") })
-                AssistChip(onClick = onCycleTheme, label = { Text(themeMode.label(arabic)) })
+            OutlinedButton(onClick = onToggleLang, shape = RoundedCornerShape(10.dp)) {
+                Text(if (ar) "English" else "العربية")
             }
         }
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.primaryContainer
-        ) {
-            Column(
-                Modifier.padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                StudioIllustration(R.drawable.studio_envelope, Modifier.size(120.dp))
-                Text(
-                    t("اسأل. صارح. اتواصل.", "Ask. Tell. Connect."),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    t(
-                        "مساحة اجتماعية آمنة للأسئلة، المصارحة الخاصة، الردود الخاصة، والدردشة العشوائية المجهولة المحترمة.",
-                        "A safe social space for Q&A, private confessions, private replies, and respectful anonymous random chat."
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    textAlign = TextAlign.Center
-                )
+        if (step == 0) {
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                StudioIllustration(R.drawable.studio_envelope, Modifier.size(136.dp))
             }
-        }
-
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                t("أسئلة ومصارحة", "Q&A"),
-                t("رد خاص", "Private Reply"),
-                t("دردشة مجهولة", "Random Chat")
-            ).forEach { label ->
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Text(
-                        label,
-                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(t("مجتمع آمن ومحترم", "Safe & Respectful Community"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                ConsentRow(
-                    checked = rulesAccepted,
-                    onChange = onToggleRules,
-                    label = t(
-                        "أوافق على قواعد المجتمع الآمن (احترام الآخرين، ومنع أي محتوى جنسي أو مسيء أو تحرش).",
-                        "I agree to the community safety rules (respectful talk, zero tolerance for sexual or abusive content)."
-                    )
-                )
-            }
-        }
-
-        Button(
-            onClick = onEnter,
-            enabled = rulesAccepted,
-            colors = brandActionColors(),
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier.fillMaxWidth().height(54.dp)
-        ) {
-            Text(t("ابدأ الآن", "Get Started"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun StudioTopBar(
-    title: String,
-    showBack: Boolean,
-    unreadCount: Int,
-    onBack: () -> Unit,
-    onOpenNotifications: () -> Unit,
-    t: (String, String) -> String
-) {
-    Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
-        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (showBack) {
-                    IconButton(onClick = onBack, modifier = Modifier.size(44.dp)) {
-                        ConversationGlyph(ConversationIcon.BACK)
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                }
-                Box {
-                    FilledTonalIconButton(onClick = onOpenNotifications) {
-                        Text("🔔", fontSize = 18.sp)
-                    }
-                    if (unreadCount > 0) {
-                        Box(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .size(20.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                if (unreadCount > 9) "9+" else unreadCount.toString(),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
-    }
-}
-
-@Composable
-private fun StudioBottomNav(
-    active: AppTab,
-    inboxCount: Int,
-    onSelect: (AppTab) -> Unit,
-    t: (String, String) -> String
-) {
-    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 3.dp) {
-        val items = listOf(
-            Triple(AppTab.FEED, ConversationIcon.FEED, t("الرئيسية", "Home")),
-            Triple(AppTab.DISCOVER, ConversationIcon.SEND, t("اكتشف", "Ask")),
-            Triple(AppTab.CHAT, ConversationIcon.LIVE, t("دردشة", "Chat")),
-            Triple(AppTab.INBOX, ConversationIcon.INBOX, t("الرسائل", "Inbox")),
-            Triple(AppTab.PROFILE, ConversationIcon.PROFILE, t("حسابي", "Profile"))
-        )
-        items.forEach { (tab, glyph, label) ->
-            NavigationBarItem(
-                selected = active == tab,
-                onClick = { onSelect(tab) },
-                icon = {
-                    BadgedBox(badge = {
-                        if (tab == AppTab.INBOX && inboxCount > 0) {
-                            Badge { Text(inboxCount.toString()) }
-                        }
-                    }) {
-                        ConversationGlyph(glyph)
-                    }
-                },
-                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun FeedTabScreen(
-    posts: List<FeedPost>,
-    onAskFriend: () -> Unit,
-    onStartChat: () -> Unit,
-    onReactHeart: (String) -> Unit,
-    onReactSupport: (String) -> Unit,
-    onShare: (FeedPost) -> Unit,
-    onReport: (FeedPost) -> Unit,
-    t: (String, String) -> String
-) {
-    // Ask.fm-style Daily Question Hero Card
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.primaryContainer
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(t("سؤال اليوم ✨", "Question of the Day ✨"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             Text(
-                t("إيه حاجة صغيرة حصلت لك الأسبوع ده وفرقت في يومك؟", "What small moment made your week better?"),
-                style = MaterialTheme.typography.titleMedium,
+                t("اسأل. صارح. تواصل باحترام.", "Ask. Confide. Connect Respectfully."),
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onAskFriend, colors = brandActionColors(), shape = RoundedCornerShape(12.dp)) {
-                    Text(t("اسأل صحابك", "Ask a friend"))
-                }
-                OutlinedButton(onClick = onStartChat, shape = RoundedCornerShape(12.dp)) {
-                    Text(t("دردشة عشوائية", "Random chat"))
-                }
-            }
-        }
-    }
-
-    Text(t("آخر الردود", "Latest Answers"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-    posts.forEach { p ->
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    InitialAvatar(p.recipientName)
-                    Column(Modifier.weight(1f)) {
-                        Text(p.recipientName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        Text("@${p.recipientUsername} · ${t(p.timeAgoAr, p.timeAgoEn)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
-                QuestionInset(p.senderLabel, p.question)
-                Text(p.answer, style = MaterialTheme.typography.bodyLarge)
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = { onReactHeart(p.id) }) {
-                        Text((if (p.heartedByMe) "❤️ " else "🤍 ") + p.hearts)
-                    }
-                    TextButton(onClick = { onReactSupport(p.id) }) {
-                        Text((if (p.supportedByMe) "✦ " else "✧ ") + p.supports)
-                    }
-                    TextButton(onClick = { onShare(p) }) {
-                        Text(t("مشاركة", "Share"))
-                    }
-                    TextButton(onClick = { onReport(p) }) {
-                        Text(t("إبلاغ", "Report"), color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DiscoverTabScreen(
-    people: List<UserProfile>,
-    onToggleFollow: (String) -> Unit,
-    onCompose: (UserProfile, String) -> Unit,
-    t: (String, String) -> String
-) {
-    var query by remember { mutableStateOf("") }
-    OutlinedTextField(
-        value = query,
-        onValueChange = { query = it },
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        singleLine = true,
-        placeholder = { Text(t("ابحث بالاسم أو @username…", "Search by name or @username…")) }
-    )
-    val filtered = people.filter {
-        query.isBlank() || it.displayName.contains(query, ignoreCase = true) || it.username.contains(query, ignoreCase = true)
-    }
-    filtered.forEach { person ->
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    InitialAvatar(person.displayName)
-                    Column(Modifier.weight(1f)) {
-                        Text(person.displayName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        Text("@${person.username} · ${person.followers} ${t("متابع", "followers")}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    FilledTonalButton(onClick = { onToggleFollow(person.username) }, shape = RoundedCornerShape(12.dp)) {
-                        Text(if (person.isFollowed) t("متابَع", "Following") else t("متابعة", "Follow"))
-                    }
-                }
-                Text(person.bio, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { onCompose(person, "question") },
-                        colors = brandActionColors(),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) { Text(t("اسألني", "Ask me")) }
-                    OutlinedButton(
-                        onClick = { onCompose(person, "confession") },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) { Text(t("صارحني خاص", "Tell privately")) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RandomChatTabScreen(
-    active: Boolean,
-    messages: List<ChatMessage>,
-    notice: String?,
-    onJoin: () -> Unit,
-    onNext: () -> Unit,
-    onLeave: () -> Unit,
-    onSend: (String) -> Boolean,
-    onReport: (String) -> Unit,
-    t: (String, String) -> String
-) {
-    var draft by remember { mutableStateOf("") }
-    var reportOpen by remember { mutableStateOf(false) }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(t("دردشة عشوائية مجهولة وآمنة", "Safe Anonymous Random Chat"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(
                 t(
-                    "اتكلم مع شخص عشوائي من غير ما حد يعرف التاني. أي محتوى جنسي أو مسيء بيتمنع تلقائياً ويتحوّل للمراجعة.",
-                    "Chat with someone random with total mutual anonymity. Sexual or abusive content is auto-blocked and flagged."
+                    "مساحة آمنة للأسئلة العامة والمصارحات الخاصة والدردشة المجهولة — بدون أي إزعاج أو كشف لخصوصيتك.",
+                    "A safe space for public Q&A, private 1:1 confessions, and anonymous chat — with your privacy always protected."
                 ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            ConversationSurface {
+                FeatureRow(
+                    AppIcon.GLOBE,
+                    t("أسئلة عامة وإجابات للمتابعين", "Public Q&A & Story Sharing"),
+                    t("شارك رابط صفحتك وانشر إجاباتك المختارة فقط.", "Share your link and publish only the answers you choose.")
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                FeatureRow(
+                    AppIcon.LOCK,
+                    t("مصارحات وردود خاصة 1:1", "Private 1:1 Replies"),
+                    t("الرسائل الخاصة تبقى خاصة تماماً ولا تُنشر أبداً.", "Private messages stay private and never appear publicly.")
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                FeatureRow(
+                    AppIcon.SHIELD,
+                    t("مجتمع آمن ومحترم 100%", "Safe & Respectful Community"),
+                    t("فلتر أمان تلقائي ضد أي محتوى غير لائق أو مسيء.", "Automated safety filtering against abusive or inappropriate content.")
+                )
+            }
+
+            Button(
+                onClick = { step = 1 },
+                colors = brandActionColors(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) {
+                Text(t("إنشاء صفحتي", "Create my page"), style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            Text(
+                t("جهّز صفحتك الشخصية", "Set up your profile"),
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                t("اختر اسمك واسم المستخدم الذي ستشاركه مع أصدقائك.", "Choose your display name and @username to share."),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            notice?.let { LocalStatus(it, problem = it.contains("منع") || it.contains("blocked")) }
-
-            if (!active) {
-                Button(
-                    onClick = onJoin,
-                    colors = brandActionColors(),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp)
-                ) {
-                    Text(t("ابدأ دردشة عشوائية الآن", "Start Random Chat Now"), fontWeight = FontWeight.Bold)
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(999.dp)) {
-                        Text(t("متصل · شخص مجهول", "Connected · Anonymous"), Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = onNext) { Text(t("شخص تاني", "Next")) }
-                        TextButton(onClick = { reportOpen = !reportOpen }) { Text(t("إبلاغ", "Report"), color = MaterialTheme.colorScheme.error) }
-                        TextButton(onClick = onLeave) { Text(t("إنهاء", "Leave")) }
-                    }
-                }
-
-                if (reportOpen) {
-                    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(t("اختار سبب الإبلاغ (هيتم إنهاء المحادثة وحظره نهائياً):", "Report & permanently block:"), fontWeight = FontWeight.Bold)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(onClick = { reportOpen = false; onReport("sexual") }) { Text(t("جنسي", "Sexual")) }
-                                Button(onClick = { reportOpen = false; onReport("harassment") }) { Text(t("مضايقة", "Abuse")) }
-                                TextButton(onClick = { reportOpen = false }) { Text(t("إلغاء", "Cancel")) }
-                            }
-                        }
-                    }
-                }
-
-                // Chat thread
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    messages.forEach { m ->
-                        Box(Modifier.fillMaxWidth(), contentAlignment = if (m.fromMe) Alignment.CenterEnd else Alignment.CenterStart) {
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = if (m.fromMe) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = if (m.fromMe) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-                            ) {
-                                Text(m.text, Modifier.padding(horizontal = 14.dp, vertical = 10.dp), style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                }
-
-                // Icebreakers
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        t("أحلى حاجة حصلتلك الأسبوع ده؟", "Best thing this week?"),
-                        t("ترشحلي كتاب أو فيلم؟", "Book or movie rec?"),
-                        t("لو تسافر أي بلد بكرة؟", "Dream travel spot?")
-                    ).forEach { chip ->
-                        AssistChip(onClick = { draft = chip }, label = { Text(chip) })
-                    }
-                }
-
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = draft,
-                        onValueChange = { draft = it },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        singleLine = true,
-                        placeholder = { Text(t("اكتب رسالة محترمة…", "Write a respectful message…")) }
+            OutlinedTextField(
+                value = displayName,
+                onValueChange = { if (it.length <= 50) displayName = it },
+                label = { Text(t("اسم العرض", "Display name")) },
+                placeholder = { Text(t("مثال: أحمد جمال", "e.g. Ahmed Gamal")) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = username,
+                onValueChange = { if (it.length <= 25) username = it.replace(" ", "") },
+                label = { Text(t("اسم المستخدم (@username)", "Username (@handle)")) },
+                placeholder = { Text("ahmed_gamal") },
+                supportingText = {
+                    Text(
+                        if (username.isBlank() || handleValid) "tellmetoo.app/@${cleanHandle.ifBlank { "username" }}"
+                        else t("حروف إنجليزية صغيرة وأرقام و _ فقط (3 إلى 24)", "3-24 lowercase letters, digits, or _")
                     )
-                    Button(
-                        onClick = {
-                            if (draft.isNotBlank() && onSend(draft.trim())) draft = ""
-                        },
-                        colors = brandActionColors(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.height(52.dp)
-                    ) { Text(t("إرسال", "Send")) }
+                },
+                isError = username.isNotBlank() && !handleValid,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Ltr),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = bio,
+                onValueChange = { if (it.length <= 160) bio = it },
+                label = { Text(t("نبذة مختصرة (اختياري)", "Short bio (optional)")) },
+                minLines = 2,
+                maxLines = 3,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            ConversationSurface {
+                ConsentRow(
+                    checked = agreed,
+                    onChange = { agreed = it },
+                    label = t(
+                        "أتعهد بالالتزام بقواعد المجتمع الآمن والاحترام المتبادل ومنع أي محتوى غير لائق أو مسيء.",
+                        "I agree to follow TellMeToo's safe and respectful community guidelines."
+                    )
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { step = 0 },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.heightIn(min = 50.dp)
+                ) {
+                    Text(t("رجوع", "Back"))
+                }
+                Button(
+                    onClick = {
+                        onComplete(displayName.trim(), cleanHandle, bio.trim())
+                    },
+                    enabled = displayName.trim().length >= 2 && handleValid && agreed,
+                    colors = brandActionColors(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp)
+                ) {
+                    Text(t("ابدأ الآن", "Get started"))
                 }
             }
         }
@@ -1046,88 +575,180 @@ private fun RandomChatTabScreen(
 }
 
 @Composable
-private fun InboxTabScreen(
-    items: List<StudioInboxItem>,
-    onToggleFav: (String) -> Unit,
-    onOpenItem: (StudioInboxItem) -> Unit,
-    onCopyLink: () -> Unit,
-    t: (String, String) -> String
-) {
-    var filter by remember { mutableStateOf("all") }
-
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-            "all" to t("الكل (${items.size})", "All (${items.size})"),
-            "private" to t("خاص (${items.count { it.isPrivate }})", "Private (${items.count { it.isPrivate }})"),
-            "public" to t("للنشر (${items.count { !it.isPrivate }})", "Public (${items.count { !it.isPrivate }})"),
-            "fav" to t("المفضلة ★ (${items.count { it.favorited }})", "Favorites ★ (${items.count { it.favorited }})")
-        ).forEach { (k, lbl) ->
-            FilterChip(selected = filter == k, onClick = { filter = k }, label = { Text(lbl) })
-        }
-    }
-
-    val shown = items.filter {
-        when (filter) {
-            "private" -> it.isPrivate
-            "public" -> !it.isPrivate
-            "fav" -> it.favorited
-            else -> true
-        }
-    }
-
-    if (shown.isEmpty()) {
+private fun FeatureRow(icon: AppIcon, title: String, subtitle: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(40.dp)
         ) {
-            Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(t("مفيش رسائل في القسم ده دلوقتي", "No messages here right now"), fontWeight = FontWeight.Bold)
-                Button(onClick = onCopyLink, colors = brandActionColors()) { Text(t("انسخ رابطك وشاركه", "Copy & share your link")) }
+            Box(contentAlignment = Alignment.Center) {
+                AppGlyph(icon, size = 20.dp, tint = MaterialTheme.colorScheme.primary)
             }
         }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
+}
 
-    shown.forEach { q ->
-        Surface(
-            modifier = Modifier.fillMaxWidth().clickable { onOpenItem(q) },
-            shape = RoundedCornerShape(18.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Surface(
-                            color = if (q.isPrivate) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
+@Composable
+private fun MainShell(
+    state: AppState,
+    currentTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenEditProfile: () -> Unit,
+    onOpenRandomChat: () -> Unit,
+    onOpenCreatorStudio: () -> Unit,
+    onOpenPublicProfile: (String) -> Unit,
+    onOpenMessage: (String) -> Unit,
+    onUpdateState: (AppState) -> Unit,
+    onBanner: (String, Boolean) -> Unit
+) {
+    val ar = state.arabic
+    val t: (String, String) -> String = { a, b -> if (ar) a else b }
+    val unreadNotifs = state.notifications.count { !it.isRead }
+    val unreadInbox = state.messages.count { it.direction == "incoming" && !it.isRead && !it.isBlocked }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp) {
+                Column {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        if (currentTab == MainTab.FEED) {
+                            BrandLockup("", compact = true)
+                        } else {
                             Text(
-                                if (q.kind == "confession") t("مصارحة خاصة", "Private confession")
-                                else if (q.isPrivate) t("سؤال خاص", "Private question")
-                                else t("سؤال للنشر", "Publishable"),
-                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                style = MaterialTheme.typography.labelSmall,
+                                when (currentTab) {
+                                    MainTab.EXPLORE -> t("استكشف", "Explore")
+                                    MainTab.INBOX -> t("الرسائل", "Inbox")
+                                    MainTab.PROFILE -> t("حسابي", "Profile")
+                                    else -> "TellMeToo"
+                                },
+                                style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        if (q.replies.isNotEmpty()) {
-                            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(999.dp)) {
-                                Text(t("${q.replies.size} رد خاص", "${q.replies.size} private reply"), Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (currentTab == MainTab.PROFILE) {
+                                IconButton(onClick = onOpenSettings) {
+                                    AppGlyph(AppIcon.SETTINGS, size = 22.dp)
+                                }
+                            } else {
+                                IconButton(onClick = onOpenNotifications) {
+                                    Box {
+                                        AppGlyph(AppIcon.BELL, size = 22.dp)
+                                        if (unreadNotifs > 0) {
+                                            Box(
+                                                Modifier
+                                                    .size(9.dp)
+                                                    .align(Alignment.TopEnd)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.error)
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
-                    IconButton(onClick = { onToggleFav(q.id) }) {
-                        Text(if (q.favorited) "★" else "☆", fontSize = 20.sp, color = MaterialTheme.colorScheme.primary)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+        },
+        bottomBar = {
+            Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
+                Column {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceAround,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        BottomNavItem(
+                            icon = AppIcon.HOME,
+                            label = t("الرئيسية", "Feed"),
+                            selected = currentTab == MainTab.FEED,
+                            badge = 0,
+                            onClick = { onSelectTab(MainTab.FEED) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        BottomNavItem(
+                            icon = AppIcon.EXPLORE,
+                            label = t("استكشف", "Explore"),
+                            selected = currentTab == MainTab.EXPLORE,
+                            badge = 0,
+                            onClick = { onSelectTab(MainTab.EXPLORE) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        BottomNavItem(
+                            icon = AppIcon.INBOX,
+                            label = t("الرسائل", "Inbox"),
+                            selected = currentTab == MainTab.INBOX,
+                            badge = unreadInbox,
+                            onClick = { onSelectTab(MainTab.INBOX) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        BottomNavItem(
+                            icon = AppIcon.PROFILE,
+                            label = t("حسابي", "Profile"),
+                            selected = currentTab == MainTab.PROFILE,
+                            badge = 0,
+                            onClick = { onSelectTab(MainTab.PROFILE) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
-                Text(if (q.anonymous) t("مرسل مجهول", "Anonymous sender") else q.senderName ?: "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(q.text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                Text(
-                    if (q.isPrivate) t("اضغط للرد الخاص (مخفي عن الناس)", "Tap to reply privately") else t("اضغط للرد الخاص أو النشر العام", "Tap to reply privately or publish"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+            }
+        }
+    ) { insets ->
+        Box(Modifier.fillMaxSize().padding(insets)) {
+            when (currentTab) {
+                MainTab.FEED -> FeedTab(
+                    state = state,
+                    onOpenProfile = onOpenPublicProfile,
+                    onGoExplore = { onSelectTab(MainTab.EXPLORE) },
+                    onUpdateState = onUpdateState,
+                    onBanner = onBanner
+                )
+                MainTab.EXPLORE -> ExploreTab(
+                    state = state,
+                    onOpenProfile = onOpenPublicProfile,
+                    onOpenRandomChat = onOpenRandomChat,
+                    onUpdateState = onUpdateState,
+                    onBanner = onBanner
+                )
+                MainTab.INBOX -> InboxTab(
+                    state = state,
+                    onOpenMessage = onOpenMessage,
+                    onUpdateState = onUpdateState
+                )
+                MainTab.PROFILE -> ProfileTab(
+                    state = state,
+                    onOpenEditProfile = onOpenEditProfile,
+                    onOpenSettings = onOpenSettings,
+                    onOpenCreatorStudio = onOpenCreatorStudio,
+                    onUpdateState = onUpdateState,
+                    onBanner = onBanner
                 )
             }
         }
@@ -1135,339 +756,767 @@ private fun InboxTabScreen(
 }
 
 @Composable
-private fun ProfileTabScreen(
-    profile: UserProfile,
-    openCasesCount: Int,
-    onToggleAccept: (Boolean) -> Unit,
-    onCopyLink: () -> Unit,
-    onShareStory: () -> Unit,
-    onOpenCreator: () -> Unit,
-    onOpenModeration: () -> Unit,
-    onOpenSettings: () -> Unit,
-    t: (String, String) -> String
+private fun BottomNavItem(
+    icon: AppIcon,
+    label: String,
+    selected: Boolean,
+    badge: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            InitialAvatar(profile.displayName)
-            Text(profile.displayName, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Text("@${profile.username}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            Text(profile.bio, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-
-            // Private Follower Counts (count only, never exposes follower list!)
-            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
+            AppGlyph(icon, size = 22.dp, tint = if (selected) activeColor else inactiveColor)
+            if (badge > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 6.dp, y = (-4).dp)
+                ) {
                     Text(
-                        "${profile.followers} ${t("متابع", "Followers")}  ·  ${profile.following} ${t("بيتابع", "Following")}",
+                        if (badge > 9) "9+" else "$badge",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
+            }
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) activeColor else inactiveColor,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun FeedTab(
+    state: AppState,
+    onOpenProfile: (String) -> Unit,
+    onGoExplore: () -> Unit,
+    onUpdateState: (AppState) -> Unit,
+    onBanner: (String, Boolean) -> Unit
+) {
+    val ar = state.arabic
+    val t: (String, String) -> String = { a, b -> if (ar) a else b }
+    val context = LocalContext.current
+    val followedHandles = remember(state.directory, state.profile.username) {
+        state.directory.filter { it.isFollowing }.map { it.username.lowercase() }.toSet() +
+            state.profile.username.lowercase()
+    }
+    val feedItems = remember(state.publishedAnswers, followedHandles) {
+        state.publishedAnswers.filter { it.authorUsername.lowercase() in followedHandles }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Compact Daily Prompt Card
+        if (!state.dailyPromptDismissed) {
+            val dailyPrompt = t(
+                "سؤال اليوم: إيه أكتر نصيحة سمعتها وفضلت فاكرها لحد النهاردة؟",
+                "Daily Prompt: What's one piece of advice you still carry with you?"
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f))
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            t("سؤال اليوم", "Daily Prompt"),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onUpdateState(state.copy(dailyPromptDismissed = true)) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            AppGlyph(AppIcon.CLOSE, size = 16.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Text(dailyPrompt, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                shareText(
+                                    context,
+                                    "$dailyPrompt\n\n${t("جاوبني على TellMeToo:", "Answer me on TellMeToo:")} https://tellmetoo.app/@${state.profile.username}",
+                                    t("مشاركة سؤال اليوم", "Share daily prompt")
+                                )
+                            },
+                            colors = brandActionColors(),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            AppGlyph(AppIcon.SHARE, size = 16.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(t("شارك في الستوري", "Share to Story"))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (feedItems.isEmpty()) {
+            EmptyConversation(
+                ConversationIcon.FEED,
+                t("الخلاصة هادئة الآن", "Your feed is quiet"),
+                t("تابع أشخاصاً من صفحة استكشف لتظهر إجاباتهم العامة هنا.", "Follow people in Explore to see their public answers here.")
+            )
+            Button(
+                onClick = onGoExplore,
+                colors = brandActionColors(),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            ) {
+                Text(t("استكشف الحسابات", "Explore people"))
+            }
+        } else {
+            feedItems.forEach { item ->
+                PublishedAnswerCard(
+                    item = item,
+                    ar = ar,
+                    onAuthorClick = {
+                        if (!item.authorUsername.equals(state.profile.username, ignoreCase = true)) {
+                            onOpenProfile(item.authorUsername)
+                        }
+                    },
+                    onReact = { kind ->
+                        onUpdateState(state.copy(publishedAnswers = toggleAnswerReaction(state.publishedAnswers, item.id, kind)))
+                    },
+                    onShare = {
+                        shareText(
+                            context,
+                            "❓ ${item.question}\n💬 ${item.answer}\n— ${item.authorDisplayName} (TellMeToo)",
+                            t("مشاركة الإجابة", "Share answer")
+                        )
+                    },
+                    onReport = {
+                        onBanner(t("تم إرسال البلاغ لفريق المراجعة.", "Report submitted to moderation."), false)
+                    }
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun ExploreTab(
+    state: AppState,
+    onOpenProfile: (String) -> Unit,
+    onOpenRandomChat: () -> Unit,
+    onUpdateState: (AppState) -> Unit,
+    onBanner: (String, Boolean) -> Unit
+) {
+    val ar = state.arabic
+    val t: (String, String) -> String = { a, b -> if (ar) a else b }
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var searchingServer by remember { mutableStateOf(false) }
+
+    val filtered = remember(state.directory, query) {
+        val q = query.trim().removePrefix("@").lowercase()
+        if (q.isEmpty()) state.directory
+        else state.directory.filter {
+            it.username.lowercase().contains(q) || it.displayName.lowercase().contains(q) || it.bio.lowercase().contains(q)
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Real Search Bar
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(t("ابحث باسم المستخدم (@username) أو الاسم...", "Search @username or name...")) },
+            leadingIcon = { AppGlyph(AppIcon.SEARCH, size = 20.dp, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+            trailingIcon = {
+                if (query.isNotBlank()) {
+                    IconButton(onClick = { query = "" }) {
+                        AppGlyph(AppIcon.CLOSE, size = 18.dp)
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // Live server lookup button when user types a handle not in local list and server is configured
+        val cleanQ = query.trim().removePrefix("@").lowercase()
+        if (state.server.isConfigured && cleanQ.matches(Regex("[a-z0-9_]{3,24}")) && filtered.none { it.username.equals(cleanQ, true) }) {
+            OutlinedButton(
+                onClick = {
+                    searchingServer = true
+                    scope.launch {
+                        val res = withContext(Dispatchers.IO) { TellMeTooHttpClient.fetchProfile(state.server, cleanQ) }
+                        searchingServer = false
+                        if (res.ok && res.body != null) {
+                            val p = res.body.optJSONObject("profile")
+                            if (p != null) {
+                                val remote = CommunityProfile(
+                                    username = p.optString("username", cleanQ),
+                                    displayName = p.optString("displayName", cleanQ),
+                                    bio = p.optString("bio", ""),
+                                    followerCount = 0,
+                                    isFollowing = res.body.optBoolean("following", false)
+                                )
+                                val merged = listOf(remote) + state.directory.filterNot { it.username.equals(remote.username, true) }
+                                onUpdateState(state.copy(directory = merged))
+                                onOpenProfile(remote.username)
+                            }
+                        } else {
+                            onBanner(t("لم يتم العثور على @$cleanQ على الخادم.", "User @$cleanQ not found on server."), true)
+                        }
+                    }
+                },
+                enabled = !searchingServer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (searchingServer) t("جاري البحث...", "Searching...") else t("ابحث عن @$cleanQ على الخادم", "Lookup @$cleanQ on server"))
+            }
+        }
+
+        // Dedicated Anonymous Random Chat Entry Banner
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenRandomChat)
+        ) {
+            Row(
+                Modifier.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        AppGlyph(AppIcon.CHAT, size = 24.dp, tint = MaterialTheme.colorScheme.onPrimary)
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        t("دردشة عشوائية مجهولة", "Anonymous Random Chat"),
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        t("عدد المتابعين ظاهر بس — محدش يقدر يشوف مين متابعك.", "Count only — who follows you stays completely private."),
-                        style = MaterialTheme.typography.labelSmall,
+                        t("تحدث مع شخص عشوائي بدون كشف هويتك وبحماية فلتر الأمان.", "Chat 1:1 anonymously with strict safety protection."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    )
+                }
+            }
+        }
+
+        Text(
+            t("حسابات مقترحة", "Discover people"),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+
+        if (filtered.isEmpty()) {
+            EmptyConversation(
+                ConversationIcon.FEED,
+                t("لا توجد نتائج مطابقة", "No matching accounts"),
+                t("جرّب البحث باسم مستخدم آخر.", "Try another @username.")
+            )
+        } else {
+            filtered.forEach { person ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenProfile(person.username) }
+                ) {
+                    Row(
+                        Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        InitialAvatar(person.displayName, Modifier.size(48.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(person.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "@${person.username}",
+                                style = MaterialTheme.typography.labelMedium.copy(textDirection = TextDirection.Ltr),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (person.bio.isNotBlank()) {
+                                Text(
+                                    person.bio,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (person.isFollowing) {
+                            OutlinedButton(
+                                onClick = {
+                                    val updated = state.directory.map {
+                                        if (it.username == person.username) it.copy(isFollowing = false, followerCount = (it.followerCount - 1).coerceAtLeast(0)) else it
+                                    }
+                                    onUpdateState(state.copy(directory = updated))
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text(t("متابَع", "Following"), style = MaterialTheme.typography.labelMedium)
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    val updated = state.directory.map {
+                                        if (it.username == person.username) it.copy(isFollowing = true, followerCount = it.followerCount + 1) else it
+                                    }
+                                    onUpdateState(state.copy(directory = updated))
+                                },
+                                colors = brandActionColors(),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp)
+                            ) {
+                                Text(t("متابعة", "Follow"), style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun InboxTab(
+    state: AppState,
+    onOpenMessage: (String) -> Unit,
+    onUpdateState: (AppState) -> Unit
+) {
+    val ar = state.arabic
+    val t: (String, String) -> String = { a, b -> if (ar) a else b }
+    var filter by remember { mutableStateOf("incoming") } // "incoming" | "favorites" | "sent"
+
+    val visibleMessages = remember(state.messages, filter, state.profile.hiddenWords) {
+        val active = state.messages.filter { !it.isBlocked && !checkHiddenWords(it.text, state.profile.hiddenWords) }
+        when (filter) {
+            "favorites" -> active.filter { it.isFavorite }
+            "sent" -> active.filter { it.direction == "sent" }
+            else -> active.filter { it.direction == "incoming" }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // Clean 3-way Segmented Filter Bar
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterPill(
+                label = t("الواردة", "Incoming"),
+                selected = filter == "incoming",
+                onClick = { filter = "incoming" },
+                modifier = Modifier.weight(1f)
+            )
+            FilterPill(
+                label = t("المفضلة", "Favorites"),
+                selected = filter == "favorites",
+                onClick = { filter = "favorites" },
+                modifier = Modifier.weight(1f)
+            )
+            FilterPill(
+                label = t("المرسلة", "Sent"),
+                selected = filter == "sent",
+                onClick = { filter = "sent" },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Column(
+            Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (visibleMessages.isEmpty()) {
+                EmptyConversation(
+                    ConversationIcon.INBOX,
+                    when (filter) {
+                        "favorites" -> t("لا توجد رسائل مفضلة بعد", "No favorite messages yet")
+                        "sent" -> t("لم ترسل أي رسائل بعد", "No sent messages yet")
+                        else -> t("صندوق الرسائل فارغ", "Your inbox is empty")
+                    },
+                    t("شارك رابط صفحتك لتستقبل الأسئلة والمصارحات هنا.", "Share your profile link to receive questions and confessions.")
+                )
+            } else {
+                visibleMessages.forEach { msg ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (!msg.isRead && msg.direction == "incoming")
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+                        else MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenMessage(msg.id) }
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    AppGlyph(
+                                        if (msg.isPrivateConfession) AppIcon.LOCK else AppIcon.GLOBE,
+                                        size = 15.dp,
+                                        tint = if (msg.isPrivateConfession) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        if (msg.direction == "sent") t("إلى @${msg.recipientUsername}", "To @${msg.recipientUsername}")
+                                        else if (msg.isPrivateConfession) t("مصارحة خاصة", "Private confession")
+                                        else t("سؤال عام", "Public question"),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (msg.isPrivateConfession) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                                    )
+                                    if (!msg.isRead && msg.direction == "incoming") {
+                                        Box(Modifier.size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        formatRelativeTime(msg.createdAt, ar),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            val updated = state.messages.map {
+                                                if (it.id == msg.id) it.copy(isFavorite = !it.isFavorite) else it
+                                            }
+                                            onUpdateState(state.copy(messages = updated))
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        AppGlyph(
+                                            if (msg.isFavorite) AppIcon.STAR_FILLED else AppIcon.STAR,
+                                            size = 18.dp,
+                                            tint = if (msg.isFavorite) Color(0xFFD97706) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            Text(
+                                msg.text,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val statusLabel = when {
+                                    !msg.publicAnswer.isNullOrBlank() -> t("تمت الإجابة ونُشرت", "Answered publicly")
+                                    msg.privateReplies.isNotEmpty() -> t("رد خاص (${msg.privateReplies.size})", "Private replies (${msg.privateReplies.size})")
+                                    msg.direction == "sent" -> t("تم الإرسال", "Sent")
+                                    else -> t("اضغط للرد", "Tap to reply")
+                                }
+                                Text(
+                                    statusLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun FilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.heightIn(min = 40.dp).clickable(onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun ProfileTab(
+    state: AppState,
+    onOpenEditProfile: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenCreatorStudio: () -> Unit,
+    onUpdateState: (AppState) -> Unit,
+    onBanner: (String, Boolean) -> Unit
+) {
+    val ar = state.arabic
+    val t: (String, String) -> String = { a, b -> if (ar) a else b }
+    val context = LocalContext.current
+    val followingCount = state.directory.count { it.isFollowing }
+    val shareUrl = "https://tellmetoo.app/@${state.profile.username}"
+    val myAnswers = state.publishedAnswers.filter {
+        it.authorUsername.equals(state.profile.username, ignoreCase = true)
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Clean User Header Card
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    InitialAvatar(state.profile.displayName.ifBlank { state.profile.username }, Modifier.size(60.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            state.profile.displayName.ifBlank { t("مستخدم TellMeToo", "TellMeToo User") },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "@${state.profile.username}",
+                            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onOpenEditProfile,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        AppGlyph(AppIcon.EDIT, size = 16.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(t("تعديل", "Edit"))
+                    }
+                }
+
+                if (state.profile.bio.isNotBlank()) {
+                    Text(state.profile.bio, style = MaterialTheme.typography.bodyMedium)
+                }
+
+                // Private Follower Count Row
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppGlyph(AppIcon.LOCK, size = 16.dp, tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        t(
+                            "${state.profile.followerCount} متابع · $followingCount تتابعهم (قائمة المتابعين خاصة بك)",
+                            "${state.profile.followerCount} Followers · $followingCount Following (List is private)"
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onShareStory, colors = brandActionColors(), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                    Text(t("شارك على Story", "Share to Story"))
-                }
-                OutlinedButton(onClick = onCopyLink, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                    Text(t("انسخ الرابط", "Copy Link"))
-                }
-            }
         }
-    }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) {
-                Text(t("استقبال الأسئلة والمصارحات", "Accept incoming messages"), fontWeight = FontWeight.Bold)
-                Text(if (profile.acceptQuestions) t("رابطك مفتوح الآن", "Your link is open") else t("رابطك متوقف مؤقتاً", "Your link is paused"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked = profile.acceptQuestions, onCheckedChange = onToggleAccept)
-        }
-    }
-
-    // Navigation cards
-    listOf(
-        Triple(t("غرفة البث و OBS (Streamer)", "Creator & OBS Studio"), t("إدارة أسئلة البث المباشر ورابط OBS الشفاف", "Manage live Q&A and transparent OBS overlay"), onOpenCreator),
-        Triple(t("لوحة المراجعة والأمان ($openCasesCount)", "Moderation & Safety ($openCasesCount)"), t("مراجعة البلاغات والمحتوى المحظور تلقائياً", "Review reports & auto-blocked unsafe content"), onOpenModeration),
-        Triple(t("الإعدادات والخصوصية", "Settings & Privacy"), t("المظهر، اللغة، الكلمات المخفية، وحذف الحساب", "Theme, language, hidden words & account deletion"), onOpenSettings)
-    ).forEach { (title, sub, action) ->
+        // Prominent Cobalt Share-Link Card
         Surface(
-            modifier = Modifier.fillMaxWidth().clickable { action() },
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
         ) {
-            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-}
-
-@Composable
-private fun NotificationsScreen(
-    items: List<AppNotification>,
-    onMarkAllRead: () -> Unit,
-    onOpen: (String) -> Unit,
-    t: (String, String) -> String
-) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(t("الإشعارات (بدون كشف هوية)", "Privacy-Safe Notifications"), fontWeight = FontWeight.Bold)
-        TextButton(onClick = onMarkAllRead) { Text(t("تحديد الكل كمقروء", "Mark all read")) }
-    }
-    items.forEach { n ->
-        val label = when (n.kind) {
-            "message" -> t("وصلتك رسالة جديدة في صندوقك", "New message in your inbox")
-            "private_reply" -> t("في رد خاص جديد على رسالتك", "New private reply")
-            "follow" -> t("متابع جديد انضم لعدد متابعينك (الهوية مخفية)", "New follower joined your count (identity hidden)")
-            "chat_match" -> t("تم توصيلك بشخص جديد في الدردشة العشوائية", "Matched in Random Chat")
-            else -> t("حد اتفاعل مع ردك العام", "Someone reacted to your answer")
-        }
-        Surface(
-            modifier = Modifier.fillMaxWidth().clickable { onOpen(n.kind) },
-            shape = RoundedCornerShape(14.dp),
-            color = if (n.read) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.primaryContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.weight(1f), fontWeight = if (n.read) FontWeight.Normal else FontWeight.Bold)
-                Text(if (n.read) t("مقروء", "Read") else t("جديد", "New"), style = MaterialTheme.typography.labelSmall)
-            }
-        }
-    }
-}
-
-@Composable
-private fun CreatorObsScreen(
-    obsLive: Boolean,
-    obsTitle: String,
-    obsShownQuestion: String?,
-    questions: List<StudioInboxItem>,
-    onTitleChange: (String) -> Unit,
-    onToggleLive: () -> Unit,
-    onShowQuestion: (String) -> Unit,
-    onPanicHide: () -> Unit,
-    onCopyObs: () -> Unit,
-    t: (String, String) -> String
-) {
-    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(t("غرفة البث و OBS", "Creator & OBS Overlay"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(t("المصارحات الخاصة لا تظهر على البث أبداً. اعرض سؤالاً واحداً معتمداً بضغطة واحدة.", "Private confessions never appear on stream. Show one approved question at a time."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(value = obsTitle, onValueChange = onTitleChange, modifier = Modifier.fillMaxWidth(), label = { Text(t("عنوان الجلسة", "Session title")) })
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onToggleLive, colors = brandActionColors(), modifier = Modifier.weight(1f)) {
-                    Text(if (obsLive) t("إنهاء الجلسة", "End Session") else t("ابدأ جلسة بث", "Start Live Session"))
-                }
-                OutlinedButton(onClick = onCopyObs, modifier = Modifier.weight(1f)) { Text(t("نسخ رابط OBS", "Copy OBS URL")) }
-            }
-            if (obsLive) {
-                Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(t("المعروض الآن على OBS:", "Currently on OBS overlay:"), style = MaterialTheme.typography.labelMedium)
-                        Text(obsShownQuestion ?: t("لا يوجد سؤال معروض حالياً", "No question on screen right now"), fontWeight = FontWeight.Bold)
-                        if (obsShownQuestion != null) {
-                            OutlinedButton(onClick = onPanicHide) { Text(t("إخفاء فوري (Panic Hide)", "Panic Hide")) }
-                        }
-                    }
-                }
-                questions.forEach { q ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(q.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { onShowQuestion(q.text) }) { Text(t("عرض", "Show")) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModerationDashboardScreen(
-    cases: List<ModCase>,
-    onResolve: (String, String) -> Unit,
-    t: (String, String) -> String
-) {
-    Text(t("الحالات المحوّلة تلقائياً والبلاغات", "Auto-Flagged Safety Cases & Reports"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-    cases.forEach { mc ->
-        Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${mc.source} · ${mc.reason}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
-                    Text(mc.priority.uppercase(), style = MaterialTheme.typography.labelSmall)
-                }
-                Text(mc.preview, style = MaterialTheme.typography.bodyMedium)
-                if (mc.status == "open") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onResolve(mc.id, "suspended") }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) {
-                            Text(t("حظر الحساب", "Suspend"))
-                        }
-                        OutlinedButton(onClick = { onResolve(mc.id, "hidden") }) { Text(t("إخفاء وحذف", "Hide")) }
-                    }
-                } else {
-                    Text(t("تم الإجراء: ${mc.status}", "Resolved: ${mc.status}"), color = MaterialTheme.colorScheme.tertiary, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingsScreen(
-    arabic: Boolean,
-    themeMode: BrandThemeMode,
-    profile: UserProfile,
-    hiddenWords: List<String>,
-    onToggleLang: () -> Unit,
-    onCycleTheme: () -> Unit,
-    onToggleAnon: (Boolean) -> Unit,
-    onAddHiddenWord: (String) -> Unit,
-    onRemoveHiddenWord: (String) -> Unit,
-    onSignOut: () -> Unit,
-    t: (String, String) -> String
-) {
-    var wordDraft by remember { mutableStateOf("") }
-    Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            BrandPreferences(themeMode, arabic, onCycleTheme, onToggleLang)
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(t("السماح بالرسائل المجهولة", "Allow anonymous messages"), Modifier.weight(1f))
-                Switch(checked = profile.allowAnonymous, onCheckedChange = onToggleAnon)
-            }
-            HorizontalDivider()
-            Text(t("الكلمات المخفية (فلتر شخصي)", "Hidden Words Filter"), fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = wordDraft, onValueChange = { wordDraft = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text(t("أضف كلمة…", "Add word…")) })
-                Button(onClick = { onAddHiddenWord(wordDraft); wordDraft = "" }) { Text(t("إضافة", "Add")) }
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                hiddenWords.forEach { w ->
-                    InputChip(selected = false, onClick = { onRemoveHiddenWord(w) }, label = { Text("$w ×") })
-                }
-            }
-            HorizontalDivider()
-            OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth()) { Text(t("تسجيل الخروج", "Sign out")) }
-        }
-    }
-}
-
-@Composable
-private fun ComposeDialog(
-    person: UserProfile,
-    initialKind: String,
-    onDismiss: () -> Unit,
-    onSubmit: (String, String, Boolean) -> Boolean,
-    t: (String, String) -> String
-) {
-    var kind by remember { mutableStateOf(initialKind) }
-    var anonymous by remember { mutableStateOf(true) }
-    var text by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(t("ابعت لـ ${person.displayName}", "Send to ${person.displayName}"), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = kind == "question", onClick = { kind = "question" }, label = { Text(t("سؤال", "Question")) })
-                    FilterChip(selected = kind == "confession", onClick = { kind = "confession" }, label = { Text(t("مصارحة خاصة", "Private note")) })
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    FilterChip(selected = anonymous, onClick = { anonymous = true }, label = { Text(t("مجهول", "Anonymous")) })
-                    FilterChip(selected = !anonymous, onClick = { anonymous = false }, label = { Text(t("باسمي", "With name")) })
-                }
-                OutlinedTextField(
-                    value = text,
-                    onValueChange = { if (it.length <= 500) text = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    placeholder = { Text(t("اكتب رسالتك باحترام…", "Write respectfully…")) }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    t("رابط صفحتك للستوري والسوشيال ميديا", "Your shareable Story & bio link"),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                 )
                 Text(
-                    t("ممنوع أي محتوى جنسي أو مسيء — الفلتر التلقائي شغال لحماية الجميع.", "Sexual or abusive content is automatically blocked."),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    shareUrl,
+                    style = MaterialTheme.typography.titleMedium.copy(textDirection = TextDirection.Ltr),
+                    fontWeight = FontWeight.Bold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = {
+                            copyToClipboard(context, "TellMeToo Link", shareUrl)
+                            onBanner(t("تم نسخ رابط صفحتك.", "Profile link copied."), false)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.onPrimary,
+                            contentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        AppGlyph(AppIcon.COPY, size = 16.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(t("نسخ الرابط", "Copy link"))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            shareText(
+                                context,
+                                t(
+                                    "اسألني أو صارحني بدون اسم على TellMeToo:\n$shareUrl",
+                                    "Ask me anything anonymously on TellMeToo:\n$shareUrl"
+                                ),
+                                t("مشاركة رابط صفحتي", "Share my profile link")
+                            )
+                        },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onPrimary),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        AppGlyph(AppIcon.SHARE, size = 16.dp)
+                        Spacer(Modifier.width(6.dp))
+                        Text(t("مشاركة", "Share"))
+                    }
+                }
+            }
+        }
+
+        // Creator / OBS Studio Card (Only shown if explicitly enabled in Settings!)
+        if (state.profile.creatorModeEnabled) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenCreatorStudio)
+            ) {
+                Row(
+                    Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    AppGlyph(AppIcon.BROADCAST, size = 22.dp, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text(t("غرفة البث و OBS", "Creator / OBS Room"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text(t("إدارة أسئلة البث المباشر ورابط OBS", "Manage live Q&A overlay"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        // My Published Q&A Wall
+        Text(
+            t("إجاباتي المنشورة (${myAnswers.size})", "My published answers (${myAnswers.size})"),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+
+        if (myAnswers.isEmpty()) {
+            EmptyConversation(
+                ConversationIcon.FEED,
+                t("لم تنشر إجابات عامة بعد", "No published answers yet"),
+                t("افتح أي سؤال من صندوق الرسائل واختر (إجابة عامة) ليظهر هنا.", "Open any question in Inbox and publish a public answer to show it here.")
+            )
+        } else {
+            myAnswers.forEach { ans ->
+                PublishedAnswerCard(
+                    item = ans,
+                    ar = ar,
+                    onAuthorClick = {},
+                    onReact = { kind ->
+                        onUpdateState(state.copy(publishedAnswers = toggleAnswerReaction(state.publishedAnswers, ans.id, kind)))
+                    },
+                    onShare = {
+                        shareText(
+                            context,
+                            "❓ ${ans.question}\n💬 ${ans.answer}\n— TellMeToo ($shareUrl)",
+                            t("مشاركة الإجابة", "Share answer")
+                        )
+                    },
+                    onReport = {
+                        onBanner(t("يمكنك حذف إجابتك من صندوق الرسائل.", "You can manage answers from Inbox."), false)
+                    }
                 )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { if (text.isNotBlank()) onSubmit(text.trim(), kind, anonymous) },
-                enabled = text.isNotBlank(),
-                colors = brandActionColors()
-            ) { Text(t("إرسال", "Send")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t("إلغاء", "Cancel")) } }
-    )
+        }
+        Spacer(Modifier.height(16.dp))
+    }
 }
 
-@Composable
-private fun InboxDetailDialog(
-    item: StudioInboxItem,
-    onDismiss: () -> Unit,
-    onSendPrivateReply: (String) -> Boolean,
-    onPublishAnswer: (String) -> Unit,
-    onReport: () -> Unit,
-    onDelete: () -> Unit,
-    t: (String, String) -> String
-) {
-    var replyDraft by remember { mutableStateOf("") }
-    var publicDraft by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (item.isPrivate) t("رسالة خاصة · رد خاص", "Private Message") else t("سؤال · رد خاص أو نشر عام", "Question"), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuestionInset(if (item.anonymous) t("مرسل مجهول", "Anonymous") else item.senderName ?: "", item.text)
-
-                Text(t("الرد الخاص (يفضل بينكم ومش بيتنشر)", "Private Reply (stays private)"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                item.replies.forEach { r ->
-                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text(r.text, Modifier.padding(10.dp), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = replyDraft, onValueChange = { replyDraft = it }, modifier = Modifier.weight(1f), singleLine = true, placeholder = { Text(t("اكتب رد خاص…", "Private reply…")) })
-                    Button(onClick = { if (replyDraft.isNotBlank() && onSendPrivateReply(replyDraft.trim())) replyDraft = "" }) { Text(t("رد", "Send")) }
-                }
-
-                if (!item.isPrivate) {
-                    HorizontalDivider()
-                    Text(t("أو انشر رد عام على بروفايلك:", "Or publish public answer:"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                    OutlinedTextField(value = publicDraft, onValueChange = { publicDraft = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text(t("اكتب الرد العام…", "Public answer…")) })
-                    Button(onClick = { if (publicDraft.isNotBlank()) onPublishAnswer(publicDraft.trim()) }, enabled = publicDraft.isNotBlank(), colors = brandActionColors(), modifier = Modifier.fillMaxWidth()) {
-                        Text(t("نشر الرد العام", "Publish Answer"))
-                    }
-                }
-
-                HorizontalDivider()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TextButton(onClick = onReport) { Text(t("إبلاغ وحظر", "Report & Block"), color = MaterialTheme.colorScheme.error) }
-                    TextButton(onClick = onDelete) { Text(t("حذف", "Delete"), color = MaterialTheme.colorScheme.error) }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(t("إغلاق", "Close")) } }
-    )
+private fun toggleAnswerReaction(
+    list: List<PublishedAnswerItem>,
+    answerId: String,
+    newKind: String
+): List<PublishedAnswerItem> = list.map { item ->
+    if (item.id != answerId) item
+    else {
+        val old = item.myReaction
+        var h = item.hearts
+        var s = item.support
+        if (old == "heart") h = (h - 1).coerceAtLeast(0)
+        if (old == "support") s = (s - 1).coerceAtLeast(0)
+        if (newKind == "heart") h += 1
+        if (newKind == "support") s += 1
+        item.copy(hearts = h, support = s, myReaction = newKind)
+    }
 }
