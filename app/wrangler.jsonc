@@ -18,7 +18,7 @@
     "FIREBASE_PROJECT_ID": "qna-social-staging",
     "FIREBASE_API_KEY": "AIzaSyBnzKDYm68JJnGCXwO1GKeuFoESBfTh0Q8",
     "FIREBASE_APP_ID": "1:366345330437:web:13ab61c30410ff5e04e16c",
-    "VAPID_PUBLIC": "",
+    "VAPID_PUBLIC": "BFaI22PQQmblrIfL7gSB4-nq1oePzqRmqonJs3sLVCK8zD6wOTH1bX5AZNKH_PReczo2tgJH9MlYU_Ooph-dh9I",
     "ADMIN_HANDLES": "",
     // The project dashboard at ijimmy.pages.dev/tellmetoo: its Firebase project, the staff UIDs it may use (empty = closed), and its address.
     "DESK_FIREBASE_PROJECT": "rafeeq-22196",
