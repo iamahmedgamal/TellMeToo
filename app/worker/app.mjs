@@ -112,7 +112,15 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const [followers, following] = await Promise.all(['followee', 'follower'].map(c => this.q(`SELECT count(*) AS n FROM follows WHERE ${c}=?`, u.id).first('n')));
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
-        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), admin: u.admin || undefined };
+        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), streak: await this.streak(u), namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined };
+    }
+    // Days in a row, up to today or yesterday (Cairo time), with at least one reply.
+    async streak(u) {
+      const day = t => Math.floor((t + 2 * HOUR) / DAY), today = day(now());
+      const { results } = await this.q('SELECT DISTINCT CAST((replied + ?) / ? AS INTEGER) AS d FROM messages WHERE uid=? AND replied>? ORDER BY d DESC', 2 * HOUR, DAY, u.id, now() - 120 * DAY).all();
+      let n = 0, want = results[0]?.d === today ? today : today - 1;
+      for (const r of results) { if (r.d === want) { n++; want--; } else if (r.d < want) break; }
+      return n;
     }
     // How much happened since the owner last looked: likes from others and new followers, up to 99.
     async fresh(u) {
@@ -165,13 +173,15 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if ('prompt' in b) next.prompt = ownText(line(b.prompt, 100, 'bad_prompt', { empty: true }));
       if ('theme' in b) { need(THEMES.includes(b.theme) && (await settings(this.env)).themes.includes(b.theme), 400, 'bad_theme'); next.theme = b.theme; }
       if ('paused' in b) { need(typeof b.paused === 'boolean', 400, 'bad_value'); next.paused = +b.paused; }
+      if ('namedOnly' in b) { need(typeof b.namedOnly === 'boolean', 400, 'bad_value'); next.named_only = +b.namedOnly; }
+      if ('welcomed' in b) { need(b.welcomed === true, 400, 'bad_value'); next.welcomed = 1; }
       if ('hiddenWords' in b) {
         need(Array.isArray(b.hiddenWords) && b.hiddenWords.length <= 50, 400, 'bad_words');
         const list = [...new Set(b.hiddenWords.map(w => line(w, 40, 'bad_words')))];
         next.hidden_words = list.length ? await this.keys.seal(JSON.stringify(list), 'words:' + u.id) : null;
       }
       if ('avatar' in b) { need(b.avatar === null, 400, 'bad_value'); next.avatar = null; }
-      await this.q('UPDATE users SET name=?,bio=?,prompt=?,theme=?,paused=?,hidden_words=?,avatar=? WHERE id=?', next.name, next.bio || '', next.prompt, next.theme, next.paused, next.hidden_words, next.avatar ?? null, u.id).run();
+      await this.q('UPDATE users SET name=?,bio=?,prompt=?,theme=?,paused=?,hidden_words=?,avatar=?,named_only=?,welcomed=? WHERE id=?', next.name, next.bio || '', next.prompt, next.theme, next.paused, next.hidden_words, next.avatar ?? null, next.named_only || 0, next.welcomed || 0, u.id).run();
       if (u.avatar && !next.avatar) await drop(this.env, [u.avatar]);
       return this.me(next);
     }
@@ -210,7 +220,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const pin = u.pinned && !this.url.searchParams.get('before') ? await this.q('SELECT id,uid,body,reply,replied,pic,likes,from_uid FROM messages WHERE id=? AND uid=? AND reply_public=1', u.pinned, u.id).first() : null;
       // Other people's follower counts stay private; a profile shows how much it has answered and how liked that is.
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
-      return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), following, mine: v?.id === u.id || undefined,
+      return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, namedOnly: !!u.named_only || undefined, ...marks(u), following, mine: v?.id === u.id || undefined,
         answerCount: s.answers, likes: s.likes, pinned: pin ? (await this.answers([pin], v, false))[0] : undefined, answers: await this.answers(rows, v, false), next: results.length > PAGE ? rows.at(-1).replied : null };
     }
     // One shape for a published answer wherever it shows: a profile, the home feed, Explore.
@@ -331,12 +341,19 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (await this.q('SELECT 1 FROM blocks WHERE uid=? AND sender=?', u.id, sender).first()) return { ok: true };
       const box = verdict.action === 'filter' || matchesHidden(text, app.filterWords) || matchesHidden(text, await this.words(u)) ? 'filtered' : 'inbox';
       // Asking with your name is a choice made per message, and only someone signed in can make it.
-      const named = b.named === true ? await this.viewer() : null; need(b.named !== true || named, 401, 'sign_in');
+      const named = b.named === true || u.named_only ? await this.viewer() : null; need((b.named !== true && !u.named_only) || named, 401, 'sign_in');
       await this.q('INSERT INTO messages(uid,body,sender,receipt,box,created,trace,from_uid) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING',
         u.id, await this.keys.seal(text, 'msg:' + u.id), sender, receipt, box, now(), await this.keys.seal(JSON.stringify(trace(this.req)), 'trace:' + u.id), named && named.id !== u.id ? named.id : null).run();
       sawMessage(this);
       if (box === 'inbox') this.ctx?.waitUntil?.(notify(this.env, u.id, this.url.origin, pushFetcher));
       return { ok: true, care: verdict.action === 'care' || undefined };
+    }
+    // A question the owner asks themselves, to answer as if someone had asked. It lands in their inbox like any other.
+    async askSelf(u, b) {
+      const text = ownText(line(b.text, 500, 'bad_text', { multiline: true }));
+      await this.limit('self', u.id, 50, DAY);
+      const r = await this.q("INSERT INTO messages(uid,body,sender,receipt,box,created,read) VALUES(?,?,'self',?,'inbox',?,1) RETURNING *", u.id, await this.keys.seal(text, 'msg:' + u.id), await this.keys.hash('receipt', randomToken()), now()).first();
+      return this.message(r);
     }
     async receipt(raw) {
       const m = await this.q("SELECT m.*,u.name,u.handle,u.theme,u.avatar,u.verified,u.plus_until FROM messages m JOIN users u ON u.id=m.uid WHERE m.receipt=? AND u.status='active'", await this.keys.hash('receipt', raw)).first();
@@ -537,6 +554,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (m === 'GET' && p === '/notices') return notices.list(this, u);
       if (m === 'POST' && p === '/notices/seen') return notices.saw(this, u, b.id, need);
       if (m === 'POST' && p === '/notices/opened') return notices.opened(this, u, b.id, need);
+      if (m === 'POST' && p === '/me/ask') return this.askSelf(u, b);
       if (m === 'POST' && p === '/activity/seen') { await this.q('UPDATE users SET activity_seen=? WHERE id=?', now(), u.id).run(); return { ok: true }; }
       if ((x = p.match(/^\/answers\/(\d+)\/pin$/)) && (m === 'POST' || m === 'DELETE')) return this.pin(u, x[1], m === 'POST');
       if (m === 'GET' && p === '/messages') return this.inbox(u);

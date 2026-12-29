@@ -336,3 +336,20 @@ test('asking with your name, starring messages', async () => {
   await owner.call('POST', `/api/messages/${plain.id}/unstar`, {});
   assert.equal((await owner.call('GET', '/api/messages?box=starred')).data.items.length, 0);
 });
+
+test('ask yourself, named-only pages, the answering streak, the welcome flag', async () => {
+  const owner = await member('selfpage'), fan = await member('selffan'), g = guest();
+  assert.equal((await owner.call('GET', '/api/me')).data.welcome, true);
+  await owner.call('PATCH', '/api/me', { welcomed: true });
+  assert.equal((await owner.call('GET', '/api/me')).data.welcome, undefined);
+  const m = (await owner.call('POST', '/api/me/ask', { text: 'إيه أكتر حاجة بتحبها؟' })).data;
+  assert.equal(m.text, 'إيه أكتر حاجة بتحبها؟'); assert.equal(m.from, undefined);
+  await owner.call('POST', `/api/messages/${m.id}/reply`, { text: 'القهوة', public: true });
+  assert.equal((await owner.call('GET', '/api/me')).data.streak, 1);
+  // with anonymous messages off, guests can't write, and signed-in people write with their name
+  await owner.call('PATCH', '/api/me', { namedOnly: true });
+  assert.equal((await g('GET', '/api/p/selfpage')).data.namedOnly, true);
+  assert.equal((await say(g, 'selfpage', 'مين أنا؟')).status, 401);
+  await fan.call('POST', '/api/p/selfpage', { text: 'أنا', receipt: secret() });
+  assert.equal((await owner.call('GET', '/api/messages')).data.items.find(x => x.text === 'أنا').from.handle, 'selffan');
+});
