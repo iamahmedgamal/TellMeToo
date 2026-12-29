@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
             finish()
             return
         }
-        setContent { LabApp(domain) }
+        setContent { TellMeTooStudioApp() }
     }
 }
 

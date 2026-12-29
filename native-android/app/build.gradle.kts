@@ -15,8 +15,8 @@ android {
         applicationId = "lab.qnasocial.nativeapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.0.1-internal"
+        versionCode = 2
+        versionName = "1.0.0"
         buildConfigField("boolean","QNA_STAGE_AUTH",stageAuth.toString())
         for((field,prop) in listOf("PROJECT" to "qnaStageProjectId","API_KEY" to "qnaStageApiKey","APP_ID" to "qnaStageAppId","WEB_CLIENT" to "qnaStageWebClientId","API_ORIGIN" to "qnaStageApiOrigin"))
             buildConfigField("String","QNA_STAGE_"+field,"\""+stageValue(prop)+"\"")
