@@ -10,9 +10,15 @@ export const dayText = n => new Date(n * 864e5).toISOString().slice(0, 10);
 // None of this may slow a request down or fail it.
 const later = (api, work) => { const p = Promise.resolve().then(work).catch(e => console.error('count error', e?.name)); api.ctx?.waitUntil?.(p); };
 
+// The Android app names itself and the phone: X-App "3 1.2", X-Phone "Samsung SM-A155F, Android 15". Plain text only.
+const said = (api, name) => { const v = (api.req.headers.get(name) || '').trim(); return /^[\x20-\x7e]{1,60}$/.test(v) ? v : null; };
+async function whereabouts(api, uid) {
+  const { ip, city, isp, country } = trace(api.req);
+  return { box: await api.keys.seal(JSON.stringify({ ip, city, isp }), 'owner-trace:' + uid), country, app: said(api, 'X-App'), model: said(api, 'X-Phone') };
+}
 export function sawOwner(api, u, session, seenAt) {
   if (seenAt > now() - HOUR) return;
-  later(api, () => api.env.DB.batch([api.q('UPDATE users SET seen=? WHERE id=?', now(), u.id), api.q('UPDATE sessions SET seen=? WHERE hash=?', now(), session), api.q('INSERT OR IGNORE INTO active VALUES(?,?)', dayOf(), u.id)]));
+  later(api, async () => { const w = await whereabouts(api, u.id); return api.env.DB.batch([api.q('UPDATE users SET seen=? WHERE id=?', now(), u.id), api.q('UPDATE sessions SET seen=?,trace=?,country=?,app=coalesce(?,app),model=coalesce(?,model) WHERE hash=?', now(), w.box, w.country, w.app, w.model, session), api.q('INSERT OR IGNORE INTO active VALUES(?,?)', dayOf(), u.id)]); });
 }
 export function sawVisit(api, uid) {
   if (/bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram/i.test(api.req.headers.get('User-Agent') || '')) return;
@@ -24,15 +30,16 @@ export function sawMessage(api) {
 }
 export async function openSession(api, hash, uid, ttl, client) {
   // The Android app has no cookies, so it is only known by a device number it sends itself.
-  const dev = client !== 'android' || api.req.headers.get('X-Device') ? await api.keys.hash('owner-device', api.deviceId()) : null, t = now();
+  const dev = client !== 'android' || api.req.headers.get('X-Device') ? await api.keys.hash('owner-device', api.deviceId()) : null, t = now(), w = await whereabouts(api, uid);
   await api.env.DB.batch([
-    api.q('INSERT INTO sessions(hash,uid,expires,created,seen,client,device,country) VALUES(?,?,?,?,?,?,?,?)', hash, uid, t + ttl, t, t, client === 'android' ? 'android' : 'web', deviceName(api.req.headers.get('User-Agent') || ''), trace(api.req).country),
+    api.q('INSERT INTO sessions(hash,uid,expires,created,seen,client,device,country,trace,app,model) VALUES(?,?,?,?,?,?,?,?,?,?,?)', hash, uid, t + ttl, t, t, client === 'android' ? 'android' : 'web', deviceName(api.req.headers.get('User-Agent') || ''), w.country, w.box, w.app, w.model),
     ...(dev ? [api.q('INSERT OR REPLACE INTO owner_devices VALUES(?,?,?)', dev, uid, t)] : []), api.q('UPDATE users SET seen=? WHERE id=?', t, uid), api.q('INSERT OR IGNORE INTO active VALUES(?,?)', dayOf(), uid),
   ]);
 }
 export const forget = (api, uid) => [...['active', 'visits', 'owner_devices', 'notes'].map(t => api.q(`DELETE FROM ${t} WHERE uid=?`, uid)), api.q('UPDATE desk_log SET uid=NULL WHERE uid=?', uid)];
 export const cleanup = (run, t) => [
   ...['active', 'visits', 'sources'].map(table => run(`DELETE FROM ${table} WHERE day<?`, dayOf(t) - 190)),
+  run("UPDATE users SET status='active',suspended_until=NULL WHERE suspended_until<?", t),
   run('DELETE FROM owner_devices WHERE at<?', t - 180 * DAY), run('DELETE FROM desk_cache WHERE at<?', t - DAY),
 ];
 
@@ -102,10 +109,21 @@ export async function activity(api, u, span) {
   ['visits', 'active'].forEach((f, i) => { for (const x of sets[i + 3].results) t.add(x.day, f, x.n); });
   return { days: t.list };
 }
+// Someone suspended together with their phones cannot come back from one of them with another Google account.
+export async function bannedPhone(api) {
+  const id = api.req.headers.get('X-Device') || (api.req.headers.get('Cookie') || '').match(/(?:^|;\s*)tmt_d=([\w-]{43})/)?.[1];
+  return !!id && !!await api.q("SELECT 1 FROM bans WHERE key=? AND kind='owner-device' AND (until IS NULL OR until>?)", await api.keys.hash('owner-device', id), now()).first();
+}
+// Messages still without an answer. When they came and how they stand, never what they say.
+export async function waiting(api, u) {
+  const { results } = await api.q('SELECT id,created AS at,box,read,from_uid IS NOT NULL AS named FROM messages WHERE uid=? AND replied IS NULL AND id<? ORDER BY id DESC LIMIT 31', u.id, Number(api.url.searchParams.get('cursor')) || Number.MAX_SAFE_INTEGER).all();
+  return { items: results.slice(0, 30).map(m => ({ ...m, read: !!m.read, named: !!m.named })), next: results.length > 30 ? results[29].id : null };
+}
 export async function devices(api, u) {
   const [mine, twins] = await api.env.DB.batch([
-    api.q('SELECT rowid AS id,client,device,country,created,seen FROM sessions WHERE uid=? AND expires>? ORDER BY coalesce(seen,0) DESC LIMIT 50', u.id, now()),
+    api.q('SELECT rowid AS id,client,device,country,created,seen,app,model,trace FROM sessions WHERE uid=? AND expires>? ORDER BY coalesce(seen,0) DESC LIMIT 50', u.id, now()),
     api.q(`SELECT DISTINCT u.id,${FACE},u.status FROM owner_devices d JOIN owner_devices o ON o.dev=d.dev AND o.uid<>d.uid JOIN users u ON u.id=o.uid WHERE d.uid=? LIMIT 20`, u.id),
   ]);
-  return { items: mine.results, others: twins.results.map(x => ({ ...face(api, x), status: x.status })) };
+  const items = await Promise.all(mine.results.map(async ({ trace: box, ...s }) => ({ ...s, ...{ ip: null, city: null, isp: null }, ...JSON.parse(await api.keys.open(box, 'owner-trace:' + u.id) || '{}') })));
+  return { items, others: twins.results.map(x => ({ ...face(api, x), status: x.status })) };
 }

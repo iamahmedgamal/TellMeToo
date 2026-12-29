@@ -5,7 +5,7 @@ import { notify, validEndpoint } from './push.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
 import * as notices from './notices.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
-import { cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
+import { bannedPhone, cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
 import { about, ban, manyReports, pauseNetwork, stopped, strike, trace } from './sender.mjs';
 
 const MINUTE = 60, HOUR = 3600, DAY = 86400;
@@ -88,7 +88,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       await this.limit('auth', this.net(), 60, HOUR);
       let who; try { who = await verifier(this.env)(idToken); } catch (e) { throw new Fail(e.code === 'keys-unavailable' ? 503 : 401, e.code === 'keys-unavailable' ? 'try_later' : 'sign_in'); }
       need(who.provider === 'google.com', 401, 'sign_in');
-      need(!await this.q('SELECT 1 FROM bans WHERE key=?', await this.keys.hash('fuid', who.uid)).first(), 403, 'suspended');
+      need(!await this.q('SELECT 1 FROM bans WHERE key=? AND (until IS NULL OR until>?)', await this.keys.hash('fuid', who.uid), now()).first() && !await bannedPhone(this), 403, 'suspended');
       this.email = who.email; return who.uid;
     }
     async startSession(uid, client) {
@@ -145,14 +145,15 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       need(!await this.q('SELECT 1 FROM users WHERE fuid=?', fuid).first(), 409, 'has_account');
       need((await settings(this.env)).signups, 403, 'signups_closed');
       need(await this.freeHandle(handle), 409, 'handle_taken');
-      const u = { id: crypto.randomUUID(), handle, name, prompt: '', theme: 'yellow', paused: 0 };
-      try { await this.q('INSERT INTO users(id,fuid,handle,name,email,created) VALUES(?,?,?,?,?,?)', u.id, fuid, handle, name, this.email, now()).run(); }
+      const u = { id: crypto.randomUUID(), handle, name, prompt: '', theme: 'yellow', paused: 0, created: now() };
+      try { await this.q('INSERT INTO users(id,fuid,handle,name,email,created) VALUES(?,?,?,?,?,?)', u.id, fuid, handle, name, this.email, u.created).run(); }
       catch { throw new Fail(409, 'handle_taken'); }
       return { ...await this.startSession(u.id, b.client), me: await this.me(u) };
     }
     async login(b) {
       const fuid = await this.identity(b.idToken), u = await this.q('SELECT * FROM users WHERE fuid=?', fuid).first();
       if (!u) return { isNew: true };
+      if (u.suspended_until && u.suspended_until <= now()) { await this.q("UPDATE users SET status='active',suspended_until=NULL WHERE id=?", u.id).run(); u.status = 'active'; }
       need(u.status === 'active', 403, 'suspended');
       if (this.email && this.email !== u.email) await this.q('UPDATE users SET email=? WHERE id=?', this.email, u.id).run();
       return { ...await this.startSession(u.id, b.client), me: await this.me(u) };
@@ -442,8 +443,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (b.decision === 'remove') todo.push(this.q('UPDATE messages SET reply_public=0 WHERE id=? AND uid=?', r.message_id, r.uid), this.q('UPDATE users SET pinned=NULL WHERE id=? AND pinned=?', r.uid, r.message_id));
       if (b.decision === 'ban' && r.kind === 'page') {
         const t = await this.q('SELECT fuid FROM users WHERE id=?', r.uid).first();
-        if (t) todo.push(this.q("INSERT OR IGNORE INTO bans(key,created,kind) VALUES(?,?,'account')", await this.keys.hash('fuid', t.fuid), now()),
-          this.q("UPDATE users SET status='suspended' WHERE id=?", r.uid), this.q('DELETE FROM sessions WHERE uid=?', r.uid));
+        if (t) todo.push(this.q("INSERT INTO bans(key,created,kind) VALUES(?,?,'account') ON CONFLICT(key) DO UPDATE SET until=NULL", await this.keys.hash('fuid', t.fuid), now()),
+          this.q("UPDATE users SET status='suspended',suspended_until=NULL WHERE id=?", r.uid), this.q('DELETE FROM sessions WHERE uid=?', r.uid));
       }
       if (this.staffId) todo.push(logDecision(this, r, b.decision, (await this.q('SELECT handle FROM users WHERE id=?', r.uid).first())?.handle));
       await this.env.DB.batch(todo); return { ok: true };

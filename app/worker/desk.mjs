@@ -1,6 +1,6 @@
 import { send, sent, takeBack } from './notices.mjs';
 import { drop as dropPics, picUrl } from './pics.mjs';
-import { activity, answers, devices, face, overview } from './insight.mjs';
+import { activity, answers, devices, face, overview, waiting } from './insight.mjs';
 // What the project dashboard can do beyond reports. Every route here has already passed Api.staff().
 // `api` is the request's Api object; `kit` holds app.mjs's own checks, so both sides refuse the same things.
 const DAY = 86400, PAGE = 50;
@@ -54,7 +54,7 @@ async function detail(api, u) {
     api.q('SELECT coalesce(sum(n),0) AS n FROM visits WHERE uid=? AND day>?', u.id, Math.floor(now() / DAY) - 30), api.q("SELECT coalesce(sum(kind='note'),0) AS notes, coalesce(sum(kind='warning'),0) AS warnings FROM notes WHERE uid=?", u.id),
     api.q('SELECT count(DISTINCT o.uid) AS n FROM owner_devices d JOIN owner_devices o ON o.dev=d.dev AND o.uid<>d.uid WHERE d.uid=?', u.id),
   ]);
-  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, bio: u.bio ?? '', explore: u.explore ?? 0, seen: u.seen ?? null, visits: one(visits).n, ...one(notes), sameDevice: one(others).n, theme: u.theme, paused: !!u.paused, status: u.status,
+  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, bio: u.bio ?? '', explore: u.explore ?? 0, seen: u.seen ?? null, visits: one(visits).n, ...one(notes), sameDevice: one(others).n, theme: u.theme, paused: !!u.paused, status: u.status, suspendedUntil: u.suspended_until ?? null,
     verified: !!u.verified, plusUntil: u.plus_until ?? null, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, created: u.created, messages: one(m),
     hiddenWords: (await api.words(u)).length, blocks: one(blocks).n, sessions: one(sessions).n, devices: one(devices).n, followers: one(followers).n, following: one(following).n, reports: { about: one(about).n, made: one(made).n } };
 }
@@ -69,6 +69,8 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
   if ('paused' in b) { need(typeof b.paused === 'boolean', 400, 'bad_value'); next.paused = +b.paused; }
   if ('handle' in b) next.handle = cleanHandle(b.handle);
   if ('status' in b) { need(['active', 'suspended'].includes(b.status), 400, 'bad_value'); next.status = b.status; }
+  if ('days' in b) need(b.status === 'suspended' && Number.isInteger(b.days) && b.days >= 1 && b.days <= 365, 400, 'bad_value');
+  if ('phones' in b) need(b.status === 'suspended' && typeof b.phones === 'boolean', 400, 'bad_value');
   // Verified is a mark staff give by hand. Plus is shown on the page; until payments exist staff set it, with an end date or none.
   if ('verified' in b) { need(typeof b.verified === 'boolean', 400, 'bad_value'); next.verified = +b.verified; }
   if ('plusUntil' in b) { need(b.plusUntil === null || (Number.isInteger(b.plusUntil) && b.plusUntil > 0), 400, 'bad_value'); next.plus_until = b.plusUntil; }
@@ -82,11 +84,13 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
   if (next.explore !== u.explore) todo.push(log(api, 'explore', next.handle, String(next.explore), u.id));
   if (next.status !== u.status) {
     const key = await api.keys.hash('fuid', u.fuid);
-    if (next.status === 'suspended') todo.push(api.q("INSERT OR IGNORE INTO bans(key,created,kind) VALUES(?,?,'account')", key, now()), api.q('DELETE FROM sessions WHERE uid=?', u.id), log(api, 'user_suspend', next.handle, b.reason ? line(b.reason, 200, 'bad_note') : null, u.id));
-    else todo.push(api.q('DELETE FROM bans WHERE key=?', key), log(api, 'user_restore', next.handle, null, u.id));
+    const until = next.suspended_until = next.status === 'suspended' && b.days ? now() + b.days * DAY : null;
+    if (next.status === 'suspended') todo.push(api.q("INSERT INTO bans(key,created,kind,until) VALUES(?,?,'account',?) ON CONFLICT(key) DO UPDATE SET until=excluded.until", key, now(), until),
+      ...(b.phones ? [api.q("INSERT OR IGNORE INTO bans(key,created,kind,until,note) SELECT dev,?,'owner-device',?,uid FROM owner_devices WHERE uid=?", now(), until, u.id)] : []), api.q('DELETE FROM sessions WHERE uid=?', u.id), log(api, 'user_suspend', next.handle, b.reason ? line(b.reason, 200, 'bad_note') : null, u.id));
+    else todo.push(api.q('DELETE FROM bans WHERE key=?', key), api.q("DELETE FROM bans WHERE kind='owner-device' AND note=?", u.id), log(api, 'user_restore', next.handle, null, u.id));
   }
   if (todo.length) {
-    todo.unshift(api.q('UPDATE users SET name=?,prompt=?,bio=?,explore=?,paused=?,handle=?,status=?,verified=?,plus_until=?,avatar=? WHERE id=?', next.name, next.prompt, next.bio, next.explore, next.paused, next.handle, next.status, next.verified ?? 0, next.plus_until ?? null, next.avatar ?? null, u.id));
+    todo.unshift(api.q('UPDATE users SET name=?,prompt=?,bio=?,explore=?,paused=?,handle=?,status=?,suspended_until=?,verified=?,plus_until=?,avatar=? WHERE id=?', next.name, next.prompt, next.bio, next.explore, next.paused, next.handle, next.status, next.suspended_until ?? null, next.verified ?? 0, next.plus_until ?? null, next.avatar ?? null, u.id));
     try { await api.env.DB.batch(todo); } catch (e) { need(!/UNIQUE/.test(String(e?.message)), 409, 'handle_taken'); throw e; }
     if (u.avatar && !next.avatar) await dropPics(api.env, [u.avatar]);
   }
@@ -183,10 +187,10 @@ export async function desk(api, m, p, kit) {
     const u = await person(api, x[1], need), gone = await api.q('DELETE FROM sessions WHERE rowid=? AND uid=?', Number(x[2]), u.id).run(); need(gone.meta.changes, 404, 'not_found');
     await log(api, 'device_signout', u.handle, null, u.id).run(); return devices(api, u);
   }
-  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published|followers|following|activity|devices|notes))?$/))) {
+  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published|followers|following|activity|devices|notes|waiting))?$/))) {
     const u = await person(api, x[1], need);
     if (m === 'GET') { 
-      const more = { published, activity: () => activity(api, u, 30), devices, notes }[x[2]]; need(x[2] !== 'signout', 404, 'not_found');
+      const more = { published, activity: () => activity(api, u, 30), devices, notes, waiting }[x[2]]; need(x[2] !== 'signout', 404, 'not_found');
       return !x[2] ? detail(api, u) : more ? more(api, u) : follows(api, u, x[2]);
     }
     const b = await api.body();
