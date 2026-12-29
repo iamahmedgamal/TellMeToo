@@ -3,6 +3,7 @@ import { api, T, why, secret, rememberSent, forgetSent, sentList, ago, useLang, 
 import { A, Err, Face, LangSwitch, Logo, Mark, ReportForm, Sheet, Who } from './parts.jsx';
 import { Missing } from './legal.jsx';
 import { Answer } from './social.jsx';
+import { Badges, Polls } from './extras.jsx';
 
 const STARTERS = [
   ['أول مرة شفتك قلت في بالي…', 'The first time I saw you I thought…'], ['حاجة نفسي أقولهالك من زمان:', 'Something I’ve wanted to tell you for ages:'],
@@ -41,6 +42,7 @@ export function SendPage({ handle }) {
   </main>;
   return <div className={'poster t-' + p.theme}>
     <header className="ask"><div className="byline"><Face p={p} size={64} /><p>{T('رسالة لـ ', 'A message to ')}<Who p={p} />{p.plus && <span className="plus-pill">Plus</span>}</p></div>{p.bio && <p dir="auto" className="bio">{p.bio}</p>}<h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1>
+      <Badges list={p.badges} />
       {p.following !== undefined && <Follow handle={p.handle} on={p.following} onChange={on => setP({ ...p, following: on })} />}</header>
     {p.namedOnly && p.following === undefined ? <main className="paper"><p className="strong">{T(`${p.name} بيستقبل رسايل بأسماء بس.`, `${p.name} only takes messages with a name.`)}</p><p className="fine">{T('ادخل بحسابك عشان تكتبله، واسمك هيظهر معاك.', 'Sign in to write to them. Your name will show.')}</p><A to="/" className="btn wide">{T('ادخل بحسابك', 'Sign in')}</A></main> :
     p.paused ? <main className="paper"><p className="strong">{T('الصفحة دي مش بتستقبل رسايل دلوقتي.', 'This page isn’t taking messages right now.')}</p></main> :
@@ -53,6 +55,7 @@ export function SendPage({ handle }) {
       <button className="btn wide" disabled={busy || !text.trim() || left < 0}>{busy ? T('بتتبعت…', 'Sending…') : T('ابعت', 'Send')}</button>
       <p className="fine">{named || p.namedOnly ? T('اسمك هيظهر مع الرسالة، وكمان مع الرد لو اتنشر.', 'Your name shows with the message, and with the reply if it is published.') : T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
     </form></main>}
+    {p.polls?.length > 0 && <div className="answers"><Polls list={p.polls} onChange={l => setP(x => ({ ...x, polls: l }))} /></div>}
     {(p.answers.length > 0 || p.pinned) && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</span></h2>
       {p.pinned && <div className="cards"><Answer a={p.pinned} who={p} theme={p.theme} pinned mine={p.mine} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}
       <div className="cards">{p.answers.map(a => <Answer key={a.id} a={a} who={p} theme={p.theme} onChange={x => setP(y => ({ ...y, answers: y.answers.map(z => z.id === x.id ? x : z) }))} />)}</div>

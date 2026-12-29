@@ -17,7 +17,7 @@ export function Landing({ onIn }) {
   }
   async function create(e) {
     e.preventDefault(); setBusy(true); setError('');
-    try { onIn((await api('POST', '/signup', { idToken: step.idToken, handle, name, birthYear: Number(year), terms })).me); } catch (x) { setError(why(x)); } finally { setBusy(false); }
+    try { onIn((await api('POST', '/signup', { idToken: step.idToken, handle, name, birthYear: Number(year), terms, ...(localStorage.getItem('invite') ? { invite: localStorage.getItem('invite') } : {}) })).me); } catch (x) { setError(why(x)); } finally { setBusy(false); }
   }
   const field = <><label htmlFor="h">{T('اختار اسم اللينك بتاعك', 'Choose your link name')}</label>
     <div className="claim" dir="ltr"><span>/</span><input id="h" autoComplete="off" autoCapitalize="none" spellCheck="false" maxLength={24} value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''))} aria-describedby="hs" /></div>
