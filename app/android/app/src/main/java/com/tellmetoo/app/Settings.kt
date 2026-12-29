@@ -31,7 +31,7 @@ import org.json.JSONObject
 import java.io.File
 
 @Composable
-fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Unit, onBack: () -> Unit, onOut: () -> Unit) {
+fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Unit, onBack: () -> Unit, onOut: () -> Unit, onSupport: () -> Unit = {}) {
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -73,14 +73,27 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
         if (saved.isNotEmpty()) Text(saved, style = strong)
         if (error.isNotEmpty()) Err(error)
 
+        if (Api.on("support")) Btn(t("كلّم فريق TellMeToo", "Talk to the TellMeToo team") + if (me.support > 0) " (${me.support})" else "", onSupport, line = true, wide = true, modifier = Modifier.padding(top = 14.dp))
         Section {
-            Toggle(t("استقبال رسايل جديدة", "Accept new messages"), !me.paused) { save("paused" to !it) }
+            Text(t("مين يقدر يكتبلك", "Who can write to you"), style = strong)
+            listOf(false to t("أي حد، مجهول أو باسمه", "Anyone, anonymous or with their name"), true to t("اللي يكتب باسمه بس", "Only people who show their name")).forEach { (k, label) ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(me.namedOnly == k, role = Role.RadioButton) { save("namedOnly" to k) }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(me.namedOnly == k, null, colors = RadioButtonDefaults.colors(selectedColor = l.btn, unselectedColor = l.ink))
+                    Text(label, modifier = Modifier.padding(start = 10.dp))
+                }
+            }
+            Text(if (me.namedOnly) t("اللي عايز يكتبلك لازم يدخل بحسابه، واسمه هيظهر عندك.", "People have to sign in to write to you, and you’ll see who they are.") else t("كل واحد بيختار يظهر اسمه أو يفضل مجهول.", "Each person chooses to show their name or stay anonymous."), style = fine, color = l.soft)
+        }
+        Section {
+            if (me.paused) Toggle(t("استقبال رسايل جديدة", "Accept new messages"), !me.paused) { save("paused" to !it) }
             Toggle(t("إشعار لما توصل رسالة", "Notify me about new messages"), notify) { toggleNotify(it) }
             if (notify) {
                 var act by remember { mutableStateOf(Checker.activityOn) }
                 var news by remember { mutableStateOf(Checker.newsOn) }
                 Toggle(t("لايكات ومتابعين جداد", "New likes and followers"), act) { Checker.setActivity(it); act = it }
                 Toggle(t("أخبار وإعلانات من TellMeToo", "News and announcements from TellMeToo"), news) { Checker.setNews(it); news = it }
+                var streakNote by remember { mutableStateOf(Checker.streakOn) }
+                Toggle(t("فكّرني بالليل لو أيامي ورا بعض هتضيع", "Remind me in the evening before my streak breaks"), streakNote) { Checker.setStreak(it); streakNote = it }
                 Text(t("التطبيق بيبص على الجديد كل ربع ساعة تقريبًا. محتوى رسايلك عمره ما بيظهر في الإشعار.", "The app checks about every 15 minutes. What a message says never shows in the notification."), style = fine, color = l.soft)
             }
         }
@@ -116,6 +129,19 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(mode == k, role = Role.RadioButton) { setMode(k) }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(mode == k, null, colors = RadioButtonDefaults.colors(selectedColor = l.btn, unselectedColor = l.ink))
                     Text(label, modifier = Modifier.padding(start = 10.dp))
+                }
+            }
+        }
+        Section {
+            Text(t("حجم الكلام", "Text size"), style = strong, modifier = Modifier.padding(bottom = 10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("small" to (t("صغير", "Small") to 15), "normal" to (t("عادي", "Normal") to 17), "large" to (t("كبير", "Large") to 20)).forEach { (k, v) ->
+                    val on = TextSize.value == k
+                    Column(Modifier.weight(1f).border(2.dp, if (on) l.ink else l.edge, androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(if (on) l.c else Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                        .selectable(on, role = Role.RadioButton) { TextSize.set(context, k) }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(t("أ", "A"), fontSize = v.second.sp, fontWeight = FontWeight.Bold, color = if (on) Color.Black else l.ink)
+                        Text(v.first, style = fine, color = if (on) Color.Black else l.ink)
+                    }
                 }
             }
         }
@@ -164,4 +190,12 @@ private fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit) {
         Text(label, modifier = Modifier.weight(1f))
         Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = l.btn, checkedThumbColor = l.btnInk, uncheckedBorderColor = l.ink, uncheckedThumbColor = l.ink, uncheckedTrackColor = l.page))
     }
+}
+
+/** The person's text size, on top of the phone's own. */
+object TextSize {
+    var value by mutableStateOf("normal")
+    val scale get() = when (value) { "small" -> 0.9f; "large" -> 1.15f; else -> 1f }
+    fun load(context: android.content.Context) { value = context.getSharedPreferences("look", 0).getString("size", "normal") ?: "normal" }
+    fun set(context: android.content.Context, v: String) { value = v; context.getSharedPreferences("look", 0).edit().putString("size", v).apply() }
 }

@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         super.onCreate(state)
         Api.init(this)
+        TextSize.load(this)
+        Crashes.install(this)
         opened(intent)
         setContent { Root() }
     }
@@ -50,11 +52,11 @@ fun openSite(context: android.content.Context, path: String) =
 
 fun setLang(ar: Boolean) { Lang.ar = ar; Api.store.edit().putBoolean("ar", ar).apply() }
 
-private enum class Screen { Loading, Offline, Start, Home, Settings, Following }
+private enum class Screen { Loading, Offline, Start, Home, Settings, Following, Support }
 
 @Composable
 fun Root() {
-    var mode by remember { mutableStateOf(Api.store.getString("mode", "auto")!!) }
+    var mode by remember { mutableStateOf(Api.store.getString("mode", "light")!!) }
     val dark = when (mode) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
     var me by remember { mutableStateOf<Me?>(null) }
     var screen by remember { mutableStateOf(if (Api.token == null) Screen.Start else Screen.Loading) }
@@ -82,7 +84,9 @@ fun Root() {
         WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
     }
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = l.c, surface = l.paper, background = l.page) else lightColorScheme(primary = Color.Black, surface = l.paper, background = l.page)) {
-        CompositionLocalProvider(LocalLook provides l, LocalLayoutDirection provides if (Lang.ar) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        val d = androidx.compose.ui.platform.LocalDensity.current
+        CompositionLocalProvider(LocalLook provides l, LocalLayoutDirection provides if (Lang.ar) LayoutDirection.Rtl else LayoutDirection.Ltr,
+            androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * TextSize.scale)) {
             Ink(l.ink) {
                 Column(Modifier.fillMaxSize()) {
                 notice?.let { (ar, en) -> Text(t(ar.ifBlank { en }, en.ifBlank { ar }), style = strong, color = l.page, modifier = Modifier.fillMaxWidth().background(l.ink).statusBarsPadding().padding(horizontal = 22.dp, vertical = 10.dp)) }
@@ -95,13 +99,14 @@ fun Root() {
                             Btn(t("جرّب تاني", "Try again"), { screen = Screen.Loading; tries++ })
                         }
                         Screen.Start -> Start(onIn = { me = it; screen = Screen.Home })
-                        Screen.Home -> me?.let { if ((Api.config?.optInt("minAndroid") ?: 0) > BuildConfig.VERSION_CODE) UpdateNeeded() else Shell(it, setMe = { x -> me = x }, onSettings = { screen = Screen.Settings }, onOut = { me = null; screen = Screen.Start }, onFollowing = { screen = Screen.Following }) }
+                        Screen.Home -> me?.let { if ((Api.config?.optInt("minAndroid") ?: 0) > BuildConfig.VERSION_CODE) UpdateNeeded() else if (it.welcome) Welcome(it, mode, { m -> mode = m; Api.store.edit().putString("mode", m).apply() }, setMe = { x -> me = x }) else Shell(it, setMe = { x -> me = x }, onSettings = { screen = Screen.Settings }, onOut = { me = null; screen = Screen.Start }, onFollowing = { screen = Screen.Following }) }
                         Screen.Following -> { BackHandler { screen = Screen.Home }; Following(onBack = { screen = Screen.Home }) }
                         Screen.Settings -> me?.let {
                             BackHandler { screen = Screen.Home }
                             Settings(it, mode, setMode = { m -> mode = m; Api.store.edit().putString("mode", m).apply() }, setMe = { x -> me = x },
-                                onBack = { screen = Screen.Home }, onOut = { me = null; screen = Screen.Start })
+                                onBack = { screen = Screen.Home }, onOut = { me = null; screen = Screen.Start }, onSupport = { screen = Screen.Support })
                         }
+                        Screen.Support -> { BackHandler { screen = Screen.Settings }; SupportScreen(onBack = { screen = Screen.Settings }) }
                     }
                 }
                 }

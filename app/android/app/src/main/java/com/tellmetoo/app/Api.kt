@@ -20,6 +20,8 @@ data class Me(
     val paused: Boolean, val hiddenWords: List<String>, val unread: Int, val admin: Boolean, val followers: Int = 0,
     val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false,
     val bio: String = "", val following: Int = 0, val answers: Int = 0, val likes: Int = 0, val warning: JSONObject? = null, val activity: Int = 0, val notices: Int = 0,
+    val streak: Int = 0, val streakToday: Boolean = false, val namedOnly: Boolean = false, val welcome: Boolean = false,
+    val badges: List<Badge> = emptyList(), val week: Boolean = false, val support: Int = 0,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val who get() = Person(handle, name, avatar, verified, plus)
@@ -31,6 +33,8 @@ data class Me(
             j.optBoolean("paused"), j.optJSONArray("hiddenWords").strings(), j.optInt("unread"), j.optBoolean("admin"), j.optInt("followers"),
             j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus"),
             j.optString("bio"), j.optInt("following"), j.optInt("answers"), j.optInt("likes"), j.optJSONObject("warning"), j.optInt("activity"), j.optInt("notices"),
+            j.optInt("streak"), j.optBoolean("streakToday"), j.optBoolean("namedOnly"), j.optBoolean("welcome"),
+            j.optJSONArray("badges").objects().map { Badge.of(it) }, j.optBoolean("week"), j.optInt("support"),
         )
     }
 }
@@ -38,13 +42,13 @@ data class Me(
 data class Message(
     val id: Long, val text: String, val read: Boolean, val at: Long,
     val reply: String?, val public: Boolean, val filtered: Boolean, val pic: String? = null,
-    val star: Boolean = false, val from: Person? = null,
+    val star: Boolean = false, val from: Person? = null, val self: Boolean = false, val voice: String? = null, val secs: Int = 0,
 ) {
     companion object {
         fun of(j: JSONObject) = Message(
             j.getLong("id"), j.getString("text"), j.optBoolean("read"), j.getLong("at"),
             j.str("reply"), j.optBoolean("public"), j.optBoolean("filtered"), j.str("pic"),
-            j.optBoolean("star"), j.optJSONObject("from")?.let { Person.of(it) },
+            j.optBoolean("star"), j.optJSONObject("from")?.let { Person.of(it) }, j.optBoolean("self"), j.str("voice"), j.optInt("secs"),
         )
     }
 }
@@ -53,9 +57,11 @@ data class Message(
 data class Person(val handle: String, val name: String, val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false) {
     companion object { fun of(j: JSONObject) = Person(j.getString("handle"), j.getString("name"), j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus")) }
 }
-data class Answer(val id: Long, val who: Person, val text: String, val reply: String, val pic: String?, val at: Long, val likes: Int = 0, val liked: Boolean = false, val theme: String = "yellow", val from: Person? = null) {
+data class Answer(val id: Long, val who: Person, val text: String, val reply: String, val pic: String?, val at: Long, val likes: Int = 0, val liked: Boolean = false, val theme: String = "yellow", val from: Person? = null,
+    val voice: String? = null, val secs: Int = 0, val reactions: Map<String, Int> = emptyMap(), val reaction: String? = null) {
     val handle get() = who.handle
-    companion object { fun of(x: JSONObject, who: Person = Person.of(x), theme: String = x.optString("theme", "yellow")) = Answer(x.getLong("id"), who, x.getString("text"), x.optString("reply"), x.str("pic"), x.getLong("at"), x.optInt("likes"), x.optBoolean("liked"), theme, x.optJSONObject("from")?.let { Person.of(it) }) }
+    companion object { fun of(x: JSONObject, who: Person = Person.of(x), theme: String = x.optString("theme", "yellow")) = Answer(x.getLong("id"), who, x.getString("text"), x.optString("reply"), x.str("pic"), x.getLong("at"), x.optInt("likes"), x.optBoolean("liked"), theme, x.optJSONObject("from")?.let { Person.of(it) },
+        x.str("voice"), x.optInt("secs"), x.optJSONObject("reactions").counts(), x.str("reaction")) }
 }
 /** Someone to follow, as Explore and search list them. */
 data class Somebody(val who: Person, val bio: String, val theme: String, val following: Boolean, val featured: Boolean) {
@@ -66,6 +72,7 @@ data class Somebody(val who: Person, val bio: String, val theme: String, val fol
 data class Profile(
     val who: Person, val bio: String, val prompt: String, val theme: String, val paused: Boolean, val following: Boolean?, val mine: Boolean,
     val answerCount: Int, val likes: Int, val answers: List<Answer>, val next: Long?, val pinned: Answer? = null,
+    val polls: List<Poll> = emptyList(), val badges: List<Badge> = emptyList(), val namedOnly: Boolean = false,
 ) {
     val handle get() = who.handle
     val ask get() = prompt.ifBlank { t("قولّي اللي في بالك بصراحة", "Tell me what you really think") }
@@ -75,9 +82,24 @@ data class Profile(
             return Profile(who, j.optString("bio"), j.optString("prompt"), j.optString("theme", "yellow"), j.optBoolean("paused"),
                 if (j.has("following")) j.optBoolean("following") else null, j.optBoolean("mine"), j.optInt("answerCount"), j.optInt("likes"),
                 List(a.length()) { Answer.of(a.getJSONObject(it), who, j.optString("theme", "yellow")) }, if (j.isNull("next") || !j.has("next")) null else j.getLong("next"),
-                j.optJSONObject("pinned")?.let { Answer.of(it, who, j.optString("theme", "yellow")) })
+                j.optJSONObject("pinned")?.let { Answer.of(it, who, j.optString("theme", "yellow")) },
+                j.optJSONArray("polls").objects().map { Poll.of(it) }, j.optJSONArray("badges").objects().map { Badge.of(it) }, j.optBoolean("namedOnly"))
         }
     }
+}
+fun JSONObject?.counts(): Map<String, Int> = if (this == null) emptyMap() else keys().asSequence().associateWith { optInt(it) }.filterValues { it > 0 }
+data class Badge(val kind: String, val level: Int, val have: Int, val next: Int?) {
+    companion object { fun of(x: JSONObject) = Badge(x.getString("kind"), x.optInt("level"), x.optInt("have"), if (x.isNull("next") || !x.has("next")) null else x.optInt("next")) }
+}
+data class PollOption(val text: String?, val pic: String?, val n: Int?, val pct: Int?)
+data class Poll(val id: Long, val title: String, val at: Long, val closed: Boolean, val total: Int, val mine: Boolean, val voted: Int?, val options: List<PollOption>) {
+    val shown get() = options.firstOrNull()?.n != null
+    companion object { fun of(x: JSONObject) = Poll(x.getLong("id"), x.getString("title"), x.getLong("at"), x.optBoolean("closed"), x.optInt("total"), x.optBoolean("mine"), if (x.has("voted")) x.getInt("voted") else null,
+        x.getJSONArray("options").objects().map { PollOption(it.str("text"), it.str("pic"), if (it.has("n")) it.getInt("n") else null, if (it.has("pct")) it.getInt("pct") else null) }) }
+}
+data class Question(val id: Long, val ar: String, val en: String, val at: Long) {
+    val text get() = t(ar, en)
+    companion object { fun of(x: JSONObject) = Question(x.getLong("id"), x.getString("ar"), x.getString("en"), x.getLong("at")) }
 }
 fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
 /** One line of activity: likes on one answer, or new followers on one day. Never who. */
@@ -120,13 +142,13 @@ object Api {
 
     val store: SharedPreferences get() = prefs
 
-    suspend fun call(method: String, path: String, body: JSONObject? = null, raw: okhttp3.RequestBody? = null, device: String? = null): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun call(method: String, path: String, body: JSONObject? = null, raw: okhttp3.RequestBody? = null, device: String? = null, extra: Map<String, String> = emptyMap(), background: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("$base/api$path")
             .method(method, if (method == "GET") null else raw ?: (body ?: JSONObject()).toString().toRequestBody(JSON))
             .header("Accept", "application/json")
             .header("X-App", "${BuildConfig.VERSION_CODE} ${BuildConfig.VERSION_NAME}")
             .header("X-Phone", PHONE)
-            .apply { token?.let { header("Authorization", "Bearer $it") }; device?.let { header("X-Device", it) } }
+            .apply { token?.let { header("Authorization", "Bearer $it") }; device?.let { header("X-Device", it) }; extra.forEach { (k, v) -> header(k, v) }; if (background) header("X-Background", "1") }
             .build()
         val res = try { http.newCall(req).execute() } catch (e: IOException) { throw Fail("offline") }
         res.use {
@@ -140,10 +162,10 @@ object Api {
         }
     }
 
-    suspend fun me() = Me.of(call("GET", "/me"))
+    suspend fun me(background: Boolean = false) = Me.of(call("GET", "/me", background = background))
     suspend fun update(vararg pairs: Pair<String, Any>) = Me.of(call("PATCH", "/me", JSONObject().apply { pairs.forEach { (k, v) -> put(k, if (v is List<*>) JSONArray(v) else v) } }))
-    suspend fun messages(box: String, before: Long? = null): Page {
-        val j = call("GET", "/messages?box=$box" + (before?.let { "&before=$it" } ?: ""))
+    suspend fun messages(box: String, before: Long? = null, from: String = "", old: Boolean = false): Page {
+        val j = call("GET", "/messages?box=$box" + (if (from.isNotEmpty()) "&from=$from" else "") + (if (old) "&order=old" else "") + (before?.let { "&before=$it" } ?: ""))
         val items = j.getJSONArray("items")
         return Page(List(items.length()) { Message.of(items.getJSONObject(it)) }, if (j.isNull("next")) null else j.getLong("next"), j.optInt("filtered"), j.optInt("starred"))
     }
@@ -195,5 +217,24 @@ object Api {
         runCatching { http.newCall(Request.Builder().url(base + path).build()).execute().use { if (it.isSuccessful) it.body?.bytes() else null } }.getOrNull()
     }
     suspend fun free(handle: String) = call("GET", "/handle/$handle").optBoolean("free")
+    suspend fun askSelf(text: String) = Message.of(call("POST", "/me/ask", JSONObject().put("text", text)))
+    suspend fun questions() = call("GET", "/questions").optJSONArray("items").objects().map { Question.of(it) }
+    suspend fun moreQuestion() = Question.of(call("POST", "/questions/more").getJSONObject("item"))
+    suspend fun skipQuestion(id: Long) { call("POST", "/questions/$id/skip") }
+    suspend fun answerQuestion(id: Long, text: String, public: Boolean) = Message.of(call("POST", "/questions/$id/answer", JSONObject().put("lang", t("ar", "en")).put("text", text).put("public", public)))
+    suspend fun vote(id: Long, choice: Int) = Poll.of(call("POST", "/polls/$id/vote", JSONObject().put("choice", choice)))
+    suspend fun closePoll(id: Long) = Poll.of(call("POST", "/polls/$id/close"))
+    suspend fun deletePoll(id: Long) { call("DELETE", "/polls/$id") }
+    suspend fun makePoll(title: String, options: List<String>) = Poll.of(call("POST", "/polls", JSONObject().put("title", title).put("options", JSONArray(options))))
+    suspend fun makePicPoll(title: String, pics: List<String>) = Poll.of(call("POST", "/polls", JSONObject().put("title", title).put("pics", JSONArray(pics))))
+    suspend fun react(id: Long, kind: String?): Pair<Map<String, Int>, String?> = call("POST", "/answers/$id/react", JSONObject().put("kind", kind ?: JSONObject.NULL)).let { it.optJSONObject("reactions").counts() to it.str("reaction") }
+    suspend fun uploadVoice(bytes: ByteArray, type: String, secs: Int) = call("POST", "/voices", raw = bytes.toRequestBody(type.toMediaType()), extra = mapOf("X-Seconds" to secs.toString()))
+    suspend fun support() = call("GET", "/support")
+    suspend fun writeSupport(text: String) = call("POST", "/support", JSONObject().put("text", text))
+    suspend fun invites() = call("GET", "/invites")
+    suspend fun week() = call("GET", "/week")
+    suspend fun weekSeen() { call("POST", "/week/seen", JSONObject()) }
+    suspend fun visitors() = call("GET", "/visitors")
+    suspend fun crash(title: String, stack: String) { runCatching { call("POST", "/crash", JSONObject().put("app", "android").put("version", BuildConfig.VERSION_CODE).put("title", title.take(200)).put("stack", stack.take(8000)).put("os", "Android ${android.os.Build.VERSION.RELEASE}").put("device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".take(60))) } }
     suspend fun logout() { runCatching { call("POST", "/logout") }; token = null }
 }

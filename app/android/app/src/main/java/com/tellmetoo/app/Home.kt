@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -42,17 +43,20 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
     var open by remember { mutableStateOf<Long?>(null) }
     var editing by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
+    var from by remember { mutableStateOf("") }
+    var old by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
     var bell by remember { mutableStateOf(!Checker.on && !Api.store.getBoolean("bellAsked", false)) }
 
     suspend fun load(more: Boolean = false) {
         error = ""
         try {
-            val r = Api.messages(box, if (more) page?.next else null)
+            val r = Api.messages(box, if (more) page?.next else null, from, old)
             page = if (more && page != null) r.copy(items = page!!.items + r.items) else r
             if (!more && box == "inbox") { val m = Api.me(); setMe(m); Checker.seen(context, m.unread) }
         } catch (e: Fail) { if (Api.token == null) onOut() else error = why(e) }
     }
-    LaunchedEffect(box) { page = null; load() }
+    LaunchedEffect(box, from, old) { page = null; load() }
     LifecycleResumeEffect(box) { scope.launch { if (page != null) load() }; onPauseOrDispose {} }
     LaunchedEffect(note) { if (note.isNotEmpty()) { delay(3000); note = "" } }
     fun change(id: Long, m: Message?) {
@@ -67,12 +71,13 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(refreshing, { scope.launch { refreshing = true; load(); refreshing = false } }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                item { MyLink(me, setMe, onSettings, onEdit = { editing = true }, onNote = { note = it }, onFollowing = onFollowing) }
+                item { MyLink(me, setMe, onSettings, onEdit = { editing = true }, onNote = { note = it }, onFollowing = onFollowing, onAsk = { asking = true }) }
+                item { QuestionsRow(setMe, onAnswered = { m -> note = if (m.public) t("اتنشر على صفحتك", "Published on your page") else t("اتحفظ", "Saved"); scope.launch { load() } }) }
                 item {
                     Column(Modifier.padding(horizontal = 22.dp).padding(top = 22.dp)) {
                         if (bell) Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(t("تحب نبّهك لما توصل رسالة؟ ", "Want to know when a message arrives? "), modifier = Modifier.weight(1f, fill = false))
-                            Link(t("شغّل الإشعارات", "Turn on notifications"), { bellOn() })
+                            Btn(t("شغّل الإشعارات", "Turn on notifications"), { bellOn() }, small = true)
                         }
                         Text(t("رسايلك", "Your messages"), style = big.copy(fontSize = 30.sp))
                         // All, starred, filtered: one row of chips, like Explore.
@@ -86,8 +91,18 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                                         .border(2.dp, if (on) l.btn else l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.Tab) { box = k }.padding(horizontal = 14.dp, vertical = 6.dp))
                             }
                         }
+                        if (box == "inbox") Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            for ((k, label) in listOf("" to t("الكل", "Everyone"), "anon" to t("المجهول", "Anonymous"), "named" to t("بأسماء", "Named"))) {
+                                val on = from == k
+                                Text(label, style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = if (on) Color.Black else l.ink,
+                                    modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(if (on) l.c else Color.Transparent)
+                                        .border(1.5.dp, if (on) l.c else l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.RadioButton) { from = k }.padding(horizontal = 12.dp, vertical = 5.dp))
+                            }
+                            Text(if (old) t("الأقدم الأول", "Oldest first") else t("الأحدث الأول", "Newest first"), style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                                modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).border(1.5.dp, l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.Button) { old = !old }.padding(horizontal = 12.dp, vertical = 5.dp))
+                        }
                         if (box == "filtered") Text(t("شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد ٣٠ يوم.", "Insults, links, numbers and words you chose to hide. Deleted after 30 days."), style = fine, color = l.soft)
-                        if (error.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Err(error); Spacer(Modifier.width(10.dp)); Link(t("حمّل تاني", "Reload"), { scope.launch { load() } }) }
+                        if (error.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Err(error); Spacer(Modifier.width(10.dp)); Btn(t("حمّل تاني", "Reload"), { scope.launch { load() } }, small = true, line = true) }
                         if (page != null && page!!.items.isEmpty()) Text(
                             if (box == "inbox") t("لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.", "No messages yet. Put your link in your story or bio, and the first one will show up here.")
                             else if (box == "starred") t("حط نجمة على الرسايل اللي عايز ترجعلها، هتلاقيها هنا.", "Star the messages you want to come back to and they’ll be here.")
@@ -102,6 +117,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                     }) {
                         HorizontalDivider(color = l.rule, thickness = 1.dp)
                         Column(Modifier.padding(horizontal = 22.dp, vertical = 14.dp)) {
+                            if (m.self) Text(t("سألت نفسك", "You asked yourself"), style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.Black, modifier = Modifier.padding(bottom = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(l.c).padding(horizontal = 8.dp))
                             m.from?.let { f -> Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Face(f, 22.dp); Who(f, style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) } }
                             Text(m.text, style = if (m.read) bodyStyle else strong, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -128,11 +144,12 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
             if (x == null || x.filtered != m.filtered || (box == "starred" && !x.star)) { open = null; scope.launch { load() } }
         })
     }
+    if (asking) AskSelfSheet(onClose = { asking = false }, onDone = { m -> asking = false; scope.launch { load() }; open = m.id; page = page?.let { p -> p.copy(items = listOf(m) + p.items) } })
     if (editing) QuestionSheet(me, onClose = { editing = false }, onSave = { setMe(it); editing = false })
 }
 
 @Composable
-private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (String) -> Unit, onFollowing: () -> Unit) {
+private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (String) -> Unit, onFollowing: () -> Unit, onAsk: () -> Unit) {
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -140,7 +157,7 @@ private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: 
         Column(Modifier.fillMaxWidth().background(l.poster).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 24.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 Logo(28.dp, l.posterText, if (l.dark) l.c else Color.White)
-                Link(t("الإعدادات", "Settings"), onSettings)
+                Btn(t("الإعدادات", "Settings"), onSettings, small = true, line = true)
             }
             Row(Modifier.padding(top = 20.dp).clickable(role = Role.Button, onClick = onSettings), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Face(me.who, 56.dp)
@@ -148,7 +165,10 @@ private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: 
                 if (me.plus) PlusPill()
             }
             Text(me.ask, style = big, color = l.posterInk, modifier = Modifier.padding(top = 14.dp))
-            Link(t("غيّر السؤال", "Change the question"), onEdit)
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Btn(t("غيّر السؤال", "Change the question"), onEdit, small = true, line = true, icon = PEN)
+                StreakChip(me)
+            }
             Text("\u2066${me.link}\u2069", style = strong, modifier = Modifier.padding(top = 4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(when (me.followers) { 0 -> t("لسه محدش بيتابعك", "No followers yet"); 1 -> t("شخص واحد بيتابعك", "1 follower"); else -> t("${num(me.followers.toLong())} بيتابعوك", "${num(me.followers.toLong())} followers") })
@@ -156,20 +176,21 @@ private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: 
                 Link(t("اللي بتتابعهم", "People you follow"), onFollowing)
             }
             val set = Api.config?.optJSONObject("question")
-            val daily = if (set != null) t(set.optString("ar").ifEmpty { set.optString("en") }, set.optString("en").ifEmpty { set.optString("ar") }) else today().let { t(it.first, it.second) }
-            if (me.prompt != daily) Column(Modifier.padding(top = 14.dp).fillMaxWidth().border(2.dp, if (l.dark) l.edge else l.posterText, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            val daily = if (set != null) t(set.optString("ar").ifEmpty { set.optString("en") }, set.optString("en").ifEmpty { set.optString("ar") }) else ""
+            if (set != null && daily.isNotEmpty() && me.prompt != daily) Column(Modifier.padding(top = 14.dp).fillMaxWidth().border(2.dp, if (l.dark) l.edge else l.posterText, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(t("سؤال النهارده من TellMeToo", "Today’s question from TellMeToo"), style = fine)
                 Text(daily, style = strong)
-                Link(t("خليه سؤالي", "Use it"), { scope.launch { try { setMe(Api.update("prompt" to daily)); onNote(t("بقى سؤالك", "It’s your question now")) } catch (e: Fail) { onNote(why(e)) } } })
+                Btn(t("خليه سؤالي", "Use it"), { scope.launch { try { setMe(Api.update("prompt" to daily)); onNote(t("بقى سؤالك", "It’s your question now")) } catch (e: Fail) { onNote(why(e)) } } }, small = true, modifier = Modifier.padding(top = 6.dp))
             }
             if (me.paused) Text(t("الاستقبال متوقف. شغّله من الإعدادات.", "You’ve paused messages. Turn them back on in settings."), style = strong, modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn(t("صورة للستوري", "Picture for your story"), {
+                Btn(t("صورة للستوري", "Picture for your story"), icon = STORY, onClick = {
                     onNote(t("بنجهّز الصورة…", "Making the picture…"))
                     scope.launch { shareStory(context, drawStory(context, me.theme, me.ask, url = me.link), "https://${me.link}") }
                 })
                 Btn(t("شارك اللينك", "Share link"), { shareText(context, "${me.ask}\nhttps://${me.link}") }, line = true)
             }
+            Btn(t("اسأل نفسك", "Ask yourself"), onAsk, small = true, line = true, icon = ASK, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -208,6 +229,13 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
     // A reply picture: the one already on the reply, or a new one uploaded here and attached when the reply is sent.
     var pic by remember { mutableStateOf(m.pic) }
     var newPic by remember { mutableStateOf<String?>(null) }
+    var voice by remember { mutableStateOf(m.voice) }
+    var secs by remember { mutableIntStateOf(m.secs) }
+    var newVoice by remember { mutableStateOf<String?>(null) }
+    var recording by remember { mutableStateOf(false) }
+    val voiceOn = Api.on("voice")
+    val limit = Api.config?.optInt("voiceSeconds", 30)?.takeIf { it > 0 } ?: 30
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) recording = true else error = t("محتاجين إذن المايك عشان تسجّل.", "We need the microphone to record.") }
     val pickPic = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             busy = true; error = ""
@@ -220,8 +248,9 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
     }
     fun reply(public: Boolean) = JSONObject().put("text", text).put("public", public).apply {
         if (newPic != null && pic != null) put("pic", newPic) else if (pic == null && m.pic != null) put("pic", JSONObject.NULL)
+        if (newVoice != null && voice != null) put("voice", newVoice) else if (voice == null && m.voice != null) put("voice", JSONObject.NULL)
     }
-    val ready = text.isNotBlank() || pic != null
+    val ready = text.isNotBlank() || pic != null || voice != null
 
     fun act(name: String, body: JSONObject = JSONObject()) = scope.launch {
         busy = true; error = ""
@@ -237,8 +266,23 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
             val shown = pic
             if (shown != null) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.width(110.dp)) { ReplyPic(shown, t("الصورة اللي هترد بيها", "The picture you’re replying with")) }
-                Link(t("شيل الصورة", "Remove picture"), { pic = null; newPic = null })
-            } else if (Api.pictures) Link(t("رد بصورة", "Reply with a picture"), { pickPic.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                Btn(t("شيل الصورة", "Remove picture"), { pic = null; newPic = null }, small = true, line = true)
+            }
+            val v = voice
+            if (v != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                VoicePlayer(v, secs, Modifier.weight(1f, fill = false)); Btn(t("شيل التسجيل", "Remove recording"), { voice = null; newVoice = null }, small = true, line = true, modifier = Modifier.padding(top = 10.dp))
+            }
+            if (recording) VoiceRecorder(limit, onDone = { f, type, s -> recording = false; scope.launch {
+                busy = true; error = ""
+                try { val r = Api.uploadVoice(f.readBytes(), type, s); newVoice = r.getString("voice"); voice = f.absolutePath; secs = r.optInt("secs", s) } catch (e: Fail) { error = why(e) } finally { busy = false; }
+            } }, onError = { recording = false; error = it })
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (pic == null && Api.pictures) Btn(t("رد بصورة", "Reply with a picture"), { pickPic.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, small = true, line = true, icon = PICTURE, enabled = !busy)
+                if (voiceOn && voice == null && !recording) Btn(t("رد بصوتك", "Reply with your voice") + if (me.plus) "" else " · Plus", {
+                    if (!me.plus) error = t("الرد بالصوت لمشتركين Plus.", "Voice replies are part of Plus.")
+                    else if (canRecord(context)) recording = true else mic.launch(Manifest.permission.RECORD_AUDIO)
+                }, small = true, line = true, icon = MIC, enabled = !busy)
+            }
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(t("انشر الرد", "Publish reply"), { act("reply", reply(true)) }, enabled = !busy && ready)
                 Btn(t("رد خاص", "Reply privately"), { act("reply", reply(false)) }, enabled = !busy && ready, line = true)
@@ -247,10 +291,11 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
                 style = fine, color = l.soft, modifier = Modifier.padding(top = 10.dp))
         } else {
             if (!m.reply.isNullOrEmpty()) Text(m.reply, style = strong)
+            m.voice?.let { VoicePlayer(it, m.secs) }
             m.pic?.let { ReplyPic(it, t("الصورة اللي رديت بيها", "The picture you replied with"), Modifier.padding(vertical = 8.dp)) }
             Text(if (m.public) t("منشور على صفحتك", "Published on your page") else t("رد خاص", "Private reply"), style = fine, color = l.soft)
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn(t("صورة للستوري", "Picture for your story"), { scope.launch {
+                Btn(t("صورة للستوري", "Picture for your story"), icon = STORY, onClick = { scope.launch {
                     val pic = m.pic?.let { Api.bytes(it) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
                     shareStory(context, drawStory(context, me.theme, m.text, note = m.reply, url = me.link, pic = pic), "https://${me.link}")
                 } })
@@ -259,12 +304,12 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
         }
         if (error.isNotEmpty()) Err(error)
         HorizontalDivider(color = l.rule, thickness = 1.dp, modifier = Modifier.padding(top = 18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-            Link(if (m.star) t("شيل النجمة", "Unstar") else t("حط نجمة", "Star"), { act(if (m.star) "unstar" else "star") })
-            if (m.filtered) Link(t("انقلها لرسايلك", "Move to messages"), { act("keep") })
-            Link(t("امسح", "Delete"), { more = "delete" })
-            Link(t("احظر", "Block"), { more = "block" })
-            Link(t("بلّغ", "Report"), { more = "report" })
+        FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn(if (m.star) t("شيل النجمة", "Unstar") else t("حط نجمة", "Star"), { act(if (m.star) "unstar" else "star") }, small = true, line = true)
+            if (m.filtered) Btn(t("انقلها لرسايلك", "Move to messages"), { act("keep") }, small = true, line = true)
+            Btn(t("امسح", "Delete"), { more = "delete" }, small = true, line = true)
+            if (!m.self) Btn(t("احظر", "Block"), { more = "block" }, small = true, line = true)
+            if (!m.self) Btn(t("بلّغ", "Report"), { more = "report" }, small = true, line = true)
         }
         when (more) {
             "delete" -> Sure(t("الرسالة هتتمسح نهائي.", "The message will be gone for good."), t("امسح الرسالة", "Delete message"), !busy) { act("delete") }

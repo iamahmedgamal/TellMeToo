@@ -120,7 +120,7 @@ fun Logo(height: Dp, ink: Color = look.ink, flap: Color = Color.White) {
 }
 
 @Composable
-fun Btn(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, line: Boolean = false, danger: Boolean = false, wide: Boolean = false) {
+fun Btn(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, line: Boolean = false, danger: Boolean = false, wide: Boolean = false, small: Boolean = false, icon: Path? = null) {
     val l = look
     val bg = when { line -> Color.Transparent; danger -> l.red; else -> l.btn }
     val fg = when { line -> LocalContentColor.current; else -> l.btnInk }
@@ -130,13 +130,19 @@ fun Btn(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabl
     val down by press.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(if (down) 0.97f else 1f, androidx.compose.animation.core.tween(120), label = "press")
     val fade by androidx.compose.animation.core.animateFloatAsState(if (enabled) 1f else 0.35f, androidx.compose.animation.core.tween(200), label = "enabled")
+    val shape = if (small) RoundedCornerShape(50) else RoundedCornerShape(4.dp)
     Box(
-        modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).heightIn(min = 52.dp)
+        modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).heightIn(min = if (small) 40.dp else 52.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = fade }
-            .clip(RoundedCornerShape(4.dp)).background(bg).border(BorderStroke(2.dp, edge), RoundedCornerShape(4.dp))
-            .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 22.dp, vertical = 8.dp),
+            .clip(shape).background(bg).border(BorderStroke(if (small) 1.5.dp else 2.dp, edge), shape)
+            .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = if (small) 14.dp else 22.dp, vertical = if (small) 4.dp else 8.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(label, style = strong, color = fg) }
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (icon != null) Glyph(icon, if (small) 17.dp else 20.dp, fg)
+            Text(label, style = if (small) strong.copy(fontSize = 14.sp, lineHeight = 20.sp) else strong, color = fg)
+        }
+    }
 }
 
 @Composable

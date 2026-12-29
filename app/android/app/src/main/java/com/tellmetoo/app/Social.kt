@@ -163,6 +163,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
     val l = look
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp)) {
         if (pinned) Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Glyph(PIN, 16.dp, l.soft); Text(t("رد مثبّت", "Pinned answer"), style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = l.soft)
@@ -177,11 +178,18 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
         // The question sits on a slip in the page's own colour, as on the website.
         Text(a.text, style = strong, color = Color.Black, modifier = Modifier.fillMaxWidth().clip(PaperShape(18.dp)).background(COLORS[a.theme] ?: Yellow).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 18.dp))
         if (a.reply.isNotEmpty()) Text(a.reply, style = bodyStyle.copy(fontSize = 18.sp, lineHeight = 28.sp), modifier = Modifier.padding(top = 10.dp))
+        a.voice?.let { VoicePlayer(it, a.secs) }
         a.pic?.let { ReplyPic(it, t("صورة رد بيها ${a.who.name}", "A picture ${a.who.name} replied with"), Modifier.padding(top = 10.dp)) }
+        Row(Modifier.padding(top = 8.dp)) { ReactionsBar(a, onChange) }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             LikeButton(a, onChange)
             if (!showWho) Text(ago(a.at), style = fine, color = l.soft, modifier = Modifier.padding(start = 6.dp))
             Spacer(Modifier.weight(1f))
+            if (mine && !pinned && onPin != null) IconBtn(t("ثبّته فوق صفحتك", "Pin to the top of your page"), { scope.launch { runCatching { Api.pin(a.id, true); onPin() } } }) { Glyph(PIN, 21.dp, l.ink) }
+            IconBtn(t("صورة للستوري", "Picture for your story"), { scope.launch {
+                val pic = a.pic?.let { runCatching { Api.bytes(it) }.getOrNull() }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+                shareStory(context, drawStory(context, a.theme, a.text, note = a.reply.ifEmpty { null }, url = "${BuildConfig.API_HOST}/${a.handle}", pic = pic), answerLink(a.id))
+            } }) { Glyph(STORY, 21.dp, l.ink) }
             IconBtn(t("شارك الرد", "Share this answer"), { shareText(context, "${a.text}\n${answerLink(a.id)}") }) { Glyph(SHARE, 21.dp, l.ink) }
             IconBtn(t("اختيارات تانية", "More options"), { menu = true }) { Dots(l.ink) }
         }
@@ -394,6 +402,8 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
     var p by remember { mutableStateOf<Profile?>(null) }
     var error by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf(false) }
+    var qr by remember { mutableStateOf(false) }
+    var invite by remember { mutableStateOf(false) }
     suspend fun load(more: Boolean = false) {
         try { val x = Api.profile(me.handle, if (more) p?.next else null); p = if (more && p != null) x.copy(answers = p!!.answers + x.answers) else x} catch (e: Fail) { error = why(e) }
     }
@@ -411,9 +421,19 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
                 },
                 top = {
                     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Logo(22.dp, look.posterText, if (look.dark) look.c else Color.White); Spacer(Modifier.weight(1f)); Bell(me.activity, look.posterText, onBell); Spacer(Modifier.width(6.dp)); Link(t("الإعدادات", "Settings"), onSettings)
+                        Logo(22.dp, look.posterText, if (look.dark) look.c else Color.White); Spacer(Modifier.weight(1f)); Bell(me.activity, look.posterText, onBell); Spacer(Modifier.width(6.dp)); Btn(t("الإعدادات", "Settings"), onSettings, small = true, line = true)
                     }
                 })
+            Column(Modifier.padding(horizontal = 22.dp)) {
+                BadgesRow(me.badges)
+                Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Btn(t("كود صفحتك", "Your QR code"), { qr = true }, small = true, line = true, icon = QRI)
+                    if (Api.on("invites")) Btn(t("ادعي صحابك", "Invite friends"), { invite = true }, small = true, line = true)
+                }
+                WeekCard(me, setMe)
+                Visitors(me)
+            }
+            p?.let { x -> PollsSection(x.polls, mine = true) { list -> p = x.copy(polls = list) } }
             if (me.followers > 0) Text(t("محدش غيرك بيشوف عدد متابعينك.", "Only you see how many people follow you."), style = fine, color = l.soft, modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp))
             Text(t("ردودك المنشورة", "Your published answers"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 6.dp))
             if (error.isNotEmpty()) Column(Modifier.padding(horizontal = 22.dp)) { Err(error) }
@@ -436,6 +456,8 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
         }
     }
     if (editing) EditProfile(me, onClose = { editing = false }, onSave = { setMe(it); editing = false })
+    if (qr) QRSheet(me, onClose = { qr = false })
+    if (invite) InviteSheet(onClose = { invite = false })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -492,9 +514,11 @@ fun PersonScreen(handle: String, me: Me, onOpen: (String) -> Unit, onBack: () ->
                 },
                 top = {
                     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Link(t("رجوع", "Back"), onBack); Spacer(Modifier.weight(1f)); Link(t("شارك", "Share"), { shareText(context, "https://${BuildConfig.API_HOST}/${x.handle}") })
+                        Btn(t("رجوع", "Back"), onBack, small = true, line = true); Spacer(Modifier.weight(1f)); Btn(t("شارك", "Share"), { shareText(context, "https://${BuildConfig.API_HOST}/${x.handle}") }, small = true, line = true, icon = SHARE)
                     }
                 })
+            Column(Modifier.padding(horizontal = 22.dp)) { BadgesRow(x.badges) }
+            PollsSection(x.polls, mine = false) { list -> p = x.copy(polls = list) }
             if (x.paused) Text(t("${x.who.name} واقف استقبال الرسايل دلوقتي.", "${x.who.name} isn’t taking messages right now."), style = strong, modifier = Modifier.padding(22.dp))
             Text(t("ردوده", "Answers"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 6.dp))
             if (x.answers.isEmpty() && x.pinned == null) Empty("answers", t("لسه مانشرش ردود.", "No published answers yet."), t("ابعتله أول سؤال، يمكن يرد عليه وينشره.", "Send the first question. They might answer it here."))
@@ -525,7 +549,7 @@ fun AskSheet(p: Profile, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf<Boolean?>(null) }
-    var named by remember { mutableStateOf(false) }
+    var named by remember { mutableStateOf(p.namedOnly) }
     val max = Api.config?.optInt("maxMessage", 500)?.takeIf { it > 0 } ?: 500
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = l.paper, contentColor = l.ink, shape = RoundedCornerShape(0.dp)) {
         Column(Modifier.padding(horizontal = 22.dp).padding(bottom = 30.dp).imePadding()) {
@@ -541,7 +565,8 @@ fun AskSheet(p: Profile, onClose: () -> Unit) {
             Text(p.ask, style = big.copy(fontSize = 28.sp, lineHeight = 34.sp), modifier = Modifier.padding(vertical = 12.dp))
             Field(text, { text = it.take(max) }, hint = t("اكتب هنا…", "Write here…"), lines = 5)
             // Anonymous unless the asker chooses otherwise, one message at a time.
-            Row(Modifier.fillMaxWidth().padding(top = 10.dp).clickable(role = Role.Switch) { named = !named }, verticalAlignment = Alignment.CenterVertically) {
+            if (p.namedOnly) Text(t("${p.who.name} بيستقبل رسايل بأسماء بس، فاسمك هيظهر.", "${p.who.name} only takes messages with a name, so yours will show."), style = strong, modifier = Modifier.padding(top = 10.dp))
+            else Row(Modifier.fillMaxWidth().padding(top = 10.dp).clickable(role = Role.Switch) { named = !named }, verticalAlignment = Alignment.CenterVertically) {
                 Text(if (named) t("${p.who.name} هيشوف اسمك", "${p.who.name} will see your name") else t("ابعت باسمي بدل ما تبقى مجهول", "Send with my name instead"), style = strong, modifier = Modifier.weight(1f))
                 androidx.compose.material3.Switch(named, { named = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = l.btn, checkedThumbColor = l.btnInk))
             }

@@ -22,7 +22,7 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
     override suspend fun doWork(): Result {
         Api.init(applicationContext)
         if (Api.token == null) return Result.success()
-        val me = try { Api.me() } catch (e: Fail) { return if (e.code == "offline" || e.status >= 500) Result.retry() else Result.success() }
+        val me = try { Api.me(background = true) } catch (e: Fail) { return if (e.code == "offline" || e.status >= 500) Result.retry() else Result.success() }
         val seen = Api.store.getInt("seen", 0)
         val lastActivity = Api.store.getInt("seenActivity", 0)
         Api.store.edit().putInt("seen", me.unread).putInt("seenActivity", me.activity).apply()
@@ -32,10 +32,18 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         // Announcements from the TellMeToo team, to everyone or to this person.
         if (newsOn && me.notices > 0) runCatching {
             val last = Api.store.getLong("lastNotice", 0)
-            Api.call("GET", "/notices").optJSONArray("items").objects().filter { !it.optBoolean("seen") && it.getLong("id") > last }.take(3).forEach { n ->
+            Api.call("GET", "/notices", background = true).optJSONArray("items").objects().filter { !it.optBoolean("seen") && it.getLong("id") > last }.take(3).forEach { n ->
                 news(applicationContext, n.getLong("id"), n.optString("title").ifBlank { "TellMeToo" }, n.optString("text"), n.str("link"))
                 Api.store.edit().putLong("lastNotice", maxOf(Api.store.getLong("lastNotice", 0), n.getLong("id"))).apply()
             }
+        }
+        // In the evening, once, if today hasn't counted yet and there is a streak to lose.
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val day = java.time.LocalDate.now().toString()
+        if (streakOn && me.streak > 0 && !me.streakToday && hour in 19..22 && Api.store.getString("streakReminded", "") != day) {
+            Api.store.edit().putString("streakReminded", day).apply()
+            channel(applicationContext, "streak", t("أيامك ورا بعض", "Your streak"))
+            show(applicationContext, 3, "streak", t("متضيّعش ${num(me.streak.toLong())} يوم", "Keep your ${me.streak}-day streak"), t("رد على سؤال واحد النهارده عشان أيامك ورا بعض تكمل.", "Answer one question today to keep it going."), "/")
         }
         return Result.success()
     }
@@ -49,6 +57,8 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         val on get() = Api.store.getBoolean("notify", false)
         val activityOn get() = Api.store.getBoolean("notifyActivity", true)
         val newsOn get() = Api.store.getBoolean("notifyNews", true)
+        val streakOn get() = Api.store.getBoolean("notifyStreak", true)
+        fun setStreak(v: Boolean) = Api.store.edit().putBoolean("notifyStreak", v).apply()
         fun setActivity(v: Boolean) = Api.store.edit().putBoolean("notifyActivity", v).apply()
         fun setNews(v: Boolean) = Api.store.edit().putBoolean("notifyNews", v).apply()
 
