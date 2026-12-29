@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go } from './lib.mjs';
-import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art } from './parts.jsx';
+import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer } from './parts.jsx';
 
 const n = x => (x || 0).toLocaleString('en');
 const on = (c, k) => c?.[k] !== false;
@@ -45,13 +45,15 @@ export function Like({ a, onChange }) {
 export const Loading = ({ n = 3 }) => <div className="cards" aria-busy="true" aria-label={T('بيحمّل', 'Loading')}>{Array.from({ length: n }, (_, i) => <div key={i} className="card ghost"><span className="g-who" /><span className="g-slip" /><span className="g-line" /><span className="g-line short" /></div>)}</div>;
 
 export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone }) {
-  const p = who || a, [menu, setMenu] = useState(false);
+  const p = who || a, [menu, setMenu] = useState(false), [big, setBig] = useState(false);
   return <article className={'card' + (pinned ? ' pinned' : '')}>
     {pinned && <p className="pin-note"><Glyph d="pin" size={16} />{T('رد مثبّت', 'Pinned answer')}</p>}
     {!who && <A to={'/' + a.handle} className="card-who"><Face p={a} size={40} /><span><Who p={a} /><span className="when"><bdi dir="ltr">@{a.handle}</bdi> · {ago(a.at)}</span></span></A>}
+    {a.from && <A to={'/' + a.from.handle} className="asked-by"><Face p={a.from} size={20} /><span>{T('سؤال من ', 'Asked by ')}<Who p={a.from} className="" /></span></A>}
     <p dir="auto" className={'slip t-' + (theme || a.theme || 'yellow')}>{a.text}</p>
     {a.reply && <p dir="auto" className="reply">{a.reply}</p>}
-    {a.pic && <img src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} loading="lazy" />}
+    {a.pic && <button className="pic" onClick={() => setBig(true)} aria-label={T('كبّر الصورة', 'Open the picture')}><img src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} loading="lazy" /></button>}
+    {big && <Viewer src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} onClose={() => setBig(false)} />}
     <div className="card-foot"><Like a={a} onChange={onChange} />{who && <span className="when">{ago(a.at)}</span>}<span className="grow" />
       <button className="icon" onClick={() => share(answerLink(a.id), T(`رد من ${p.name}`, `A reply from ${p.name}`))} aria-label={T('شارك الرد', 'Share this answer')}><Glyph d="share" size={21} /></button>
       <button className="icon" onClick={() => setMenu(true)} aria-label={T('اختيارات تانية', 'More options')}><Glyph d="more" size={21} /></button></div>

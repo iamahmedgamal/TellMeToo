@@ -115,7 +115,7 @@ fun Ghosts(n: Int = 3) {
     val pulse by rememberInfiniteTransition(label = "ghost").animateFloat(1f, .45f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "ghost")
     Column(Modifier.alpha(pulse).semantics { contentDescription = t("بيحمّل", "Loading") }) {
         repeat(n) {
-            HorizontalDivider(color = l.ink, thickness = 1.dp)
+            HorizontalDivider(color = l.rule, thickness = 1.dp)
             Column(Modifier.padding(horizontal = 22.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.size(150.dp, 40.dp).clip(RoundedCornerShape(4.dp)).background(l.off))
                 Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(4.dp)).background(l.off))
@@ -151,7 +151,7 @@ fun AnswerMenu(a: Answer, mine: Boolean, pinned: Boolean, onOpen: ((Long) -> Uni
     var done by remember { mutableStateOf("") }
     fun run(f: suspend () -> Unit, note: String) = scope.launch { busy = true; error = ""; try { f(); done = note } catch (e: Fail) { error = why(e) } finally { busy = false } }
     @Composable fun Choice(label: String, red: Boolean = false, onClick: () -> Unit) {
-        HorizontalDivider(color = l.ink, thickness = 1.dp)
+        HorizontalDivider(color = l.rule, thickness = 1.dp)
         Text(label, style = strong, color = if (red) l.red else l.ink, modifier = Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = onClick).padding(vertical = 14.dp))
     }
     Sheet(onClose) {
@@ -185,7 +185,7 @@ fun AnswerMenu(a: Answer, mine: Boolean, pinned: Boolean, onOpen: ((Long) -> Uni
                     }
                     Choice(t("شيله من صفحتك", "Take off your page"), red = true) { step = "hide" }
                 } else Choice(t("بلّغ عن الرد", "Report this answer"), red = true) { step = "report" }
-                HorizontalDivider(color = l.ink, thickness = 1.dp)
+                HorizontalDivider(color = l.rule, thickness = 1.dp)
             }
         }
     }
@@ -213,7 +213,7 @@ fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onBack
                 t("لما حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.", "When someone likes your answers or follows you, it shows here. Nobody sees who liked or who follows."))
         }
         items(list.orEmpty(), key = { it.kind + it.at + (it.id ?: 0) }) { h ->
-            HorizontalDivider(color = l.ink, thickness = 1.dp)
+            HorizontalDivider(color = l.rule, thickness = 1.dp)
             val line = if (h.kind == "follow") (if (h.n == 1) t("حد جديد بدأ يتابعك", "Someone new followed you") else t("${num(h.n.toLong())} ناس جداد بدأوا يتابعوك", "${num(h.n.toLong())} new people followed you"))
                 else (if (h.n == 1) t("حد عمل لايك على ردك", "Someone liked your answer") else t("${num(h.n.toLong())} عملوا لايك على ردك", "${num(h.n.toLong())} people liked your answer"))
             Row(Modifier.fillMaxWidth().animateItem().background(if (h.new) Brush.horizontalGradient(listOf(l.c.copy(alpha = .28f), Color.Transparent)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
@@ -230,7 +230,7 @@ fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onBack
             }
         }
         item {
-            if (!list.isNullOrEmpty()) { HorizontalDivider(color = l.ink, thickness = 1.dp); Text(t("محدش غيرك بيشوف النشاط ده، ومحدش بيعرف مين عمل لايك.", "Only you see this, and nobody sees who liked."), style = fine, color = l.soft, modifier = Modifier.padding(22.dp)) }
+            if (!list.isNullOrEmpty()) { HorizontalDivider(color = l.rule, thickness = 1.dp); Text(t("محدش غيرك بيشوف النشاط ده، ومحدش بيعرف مين عمل لايك.", "Only you see this, and nobody sees who liked."), style = fine, color = l.soft, modifier = Modifier.padding(22.dp)) }
             Spacer(Modifier.height(30.dp))
         }
     }
@@ -253,9 +253,9 @@ fun AnswerScreen(id: Long, onOpen: (String) -> Unit, onBack: () -> Unit) {
             val x = a
             if (x == null && error.isEmpty()) Ghosts(1)
             if (x != null) {
-                HorizontalDivider(color = l.ink, thickness = 1.dp)
+                HorizontalDivider(color = l.rule, thickness = 1.dp)
                 AnswerCard(x.first, true, onOpen, { y -> a = y to x.second }, mine = x.second, onAlone = null, onGone = { error = t("الرد اتشال من صفحتك.", "Taken off your page.") })
-                HorizontalDivider(color = l.ink, thickness = 1.dp)
+                HorizontalDivider(color = l.rule, thickness = 1.dp)
                 if (!x.second) Column(Modifier.padding(22.dp).fillMaxWidth().background(COLORS[x.first.theme] ?: Yellow).border(2.dp, Color.Black).padding(18.dp)) {
                     Text(t("عندك سؤال لـ ${x.first.who.name}؟", "Got a question for ${x.first.who.name}?"), style = strong, color = Color.Black)
                     Text(t("ابعتله من غير ما يعرف إنت مين.", "Ask without them knowing who you are."), color = Color.Black, modifier = Modifier.padding(bottom = 12.dp))

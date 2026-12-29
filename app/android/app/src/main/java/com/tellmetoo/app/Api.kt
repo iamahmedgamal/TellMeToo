@@ -38,11 +38,13 @@ data class Me(
 data class Message(
     val id: Long, val text: String, val read: Boolean, val at: Long,
     val reply: String?, val public: Boolean, val filtered: Boolean, val pic: String? = null,
+    val star: Boolean = false, val from: Person? = null,
 ) {
     companion object {
         fun of(j: JSONObject) = Message(
             j.getLong("id"), j.getString("text"), j.optBoolean("read"), j.getLong("at"),
             j.str("reply"), j.optBoolean("public"), j.optBoolean("filtered"), j.str("pic"),
+            j.optBoolean("star"), j.optJSONObject("from")?.let { Person.of(it) },
         )
     }
 }
@@ -51,9 +53,9 @@ data class Message(
 data class Person(val handle: String, val name: String, val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false) {
     companion object { fun of(j: JSONObject) = Person(j.getString("handle"), j.getString("name"), j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus")) }
 }
-data class Answer(val id: Long, val who: Person, val text: String, val reply: String, val pic: String?, val at: Long, val likes: Int = 0, val liked: Boolean = false, val theme: String = "yellow") {
+data class Answer(val id: Long, val who: Person, val text: String, val reply: String, val pic: String?, val at: Long, val likes: Int = 0, val liked: Boolean = false, val theme: String = "yellow", val from: Person? = null) {
     val handle get() = who.handle
-    companion object { fun of(x: JSONObject, who: Person = Person.of(x), theme: String = x.optString("theme", "yellow")) = Answer(x.getLong("id"), who, x.getString("text"), x.optString("reply"), x.str("pic"), x.getLong("at"), x.optInt("likes"), x.optBoolean("liked"), theme) }
+    companion object { fun of(x: JSONObject, who: Person = Person.of(x), theme: String = x.optString("theme", "yellow")) = Answer(x.getLong("id"), who, x.getString("text"), x.optString("reply"), x.str("pic"), x.getLong("at"), x.optInt("likes"), x.optBoolean("liked"), theme, x.optJSONObject("from")?.let { Person.of(it) }) }
 }
 /** Someone to follow, as Explore and search list them. */
 data class Somebody(val who: Person, val bio: String, val theme: String, val following: Boolean, val featured: Boolean) {
@@ -84,7 +86,7 @@ data class Happening(val kind: String, val n: Int, val at: Long, val id: Long?, 
 }
 data class Followed(val who: Person, val prompt: String) { val handle get() = who.handle }
 
-data class Page(val items: List<Message>, val next: Long?, val filtered: Int)
+data class Page(val items: List<Message>, val next: Long?, val filtered: Int, val starred: Int = 0)
 
 fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotEmpty() }
 fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { getString(it) }
@@ -138,7 +140,7 @@ object Api {
     suspend fun messages(box: String, before: Long? = null): Page {
         val j = call("GET", "/messages?box=$box" + (before?.let { "&before=$it" } ?: ""))
         val items = j.getJSONArray("items")
-        return Page(List(items.length()) { Message.of(items.getJSONObject(it)) }, if (j.isNull("next")) null else j.getLong("next"), j.optInt("filtered"))
+        return Page(List(items.length()) { Message.of(items.getJSONObject(it)) }, if (j.isNull("next")) null else j.getLong("next"), j.optInt("filtered"), j.optInt("starred"))
     }
     /** Returns the changed message, or null when it no longer exists (deleted, blocked, reported). */
     suspend fun act(id: Long, action: String, body: JSONObject = JSONObject()): Message? =
@@ -171,9 +173,9 @@ object Api {
     }
     suspend fun search(q: String) = call("GET", "/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")).optJSONArray("items").objects().map { Somebody.of(it) }
     /** Writes to someone without a name. The device id lets the owner block a sender without learning who it is. */
-    suspend fun ask(handle: String, text: String): Boolean {
+    suspend fun ask(handle: String, text: String, named: Boolean = false): Boolean {
         val receipt = randomId()
-        val r = call("POST", "/p/$handle", JSONObject().put("text", text).put("receipt", receipt), device = device())
+        val r = call("POST", "/p/$handle", JSONObject().put("text", text).put("receipt", receipt).apply { if (named) put("named", true) }, device = device())
         store.edit().putString("sent", (store.getString("sent", "")!!.split(',').filter { it.isNotEmpty() }.takeLast(49) + "$handle:$receipt").joinToString(",")).apply()
         return r.optBoolean("care")
     }

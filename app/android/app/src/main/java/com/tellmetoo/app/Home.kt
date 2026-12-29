@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -73,16 +74,23 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                             Text(t("تحب نبّهك لما توصل رسالة؟ ", "Want to know when a message arrives? "), modifier = Modifier.weight(1f, fill = false))
                             Link(t("شغّل الإشعارات", "Turn on notifications"), { bellOn() })
                         }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (box == "inbox") t("رسايلك", "Your messages") else t("المتفلتر", "Filtered"), style = big.copy(fontSize = 30.sp))
-                            if ((page?.filtered ?: 0) > 0 || box == "filtered") Link(
-                                if (box == "inbox") t("المتفلتر (${num(page!!.filtered.toLong())})", "Filtered (${page!!.filtered})") else t("رجوع لرسايلك", "Back to messages"),
-                                { box = if (box == "inbox") "filtered" else "inbox" })
+                        Text(t("رسايلك", "Your messages"), style = big.copy(fontSize = 30.sp))
+                        // All, starred, filtered: one row of chips, like Explore.
+                        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val counts = mapOf("starred" to (page?.starred ?: 0), "filtered" to (page?.filtered ?: 0))
+                            for ((k, label) in listOf("inbox" to t("الكل", "All"), "starred" to t("بنجمة", "Starred"), "filtered" to t("المتفلتر", "Filtered"))) {
+                                val on = box == k
+                                val n = counts[k] ?: 0
+                                Text(label + if (n > 0) " ${num(n.toLong())}" else "", style = strong, color = if (on) l.btnInk else l.ink,
+                                    modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(if (on) l.btn else Color.Transparent)
+                                        .border(2.dp, if (on) l.btn else l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.Tab) { box = k }.padding(horizontal = 14.dp, vertical = 6.dp))
+                            }
                         }
                         if (box == "filtered") Text(t("شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد ٣٠ يوم.", "Insults, links, numbers and words you chose to hide. Deleted after 30 days."), style = fine, color = l.soft)
                         if (error.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Err(error); Spacer(Modifier.width(10.dp)); Link(t("حمّل تاني", "Reload"), { scope.launch { load() } }) }
                         if (page != null && page!!.items.isEmpty()) Text(
                             if (box == "inbox") t("لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.", "No messages yet. Put your link in your story or bio, and the first one will show up here.")
+                            else if (box == "starred") t("حط نجمة على الرسايل اللي عايز ترجعلها، هتلاقيها هنا.", "Star the messages you want to come back to and they’ll be here.")
                             else t("مفيش حاجة هنا.", "Nothing here."), modifier = Modifier.padding(vertical = 20.dp))
                         Spacer(Modifier.height(10.dp))
                     }
@@ -92,10 +100,12 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                         open = m.id
                         if (!m.read) scope.launch { runCatching { Api.act(m.id, "read") }.getOrNull()?.let { change(m.id, it) } }
                     }) {
-                        HorizontalDivider(color = l.ink, thickness = 1.dp)
+                        HorizontalDivider(color = l.rule, thickness = 1.dp)
                         Column(Modifier.padding(horizontal = 22.dp, vertical = 14.dp)) {
+                            m.from?.let { f -> Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Face(f, 22.dp); Who(f, style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) } }
                             Text(m.text, style = if (m.read) bodyStyle else strong, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (m.star) Text("★ ", style = fine, color = Color(0xFFE0A800))
                                 if (!m.read) Text(t("جديدة", "New"), style = fine, color = Color.Black, modifier = Modifier.background(Yellow).padding(horizontal = 7.dp))
                                 Text((if (!m.read) " " else "") + ago(m.at) + (if (m.reply != null) t("، اتردّ عليها", ", replied") else ""), style = fine, color = l.soft)
                             }
@@ -103,7 +113,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                     }
                 }
                 item {
-                    if (page?.items?.isNotEmpty() == true) HorizontalDivider(color = l.ink, thickness = 1.dp)
+                    if (page?.items?.isNotEmpty() == true) HorizontalDivider(color = l.rule, thickness = 1.dp)
                     if (page?.next != null) Btn(t("رسايل أقدم", "Older messages"), { scope.launch { load(true) } }, line = true, wide = true, modifier = Modifier.padding(22.dp))
                     Spacer(Modifier.height(40.dp))
                 }
@@ -115,7 +125,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
     page?.items?.find { it.id == open }?.let { m ->
         MessageSheet(m, me, onClose = { open = null }, onChange = { x ->
             change(m.id, x)
-            if (x == null || x.filtered != m.filtered) { open = null; if (m.filtered) scope.launch { load() } }
+            if (x == null || x.filtered != m.filtered || (box == "starred" && !x.star)) { open = null; scope.launch { load() } }
         })
     }
     if (editing) QuestionSheet(me, onClose = { editing = false }, onSave = { setMe(it); editing = false })
@@ -147,7 +157,7 @@ private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: 
             }
             val set = Api.config?.optJSONObject("question")
             val daily = if (set != null) t(set.optString("ar").ifEmpty { set.optString("en") }, set.optString("en").ifEmpty { set.optString("ar") }) else today().let { t(it.first, it.second) }
-            if (me.prompt != daily) Column(Modifier.padding(top = 14.dp).fillMaxWidth().border(2.dp, l.posterText, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            if (me.prompt != daily) Column(Modifier.padding(top = 14.dp).fillMaxWidth().border(2.dp, if (l.dark) l.edge else l.posterText, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(t("سؤال النهارده من TellMeToo", "Today’s question from TellMeToo"), style = fine)
                 Text(daily, style = strong)
                 Link(t("خليه سؤالي", "Use it"), { scope.launch { try { setMe(Api.update("prompt" to daily)); onNote(t("بقى سؤالك", "It’s your question now")) } catch (e: Fail) { onNote(why(e)) } } })
@@ -219,6 +229,7 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
     }
     Sheet(onClose) {
         Text(t("وصلتك ${ago(m.at)}", "Received ${ago(m.at)}"), style = fine, color = l.soft)
+        m.from?.let { f -> Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Face(f, 32.dp); Text(t("من ", "From "), style = strong); Who(f) } }
         Text(m.text, style = big.copy(fontSize = 30.sp, lineHeight = 39.sp),
             color = if (l.dark) l.c else l.ink, modifier = Modifier.padding(vertical = 12.dp))
         if (writing) {
@@ -247,8 +258,9 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
             }
         }
         if (error.isNotEmpty()) Err(error)
-        HorizontalDivider(color = l.ink, thickness = 1.dp, modifier = Modifier.padding(top = 18.dp))
+        HorizontalDivider(color = l.rule, thickness = 1.dp, modifier = Modifier.padding(top = 18.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Link(if (m.star) t("شيل النجمة", "Unstar") else t("حط نجمة", "Star"), { act(if (m.star) "unstar" else "star") })
             if (m.filtered) Link(t("انقلها لرسايلك", "Move to messages"), { act("keep") })
             Link(t("امسح", "Delete"), { more = "delete" })
             Link(t("احظر", "Block"), { more = "block" })
@@ -261,7 +273,7 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
             "report" -> {
                 Text(t("هنراجع الرسالة، وهتختفي من عندك واللي بعتها هيتحظر. إيه المشكلة؟", "We’ll review it. It disappears from your inbox and the sender is blocked. What’s wrong with it?"), modifier = Modifier.padding(vertical = 8.dp))
                 REASONS.forEach { (k, v) ->
-                    HorizontalDivider(color = l.ink, thickness = 1.dp)
+                    HorizontalDivider(color = l.rule, thickness = 1.dp)
                     Text(t(v.first, v.second), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(enabled = !busy, role = Role.Button) { act("report", JSONObject().put("reason", k)) }.wrapContentHeight(Alignment.CenterVertically))
                 }
             }
@@ -274,29 +286,27 @@ private fun Sure(q: String, yes: String, enabled: Boolean, go: () -> Unit) {
     Column(Modifier.padding(vertical = 10.dp)) { Text(q, modifier = Modifier.padding(bottom = 10.dp)); Btn(yes, go, enabled = enabled, danger = true) }
 }
 
-private val IDEAS = listOf(
-    "إيه أول حاجة تيجي في بالك لما تسمع اسمي؟" to "What’s the first thing you think of when you hear my name?",
-    "قولّي حاجة عمرك ما قلتهالي" to "Tell me something you’ve never told me",
-    "اسألني أي حاجة وهرد" to "Ask me anything, I’ll answer",
-    "إيه أكتر حاجة بتضايقك فيا؟" to "What annoys you most about me?",
-)
 
 @Composable
 private fun QuestionSheet(me: Me, onClose: () -> Unit, onSave: (Me) -> Unit) {
     val l = look
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(me.prompt) }
+    var theme by remember { mutableStateOf(me.theme) }
     var error by remember { mutableStateOf("") }
+    val allowed = Api.config?.optJSONArray("themes")?.strings()
     Sheet(onClose) {
         Text(t("السؤال اللي الناس هتشوفه", "The question people will see"), style = big.copy(fontSize = 28.sp), modifier = Modifier.padding(bottom = 12.dp))
         Field(text, { text = it.replace("\n", " ").take(100) }, lines = 2)
-        Column(Modifier.padding(vertical = 12.dp)) {
-            IDEAS.forEach { i ->
-                HorizontalDivider(color = l.ink, thickness = 1.dp)
-                Text(t(i.first, i.second), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(role = Role.Button) { text = t(i.first, i.second) }.wrapContentHeight(Alignment.CenterVertically))
+        Text(t("أو اختار كارت جاهز", "Or pick a ready card"), style = strong, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        GAMES.filter { allowed == null || it.theme in allowed }.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { g -> GameCard(g, text == t(g.ask.first, g.ask.second), Modifier.weight(1f)) { text = t(g.ask.first, g.ask.second); theme = g.theme } }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        if (theme != me.theme) Text(t("الكارت ده هيغيّر لون صفحتك كمان.", "This card changes your page colour too."), style = fine, color = l.soft)
         if (error.isNotEmpty()) Err(error)
-        Btn(t("احفظ السؤال", "Save question"), { scope.launch { try { onSave(Api.update("prompt" to text.trim())) } catch (e: Fail) { error = why(e) } } }, wide = true)
+        Btn(t("احفظ السؤال", "Save question"), { scope.launch { try { onSave(if (theme != me.theme) Api.update("prompt" to text.trim(), "theme" to theme) else Api.update("prompt" to text.trim())) } catch (e: Fail) { error = why(e) } } }, wide = true, modifier = Modifier.padding(top = 8.dp))
     }
 }
