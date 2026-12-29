@@ -161,12 +161,13 @@ object Api {
     suspend fun search(q: String) = call("GET", "/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")).optJSONArray("items").objects().map { Somebody.of(it) }
     /** Writes to someone without a name. The device id lets the owner block a sender without learning who it is. */
     suspend fun ask(handle: String, text: String): Boolean {
-        val device = store.getString("device", null) ?: randomId().also { store.edit().putString("device", it).apply() }
         val receipt = randomId()
-        val r = call("POST", "/p/$handle", JSONObject().put("text", text).put("receipt", receipt), device = device)
+        val r = call("POST", "/p/$handle", JSONObject().put("text", text).put("receipt", receipt), device = device())
         store.edit().putString("sent", (store.getString("sent", "")!!.split(',').filter { it.isNotEmpty() }.takeLast(49) + "$handle:$receipt").joinToString(",")).apply()
         return r.optBoolean("care")
     }
+    /** This phone's own random id. Staff see when several accounts sign in from one phone; the server hashes it apart from message senders. */
+    fun device(): String = store.getString("device", null) ?: randomId().also { store.edit().putString("device", it).apply() }
     private fun randomId(): String = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }.let { android.util.Base64.encodeToString(it, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP) }
     suspend fun understood(id: Long) { call("POST", "/me/warning/$id") }
     /** Sends a picture already shrunk by [Pics.shrink]. A profile picture returns the new [Me]; a reply picture returns its id. */

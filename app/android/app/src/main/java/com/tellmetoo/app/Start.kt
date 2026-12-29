@@ -42,7 +42,7 @@ fun Start(onIn: (Me) -> Unit) {
         busy = true; error = ""
         try {
             val g = signInWithGoogle(context as Activity)
-            val r = Api.call("POST", "/login", JSONObject().put("idToken", g.idToken).put("client", "android"))
+            val r = Api.call("POST", "/login", JSONObject().put("idToken", g.idToken).put("client", "android"), device = Api.device())
             if (r.optBoolean("isNew")) google = g
             else { Api.token = r.getString("token"); onIn(Me.of(r.getJSONObject("me"))) }
         } catch (e: Fail) { error = why(e) } finally { busy = false }
@@ -110,7 +110,7 @@ private fun Signup(g: Google, onIn: (Me) -> Unit) {
         busy = true; error = ""
         try {
             val r = Api.call("POST", "/signup", JSONObject().put("idToken", g.idToken).put("handle", handle).put("name", name.trim())
-                .put("birthYear", year.toInt()).put("terms", terms).put("client", "android"))
+                .put("birthYear", year.toInt()).put("terms", terms).put("client", "android"), device = Api.device())
             Api.token = r.getString("token"); onIn(Me.of(r.getJSONObject("me")))
         } catch (e: Fail) { error = why(e) } finally { busy = false }
     }

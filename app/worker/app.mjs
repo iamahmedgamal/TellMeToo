@@ -507,6 +507,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         const prints = (env.ANDROID_CERT_SHA256 || '').split(',').map(s => s.trim().toUpperCase()).filter(s => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(s));
         return json(prints.length ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.tellmetoo.app', sha256_cert_fingerprints: prints } }] : [], 200, { 'Cache-Control': 'max-age=3600' });
       }
+      // Pages move to the short public address; the API stays reachable on the old one for app builds that still use it.
+      if (env.PUBLIC_HOST && url.hostname !== env.PUBLIC_HOST && url.hostname.endsWith('.workers.dev') && !url.pathname.startsWith('/api/') && ['GET', 'HEAD'].includes(req.method))
+        return Response.redirect(`https://${env.PUBLIC_HOST}${url.pathname}${url.search}`, 301);
       if ((x = url.pathname.match(/^\/api\/pic\/([\w-]{22})$/)) && req.method === 'GET') return serve(env, x[1], SECURITY);
       if (now() - cleaned > HOUR) { cleaned = now(); ctx?.waitUntil?.(handler.scheduled(null, env).catch(() => {})); }
       if (!url.pathname.startsWith('/api/')) {
