@@ -29,7 +29,7 @@ export function Landing({ onIn }) {
       <label className="check"><input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} /><span>{T('موافق على', 'I agree to the')} <a href="/terms" target="_blank">{T('القواعد', 'rules')}</a> {T('و', 'and')}<a href="/privacy" target="_blank">{T('الخصوصية', ' privacy policy')}</a></span></label>
       {error && <Err>{error}</Err>}<button className="btn wide" disabled={busy || free !== 'yes' || !name.trim() || year.length !== 4 || !terms}>{T('اعمل اللينك', 'Create my link')}</button></form></main></div>;
   return <div className="landing-page"><div className="poster t-yellow landing" id="top">
-    <header className="top"><Logo height={34} /><LangSwitch /></header>
+    <header className="top"><Logo height={34} /><span className="top-end">{!inAppBrowser && <button className="btn small line" onClick={enter} disabled={busy}>{T('عندي حساب، ادخل', 'I have an account')}</button>}<LangSwitch /></span></header>
     <div className="ask"><h1 className="huge" dir="auto">{head ? T(head.ar || head.en, head.en || head.ar) : T('خلّي الناس تقولك اللي مش هتقوله في وشك', 'Let people tell you what they won’t say to your face')}</h1>
       <p>{T('اعمل لينك وحطه في الستوري. اللي يفتحه يكتبلك من غير اسم ومن غير حساب، وإنت ترد عليه أو تنشر الرد.', 'Make a link and put it in your story. Anyone who opens it can write to you with no name and no account. Reply privately, or publish your answer.')}</p></div>
     <main className="paper">{field}{error && <Err>{error}</Err>}
