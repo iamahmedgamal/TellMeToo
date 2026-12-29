@@ -2,6 +2,8 @@ import { createFirebaseVerifier } from './firebase-id-token.mjs';
 import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
 import { notify, validEndpoint } from './push.mjs';
+import { desk, logDecision, settings } from './desk.mjs';
+import { about, ban, manyReports, pauseNetwork, stopped, strike, trace } from './sender.mjs';
 
 const MINUTE = 60, HOUR = 3600, DAY = 86400;
 const SESSION_TTL = 60 * DAY, PAGE = 20;
@@ -110,6 +112,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       need(Number.isInteger(born) && born > 1900 && born <= year, 400, 'bad_year'); need(year - born > 18, 403, 'too_young');
       need(b.terms === true, 400, 'terms_required');
       need(!await this.q('SELECT 1 FROM users WHERE fuid=?', fuid).first(), 409, 'has_account');
+      need((await settings(this.env)).signups, 403, 'signups_closed');
       need(await this.freeHandle(handle), 409, 'handle_taken');
       const u = { id: crypto.randomUUID(), handle, name, prompt: '', theme: 'yellow', paused: 0 };
       try { await this.q('INSERT INTO users(id,fuid,handle,name,created) VALUES(?,?,?,?,?)', u.id, fuid, handle, name, now()).run(); }
@@ -171,19 +174,22 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const receipt = await this.keys.hash('receipt', b.receipt);
       if (await this.q('SELECT 1 FROM messages WHERE receipt=?', receipt).first()) return { ok: true }; // a retry of a send that already landed
       need(!u.paused, 403, 'paused');
+      const app = await settings(this.env); need(app.sending, 403, 'sending_closed');
       const sender = await this.device();
       // Mobile carriers put thousands of people behind one address, so the
       // per-network limit is loose and the per-device one does the real work.
       await this.limit('send-device', sender + u.id, 5, 10 * MINUTE);
       await this.limit('send-day', sender, 60, DAY);
       await this.limit('send-net', this.net() + u.id, 60, 10 * MINUTE);
-      need(!await this.q('SELECT 1 FROM bans WHERE key=?', sender).first(), 403, 'suspended');
-      const verdict = screen(text); need(verdict.action !== 'block', 422, 'not_allowed');
+      need(!await stopped(this, sender), 403, 'suspended');
+      const verdict = screen(text);
+      if (verdict.action === 'block') await strike(this, sender);
+      need(verdict.action !== 'block' && !matchesHidden(text, app.blockWords), 422, 'not_allowed');
       // Someone who was blocked is not told so.
       if (await this.q('SELECT 1 FROM blocks WHERE uid=? AND sender=?', u.id, sender).first()) return { ok: true };
-      const box = verdict.action === 'filter' || matchesHidden(text, await this.words(u)) ? 'filtered' : 'inbox';
-      await this.q('INSERT INTO messages(uid,body,sender,receipt,box,created) VALUES(?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING',
-        u.id, await this.keys.seal(text, 'msg:' + u.id), sender, receipt, box, now()).run();
+      const box = verdict.action === 'filter' || matchesHidden(text, app.filterWords) || matchesHidden(text, await this.words(u)) ? 'filtered' : 'inbox';
+      await this.q('INSERT INTO messages(uid,body,sender,receipt,box,created,trace) VALUES(?,?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING',
+        u.id, await this.keys.seal(text, 'msg:' + u.id), sender, receipt, box, now(), await this.keys.seal(JSON.stringify(trace(this.req)), 'trace:' + u.id)).run();
       if (box === 'inbox') this.ctx?.waitUntil?.(notify(this.env, u.id, this.url.origin, pushFetcher));
       return { ok: true, care: verdict.action === 'care' || undefined };
     }
@@ -226,8 +232,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         need(REASONS.includes(b.reason), 400, 'bad_reason'); await this.limit('report', u.id, 50, DAY);
         const text = await this.keys.open(m.body, 'msg:' + u.id);
         await this.env.DB.batch([
-          this.q("INSERT INTO reports(kind,uid,message_id,sender,reason,body,created) VALUES('message',?,?,?,?,?,?)", u.id, m.id, m.sender, b.reason, await this.keys.seal(text, 'report:' + u.id), now()),
+          this.q("INSERT INTO reports(kind,uid,message_id,sender,reason,body,created,trace) VALUES('message',?,?,?,?,?,?,?)", u.id, m.id, m.sender, b.reason, await this.keys.seal(text, 'report:' + u.id), now(), m.trace ? new Uint8Array(m.trace) : null),
           this.q('INSERT OR IGNORE INTO blocks VALUES(?,?,?)', u.id, m.sender, now()), this.q('DELETE FROM messages WHERE id=?', m.id)]);
+        await manyReports(this, m.sender);
       }
       const after = await this.q('SELECT * FROM messages WHERE id=?', m.id).first(); return after ? this.message(after) : { ok: true };
     }
@@ -243,12 +250,13 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       need(['dismiss', 'ban'].includes(b.decision), 400, 'bad_value');
       const r = await this.q("SELECT * FROM reports WHERE id=? AND status='open'", Number(id)).first(); need(r, 404, 'not_found');
       const todo = [this.q("UPDATE reports SET status='closed',decision=?,closed=? WHERE id=?", b.decision, now(), r.id)];
-      if (b.decision === 'ban' && r.kind === 'message') todo.push(this.q('INSERT OR IGNORE INTO bans VALUES(?,?)', r.sender, now()));
+      if (b.decision === 'ban' && r.kind === 'message') todo.push(ban(this, r.sender), ...(b.network === true && r.trace ? await pauseNetwork(this, r.trace, r.uid) : []));
       if (b.decision === 'ban' && r.kind === 'page') {
         const t = await this.q('SELECT fuid FROM users WHERE id=?', r.uid).first();
-        if (t) todo.push(this.q('INSERT OR IGNORE INTO bans VALUES(?,?)', await this.keys.hash('fuid', t.fuid), now()),
+        if (t) todo.push(this.q("INSERT OR IGNORE INTO bans(key,created,kind) VALUES(?,?,'account')", await this.keys.hash('fuid', t.fuid), now()),
           this.q("UPDATE users SET status='suspended' WHERE id=?", r.uid), this.q('DELETE FROM sessions WHERE uid=?', r.uid));
       }
+      if (this.staffId) todo.push(logDecision(this, r, b.decision, (await this.q('SELECT handle FROM users WHERE id=?', r.uid).first())?.handle));
       await this.env.DB.batch(todo); return { ok: true };
     }
 
@@ -257,7 +265,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       await this.limit('desk', this.net(), 600, HOUR);
       const token = (this.req.headers.get('Authorization') || '').match(/^Bearer ([\w.-]+)$/)?.[1]; need(token, 401, 'sign_in');
       let who; try { who = await deskVerifier(this.env)(token); } catch (e) { throw new Fail(e.code === 'keys-unavailable' ? 503 : 401, e.code === 'keys-unavailable' ? 'try_later' : 'sign_in'); }
-      need((this.env.DESK_UIDS || '').split(',').map(s => s.trim()).filter(Boolean).includes(who.uid), 403, 'not_staff');
+      need((this.env.DESK_UIDS || '').split(',').map(s => s.trim()).filter(Boolean).includes(who.uid), 403, 'not_staff'); this.staffId = who.uid;
     }
     async summary() {
       // Counting scans whole tables, so the numbers are kept for a minute.
@@ -272,23 +280,25 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
     async deskReports() {
       const open = this.url.searchParams.get('status') !== 'closed', p = this.url.searchParams;
-      const cursor = Number(p.get('cursor') || p.get('before')) || (open ? 0 : Number.MAX_SAFE_INTEGER), reason = p.get('reason');
+      const cursor = Number(p.get('cursor') || p.get('before')) || (open ? 0 : Number.MAX_SAFE_INTEGER), reason = p.get('reason'), uid = p.get('uid');
       need(!reason || REASONS.includes(reason), 400, 'bad_reason');
       // Open reports come oldest first, so the longest-waiting gets seen; closed ones newest first.
-      const { results } = await this.q(`SELECT r.*,u.handle,u.status AS ustatus FROM reports r LEFT JOIN users u ON u.id=r.uid WHERE r.status=? AND r.id${open ? '>' : '<'}? AND (?3 IS NULL OR r.reason=?3) ORDER BY r.id ${open ? 'ASC' : 'DESC'} LIMIT 51`,
-        open ? 'open' : 'closed', cursor, reason || null).all();
+      const { results } = await this.q(`SELECT r.*,u.handle,u.status AS ustatus FROM reports r LEFT JOIN users u ON u.id=r.uid WHERE r.status=? AND r.id${open ? '>' : '<'}? AND (?3 IS NULL OR r.reason=?3) AND (?4 IS NULL OR r.uid=?4) ORDER BY r.id ${open ? 'ASC' : 'DESC'} LIMIT 51`,
+        open ? 'open' : 'closed', cursor, reason || null, uid || null).all();
       const rows = results.slice(0, 50);
       const items = await Promise.all(rows.map(async r => {
         const shown = await this.keys.open(r.body, 'report:' + r.uid), page = r.kind === 'page' ? JSON.parse(shown || '{}') : null;
         return { id: r.id, kind: r.kind, reason: r.reason, at: r.created, handle: r.handle ?? null, suspended: r.ustatus === 'suspended',
-          text: page ? null : shown, name: page?.name ?? null, prompt: page?.prompt ?? null, decision: r.decision ?? null, closed: r.closed ?? null };
+          text: page ? null : shown, name: page?.name ?? null, prompt: page?.prompt ?? null, decision: r.decision ?? null, closed: r.closed ?? null, sender: page ? null : await about(this, r) };
       }));
       return { items, next: results.length > 50 ? rows.at(-1).id : null };
     }
 
+    async publicSettings() { const { notice, signups, sending } = await settings(this.env); return { notice, signups, sending }; }
+
     async route() {
       const m = this.req.method, p = this.url.pathname.slice(4); let x;
-      if (m === 'GET' && p === '/config') return { firebase: { projectId: this.env.FIREBASE_PROJECT_ID, apiKey: this.env.FIREBASE_API_KEY, appId: this.env.FIREBASE_APP_ID, authDomain: this.env.FIREBASE_PROJECT_ID + '.firebaseapp.com' }, push: this.env.VAPID_PUBLIC || null, contact: this.env.CONTACT_EMAIL || null };
+      if (m === 'GET' && p === '/config') return { firebase: { projectId: this.env.FIREBASE_PROJECT_ID, apiKey: this.env.FIREBASE_API_KEY, appId: this.env.FIREBASE_APP_ID, authDomain: this.env.FIREBASE_PROJECT_ID + '.firebaseapp.com' }, push: this.env.VAPID_PUBLIC || null, contact: this.env.CONTACT_EMAIL || null, ...await this.publicSettings() };
       if (m === 'GET' && (x = p.match(/^\/handle\/([^/]+)$/))) { await this.limit('handle', this.net(), 200, HOUR); return { free: await this.freeHandle(cleanHandle(x[1])) }; }
       if (m === 'GET' && (x = p.match(/^\/p\/([\w.]+)$/))) return this.publicPage(x[1]);
       if (m === 'GET' && (x = p.match(/^\/r\/([\w-]{43})$/))) return this.receipt(x[1]);
@@ -297,7 +307,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         if (m === 'GET' && p === '/desk/summary') return this.summary();
         if (m === 'GET' && p === '/desk/reports') return this.deskReports();
         if (m === 'POST' && (x = p.match(/^\/desk\/reports\/(\d+)$/))) { summaryCache = null; return this.close(x[1], await this.body()); }
-        throw new Fail(404, 'not_found');
+        if (m !== 'GET') summaryCache = null;
+        return desk(this, m, p, { need, line, cleanHandle });
       }
       const b = m === 'GET' ? {} : await this.body();
       if (m === 'POST' && p === '/login') return this.login(b);
@@ -366,7 +377,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       // The dashboard is on another site, so it gets CORS for its exact address and nothing else.
       const desk = url.pathname.startsWith('/api/desk/'), origin = req.headers.get('Origin');
       const cors = desk && origin && (env.DESK_ORIGINS || '').split(',').map(s => s.trim()).includes(origin)
-        ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '600', Vary: 'Origin' } : {};
+        ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '600', Vary: 'Origin' } : {};
       if (desk && req.method === 'OPTIONS') return new Response(null, { status: cors['Access-Control-Allow-Origin'] ? 204 : 403, headers: { ...SECURITY, ...cors } });
       const api = new Api(req, env, ctx, await keyring(env.APP_KEY));
       let out, status = 200;
@@ -386,6 +397,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       await env.DB.batch([
         run('DELETE FROM hits WHERE expires<?', t), run('DELETE FROM sessions WHERE expires<?', t), run('DELETE FROM retired_handles WHERE until<?', t),
         run("DELETE FROM reports WHERE status='closed' AND closed<?", t - 90 * DAY),
+        run('UPDATE messages SET trace=NULL WHERE trace IS NOT NULL AND created<?', t - 90 * DAY), run('DELETE FROM bans WHERE until<?', t),
+        run('DELETE FROM desk_log WHERE at<?', t - 365 * DAY),
         run("DELETE FROM messages WHERE box='filtered' AND created<?", t - 30 * DAY),
       ]);
     },

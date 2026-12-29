@@ -1,6 +1,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { start, browser, secret } from './harness.mjs';
+import { deviceName, network } from '../worker/sender.mjs';
 
 // The project dashboard on another site, signing its staff in with another Firebase project.
 const DASH = 'https://dash.example', DESK = 'desk-tests';
@@ -59,4 +60,103 @@ test('with no staff listed the dashboard is closed', async () => {
   const m = await start({ vars: { DESK_FIREBASE_PROJECT: DESK, DESK_ORIGINS: DASH } });
   const res = await m.mf.dispatchFetch('http://localhost/api/desk/summary', { headers: { Authorization: 'Bearer ' + await m.idToken('staff-1', { iss: 'https://securetoken.google.com/' + DESK, aud: DESK }) } });
   assert.equal((await res.json()).error, 'not_staff'); await m.mf.dispose();
+});
+
+test('people: search, details, edit, suspend, restore, sign out, delete', async () => {
+  const token = await staff('staff-1'), go = (m, p, b) => desk(m, '/api/desk' + p, token, b), g = browser(mf, '20.2.0.1');
+  const mona = browser(mf, '10.2.0.1'), sign = async () => ({ idToken: await idToken('google-mona') });
+  await mona('POST', '/api/signup', { ...await sign(), handle: 'mona', name: 'منى 100%', birthYear: 1995, terms: true });
+  for (const text of ['سر محدش يعرفه', 'سؤال للنشر']) await g('POST', '/api/p/mona', { text, receipt: secret() });
+  const pub = (await mona('GET', '/api/messages')).data.items[0]; await mona('POST', `/api/messages/${pub.id}/reply`, { text: 'رد', public: true });
+
+  assert.deepEqual((await go('GET', '/users?q=mon')).data.items.map(u => u.handle), ['mona']);
+  assert.equal((await go('GET', '/users?q=' + encodeURIComponent('100%'))).data.items.length, 1);
+  assert.equal((await go('GET', '/users?q=_')).data.items.length, 0);
+  const { id } = (await go('GET', '/users?q=mona')).data.items[0], u = (await go('GET', '/users/' + id)).data;
+  assert.deepEqual([u.messages.total, u.messages.unread, u.messages.replied, u.messages.published, u.sessions], [2, 1, 1, 1, 1]);
+  assert.equal(u.fuid, undefined);
+
+  // Only what is already public comes back, and staff can take it down without erasing it.
+  const shown = await go('GET', `/users/${id}/published`);
+  assert.deepEqual(shown.data.items.map(m => m.text), ['سؤال للنشر']); assert.ok(!JSON.stringify([u, shown.data]).includes('سر محدش'));
+  assert.equal((await go('POST', `/messages/${pub.id - 1}/unpublish`, {})).status, 404);
+  assert.equal((await go('POST', `/messages/${pub.id}/unpublish`, {})).status, 200);
+  assert.equal((await g('GET', '/api/p/mona')).data.answers.length, 0); assert.equal((await mona('GET', '/api/messages')).data.items.length, 2);
+
+  assert.equal((await go('PATCH', '/users/' + id, { handle: 'owner' })).data.error, 'handle_taken');
+  assert.equal((await go('PATCH', '/users/' + id, { handle: 'mona.new', prompt: 'سؤال', paused: true })).data.handle, 'mona.new');
+  assert.equal((await g('GET', '/api/p/mona')).status, 404); assert.equal((await g('GET', '/api/p/mona.new')).data.paused, true);
+
+  assert.equal((await go('PATCH', '/users/' + id, { status: 'suspended' })).data.status, 'suspended');
+  assert.equal((await mona('GET', '/api/me')).status, 401); assert.equal((await mona('POST', '/api/login', await sign())).data.error, 'suspended');
+  assert.deepEqual((await go('GET', '/bans')).data.items, []); // a suspended account is not a banned sender
+  await go('PATCH', '/users/' + id, { status: 'active' }); assert.equal((await mona('POST', '/api/login', await sign())).status, 200);
+  await go('POST', `/users/${id}/signout`, {}); assert.equal((await mona('GET', '/api/me')).status, 401);
+
+  assert.equal((await go('DELETE', '/users/' + id, { confirm: 'x' })).data.error, 'confirm_handle');
+  assert.deepEqual((await go('DELETE', '/users/' + id, { confirm: 'mona.new' })).data, { ok: true });
+  assert.equal((await go('GET', '/users/' + id)).status, 404);
+  assert.deepEqual((await go('GET', '/log')).data.items.slice(0, 6).map(r => r.action), ['user_delete', 'user_signout', 'user_restore', 'user_suspend', 'user_edit', 'unpublish']);
+});
+
+test('app switches, word lists, unban, daily numbers', async () => {
+  const token = await staff('staff-1'), go = (m, p, b) => desk(m, '/api/desk' + p, token, b);
+  const nour = browser(mf, '10.3.0.1'), g = browser(mf, '20.3.0.1'), say = text => g('POST', '/api/p/nour', { text, receipt: secret() });
+  const join = async (b, who) => b('POST', '/api/signup', { idToken: await idToken('google-' + who), handle: who, name: who, birthYear: 1995, terms: true });
+  await go('PATCH', '/settings', { signups: false }); assert.equal((await join(nour, 'nour')).data.error, 'signups_closed');
+  await go('PATCH', '/settings', { signups: true }); assert.equal((await join(nour, 'nour')).status, 200);
+
+  await go('PATCH', '/settings', { sending: false, notice: { ar: 'صيانة', en: 'Maintenance' } });
+  assert.equal((await say('هاي')).data.error, 'sending_closed');
+  const c = (await g('GET', '/api/config')).data; assert.deepEqual([c.sending, c.signups, c.notice.en], [false, true, 'Maintenance']); assert.equal(c.blockWords, undefined);
+  assert.equal((await go('PATCH', '/settings', { notice: { ar: 'بس' } })).data.error, 'bad_notice');
+  await go('PATCH', '/settings', { sending: true, notice: null, blockWords: ['بطاطس'], filterWords: ['طماطم'] });
+  assert.equal((await say('عايز بطاطس')).data.error, 'not_allowed'); assert.equal((await say('عايز طماطم')).status, 200);
+  assert.equal((await nour('GET', '/api/messages')).data.filtered, 1);
+
+  await say('رسالة'); const m = (await nour('GET', '/api/messages')).data.items[0]; await nour('POST', `/api/messages/${m.id}/report`, { reason: 'threat' });
+  const mine = (await go('GET', '/users?q=nour')).data.items[0].id, r = (await go('GET', '/reports?uid=' + mine)).data.items; assert.equal(r.length, 1);
+  await go('POST', '/reports/' + r[0].id, { decision: 'ban' }); assert.equal((await say('تاني')).data.error, 'suspended');
+  const ban = (await go('GET', '/bans')).data.items[0]; assert.deepEqual([ban.reason, ban.handle], ['threat', 'nour']);
+  await go('DELETE', '/bans/' + ban.id); assert.equal((await go('GET', '/bans')).data.items.length, 0);
+  assert.notEqual((await say('تاني')).data.error, 'suspended');
+
+  const d = (await go('GET', '/daily?days=7')).data.days; assert.equal(d.length, 7); assert.ok(d.at(-1).accounts >= 1);
+  assert.equal(d.at(-1).day, new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date()));
+  assert.equal((await desk('PATCH', '/api/desk/settings', await staff('someone'), { sending: false })).data.error, 'not_staff');
+});
+
+test('anonymous senders: traced on a report, stopped by device, network paused for a day', async () => {
+  const token = await staff('staff-1'), go = (m, p, b) => desk(m, '/api/desk' + p, token, b), say = (g, who) => g('POST', '/api/p/' + who, { text: 'كلام', receipt: secret() }, { 'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) Chrome/140' });
+  const own = {}; for (const h of ['aya', 'bassem', 'dina']) { own[h] = browser(mf, '10.4.0.1'); await own[h]('POST', '/api/signup', { idToken: await idToken('google-' + h), handle: h, name: h, birthYear: 1995, terms: true }); }
+  const inbox = async h => (await own[h]('GET', '/api/messages')).data.items, report = async h => own[h]('POST', `/api/messages/${(await inbox(h))[0].id}/report`, { reason: 'threat' });
+  const bad = browser(mf, '20.4.0.9'), cafe = browser(mf, '20.4.0.9');
+  await say(bad, 'aya'); assert.ok(!JSON.stringify(await own.aya('GET', '/api/messages')).includes('20.4')); assert.ok(!JSON.stringify(await own.aya('GET', '/api/me/export')).includes('20.4'));
+  await report('aya');
+  const id = (await go('GET', '/users?q=aya')).data.items[0].id, r = (await go('GET', '/reports?uid=' + id)).data.items[0];
+  assert.deepEqual([r.sender.ip, r.sender.device, r.sender.reports, r.sender.stopped], ['20.4.0.9', 'Android, Chrome', 1, null]);
+
+  // Two more people report the same device: it stops by itself, and nobody beside it is touched.
+  await say(bad, 'bassem'); await report('bassem'); assert.equal((await say(bad, 'dina')).status, 200); await report('dina');
+  assert.equal((await say(bad, 'aya')).data.error, 'suspended'); assert.equal((await say(cafe, 'aya')).status, 200);
+  let b = (await go('GET', '/bans')).data.items; assert.deepEqual([b[0].kind, b[0].note], ['sender', 'reports']); assert.ok(b[0].until > Date.now() / 1000 + 6 * 86400);
+
+  // Staff make it permanent and pause the network too.
+  await go('POST', '/reports/' + r.id, { decision: 'ban', network: true });
+  assert.equal((await say(cafe, 'aya')).data.error, 'suspended'); assert.equal((await say(browser(mf, '20.4.0.10'), 'aya')).status, 200);
+  b = (await go('GET', '/bans')).data.items; const net = b.find(x => x.kind === 'network'); assert.ok(net.until < Date.now() / 1000 + 86401); assert.equal(b.find(x => x.kind === 'sender').until, null);
+  await go('DELETE', '/bans/' + net.id); assert.equal((await say(cafe, 'dina')).status, 200);
+});
+
+test('five refused messages pause a device; old traces are emptied', async () => {
+  const g = browser(mf, '20.5.0.1'), say = (text, to = 'dina') => g('POST', '/api/p/' + to, { text, receipt: secret() });
+  for (let i = 0; i < 5; i++) assert.equal((await say('هقتلك', i % 2 ? 'aya' : 'dina')).data.error, 'not_allowed');
+  assert.equal((await say('أهلا')).data.error, 'suspended');
+  const db = await mf.getD1Database('DB'), left = () => db.prepare('SELECT count(*) AS n FROM messages WHERE trace IS NOT NULL').first('n');
+  assert.ok(await left() > 0); await db.prepare('UPDATE messages SET created=created-91*86400').run(); await (await mf.getWorker()).scheduled({}); assert.equal(await left(), 0);
+});
+
+test('one network, however it is written', () => {
+  assert.equal(network('41.40.1.2'), '41.40.1.2'); assert.equal(network('2A00:1450::1'), '2a00:1450:0:0::/64'); assert.equal(network('2a00:1450:0000:0:9:8:7:6'), network('2a00:1450::9'));
+  assert.equal(deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile Instagram 300'), 'iPhone, Instagram');
 });
