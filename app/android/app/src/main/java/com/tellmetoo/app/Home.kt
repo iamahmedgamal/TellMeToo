@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -65,7 +66,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(refreshing, { scope.launch { refreshing = true; load(); refreshing = false } }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                item { MyLink(me, onSettings, onEdit = { editing = true }, onNote = { note = it }, onFollowing = onFollowing) }
+                item { MyLink(me, setMe, onSettings, onEdit = { editing = true }, onNote = { note = it }, onFollowing = onFollowing) }
                 item {
                     Column(Modifier.padding(horizontal = 22.dp).padding(top = 22.dp)) {
                         if (bell) Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -121,7 +122,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
 }
 
 @Composable
-private fun MyLink(me: Me, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (String) -> Unit, onFollowing: () -> Unit) {
+private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (String) -> Unit, onFollowing: () -> Unit) {
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -143,6 +144,12 @@ private fun MyLink(me: Me, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (
                 Text(if (me.followers == 1) t("شخص واحد بيتابعك", "1 follower") else t("${num(me.followers.toLong())} بيتابعوك", "${me.followers} followers"))
                 Text(t("، ", ", "))
                 Link(t("اللي بتتابعهم", "People you follow"), onFollowing)
+            }
+            val daily = today().let { t(it.first, it.second) }
+            if (me.prompt != daily) Column(Modifier.padding(top = 14.dp).fillMaxWidth().border(2.dp, l.posterText, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Text(t("سؤال النهارده من TellMeToo", "Today’s question from TellMeToo"), style = fine)
+                Text(daily, style = strong)
+                Link(t("خليه سؤالي", "Use it"), { scope.launch { try { setMe(Api.update("prompt" to daily)); onNote(t("بقى سؤالك", "It’s your question now")) } catch (e: Fail) { onNote(why(e)) } } })
             }
             if (me.paused) Text(t("الاستقبال متوقف. شغّله من الإعدادات.", "You’ve paused messages. Turn them back on in settings."), style = strong, modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -180,3 +180,4 @@ legend { font-weight: 600; padding-bottom: .5rem; float: inline-start; width: 10
 .attach { display: flex; align-items: flex-start; gap: .8rem; margin-top: .6rem; }
 .attach img { width: 96px; height: 96px; object-fit: cover; border: 2px solid var(--ink); border-radius: 4px; }
 .feed-head { display: flex; align-items: center; gap: .6rem; }
+.daily { margin-top: 1rem; padding: .7rem .9rem; border: 2px dashed currentColor; border-radius: 4px; max-width: 34em; }

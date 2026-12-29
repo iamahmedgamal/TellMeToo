@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, T, why, ago, copy, link, uploadPic } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who } from './parts.jsx';
 import { drawCard, shareCard } from './card.mjs';
+import { today } from './daily.mjs';
 
 const ask = me => me.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think');
 
@@ -25,6 +26,7 @@ export function Home({ me, setMe }) {
       <button className="text" onClick={() => setEdit(true)}>{T('غيّر السؤال', 'Change the question')}</button>
       <p className="url" dir="ltr">{link(me.handle)}</p>
       <p className="counts">{T(me.followers === 1 ? 'شخص واحد بيتابعك' : `${me.followers.toLocaleString('ar-EG')} بيتابعوك`, me.followers === 1 ? '1 follower' : `${me.followers} followers`)}{T('، ', ', ')}<A to="/following" className="text">{T('اللي بتتابعهم', 'People you follow')}</A></p>
+      <Daily me={me} setMe={setMe} onNote={setNote} />
       {me.paused && <p className="strong">{T('الاستقبال متوقف. شغّله من الإعدادات.', 'You’ve paused messages. Turn them back on in settings.')}</p>}
       <div className="actions"><button className="btn" onClick={story}>{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
     </header>
@@ -85,4 +87,11 @@ function Bell() {
   const [s, setS] = useState(); useEffect(() => { pushState().then(setS, () => {}); }, []);
   if (!s || s.sub) return null;
   return <p className="bell">{T('تحب نبّهك لما توصلك رسالة؟', 'Want to know when a message arrives?')} <button className="text" onClick={() => pushOn(s).then(sub => setS({ ...s, sub: sub || true }), () => setS(null))}>{T('شغّل الإشعارات', 'Turn on notifications')}</button></p>;
+}
+
+// The question of the day, from TellMeToo. Hidden once it is already the owner's question.
+function Daily({ me, setMe, onNote }) {
+  const q = T(...today());
+  if (me.prompt === q) return null;
+  return <p className="daily"><span className="when">{T('سؤال النهارده من TellMeToo', 'Today’s question from TellMeToo')}</span><br /><bdi dir="auto">{q}</bdi> <button className="text" onClick={() => api('PATCH', '/me', { prompt: q }).then(x => { setMe(x); onNote(T('بقى سؤالك', 'It’s your question now')); }, e => onNote(why(e)))}>{T('خليه سؤالي', 'Use it')}</button></p>;
 }

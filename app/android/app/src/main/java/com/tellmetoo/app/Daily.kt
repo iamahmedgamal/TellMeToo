@@ -1,0 +1,36 @@
+package com.tellmetoo.app
+
+// Question of the day, the same list as web/src/daily.mjs: one for everybody per Cairo day, labelled as from TellMeToo.
+val DAILY = listOf(
+    "لو تقدر تسألني سؤال واحد وأجاوبه بصراحة، هتسأل إيه؟" to "If you could ask me one thing and get an honest answer, what would it be?",
+    "إيه أول انطباع خدته عني؟" to "What was your first impression of me?",
+    "قولّي حاجة حلوة عني محدش قالهالي" to "Tell me something nice about me nobody has said",
+    "إيه الحاجة اللي نفسك أبطّلها؟" to "What do you wish I’d stop doing?",
+    "لو هنسافر سوا، هنروح فين؟" to "If we took a trip together, where would we go?",
+    "إيه الأغنية اللي بتفكّرك بيا؟" to "What song reminds you of me?",
+    "أكتر موقف ضحّكك معايا" to "The moment with me that made you laugh most",
+    "إيه السر اللي عمرك ما قلتهولي؟" to "What secret have you never told me?",
+    "لو كنت مكاني يوم واحد، هتعمل إيه؟" to "If you were me for a day, what would you do?",
+    "إيه نصيحتك ليا السنة دي؟" to "What’s your advice for me this year?",
+    "قولّي رأيك فيا في ٣ كلمات" to "Describe me in three words",
+    "إيه الحاجة اللي بتحسدني عليها؟" to "What do you envy about me?",
+    "إمتى حسّيت إني زعلتك؟" to "When did I upset you?",
+    "إيه الفيلم اللي لازم أتفرج عليه؟" to "What film do I have to watch?",
+    "لو قابلتني لأول مرة النهارده، هتقولّي إيه؟" to "If you met me for the first time today, what would you say?",
+    "إيه أكتر حاجة بتحبها فيا؟" to "What do you like most about me?",
+    "اعترف بحاجة" to "Confess something",
+    "إيه اللي مستغرب إني لسه ما عملتهوش؟" to "What are you surprised I haven’t done yet?",
+    "قولّي حاجة محتاج أسمعها" to "Tell me something I need to hear",
+    "إيه أكتر صورة ليا عاجباك؟" to "Which photo of me do you like most?",
+    "لو هتديني لقب، هيبقى إيه؟" to "If you gave me a nickname, what would it be?",
+    "إيه الأكلة اللي لازم أجرّبها؟" to "What food do I have to try?",
+    "إيه اللي بتتمنى نعمله سوا؟" to "What do you wish we did together?",
+    "شايفني فين بعد ٥ سنين؟" to "Where do you see me in five years?",
+    "إيه الكلمة اللي بقولها كتير؟" to "What do I say all the time?",
+    "قولّي حاجة عمري ما أخدت بالي منها" to "Tell me something I’ve never noticed",
+    "إيه الحاجة اللي بتعملها لما محدش شايفك؟" to "What do you do when nobody’s watching?",
+    "لو عندك ٣ أمنيات ليا، هتبقى إيه؟" to "If you had three wishes for me, what would they be?",
+    "إيه أكتر يوم فاكره معايا؟" to "Which day with me do you remember most?",
+    "اسألني أي حاجة النهارده" to "Ask me anything today",
+)
+fun today(): Pair<String, String> = DAILY[(((System.currentTimeMillis() / 1000 + 2 * 3600) / 86400) % DAILY.size).toInt()]

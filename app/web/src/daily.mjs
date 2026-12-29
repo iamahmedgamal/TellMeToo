@@ -1,0 +1,36 @@
+// Question of the day: the same one for everybody on a given day, from TellMeToo and labelled so.
+// Using it only changes the question on the owner's own link. Kept in step with android Daily.kt.
+export const DAILY = [
+  ['لو تقدر تسألني سؤال واحد وأجاوبه بصراحة، هتسأل إيه؟', 'If you could ask me one thing and get an honest answer, what would it be?'],
+  ['إيه أول انطباع خدته عني؟', 'What was your first impression of me?'],
+  ['قولّي حاجة حلوة عني محدش قالهالي', 'Tell me something nice about me nobody has said'],
+  ['إيه الحاجة اللي نفسك أبطّلها؟', 'What do you wish I’d stop doing?'],
+  ['لو هنسافر سوا، هنروح فين؟', 'If we took a trip together, where would we go?'],
+  ['إيه الأغنية اللي بتفكّرك بيا؟', 'What song reminds you of me?'],
+  ['أكتر موقف ضحّكك معايا', 'The moment with me that made you laugh most'],
+  ['إيه السر اللي عمرك ما قلتهولي؟', 'What secret have you never told me?'],
+  ['لو كنت مكاني يوم واحد، هتعمل إيه؟', 'If you were me for a day, what would you do?'],
+  ['إيه نصيحتك ليا السنة دي؟', 'What’s your advice for me this year?'],
+  ['قولّي رأيك فيا في ٣ كلمات', 'Describe me in three words'],
+  ['إيه الحاجة اللي بتحسدني عليها؟', 'What do you envy about me?'],
+  ['إمتى حسّيت إني زعلتك؟', 'When did I upset you?'],
+  ['إيه الفيلم اللي لازم أتفرج عليه؟', 'What film do I have to watch?'],
+  ['لو قابلتني لأول مرة النهارده، هتقولّي إيه؟', 'If you met me for the first time today, what would you say?'],
+  ['إيه أكتر حاجة بتحبها فيا؟', 'What do you like most about me?'],
+  ['اعترف بحاجة', 'Confess something'],
+  ['إيه اللي مستغرب إني لسه ما عملتهوش؟', 'What are you surprised I haven’t done yet?'],
+  ['قولّي حاجة محتاج أسمعها', 'Tell me something I need to hear'],
+  ['إيه أكتر صورة ليا عاجباك؟', 'Which photo of me do you like most?'],
+  ['لو هتديني لقب، هيبقى إيه؟', 'If you gave me a nickname, what would it be?'],
+  ['إيه الأكلة اللي لازم أجرّبها؟', 'What food do I have to try?'],
+  ['إيه اللي بتتمنى نعمله سوا؟', 'What do you wish we did together?'],
+  ['شايفني فين بعد ٥ سنين؟', 'Where do you see me in five years?'],
+  ['إيه الكلمة اللي بقولها كتير؟', 'What do I say all the time?'],
+  ['قولّي حاجة عمري ما أخدت بالي منها', 'Tell me something I’ve never noticed'],
+  ['إيه الحاجة اللي بتعملها لما محدش شايفك؟', 'What do you do when nobody’s watching?'],
+  ['لو عندك ٣ أمنيات ليا، هتبقى إيه؟', 'If you had three wishes for me, what would they be?'],
+  ['إيه أكتر يوم فاكره معايا؟', 'Which day with me do you remember most?'],
+  ['اسألني أي حاجة النهارده', 'Ask me anything today'],
+];
+// Cairo days, so it changes at local midnight.
+export const today = () => DAILY[Math.floor((Date.now() / 1000 + 2 * 3600) / 86400) % DAILY.length];
