@@ -29,11 +29,12 @@ export function Home({ me, setMe }) {
         {me.streak > 0 && <span className="streak" title={T('أيام ورا بعض رديت فيها', 'Days in a row you answered')}><Glyph d="flame" size={18} filled />{T(me.streak === 1 ? 'يوم واحد' : `${me.streak} أيام ورا بعض`, me.streak === 1 ? '1 day' : `${me.streak} days in a row`)}</span>}</div>
       <p className="url" dir="ltr">{link(me.handle)}</p>
       <p className="counts">{me.followers === 0 ? T('لسه محدش بيتابعك', 'No followers yet') : T(me.followers === 1 ? 'شخص واحد بيتابعك' : `${me.followers.toLocaleString('en')} بيتابعوك`, me.followers === 1 ? '1 follower' : `${me.followers.toLocaleString('en')} followers`)}{T('، ', ', ')}<A to="/following" className="text">{T('اللي بتتابعهم', 'People you follow')}</A></p>
-      <Daily me={me} setMe={setMe} onNote={setNote} />
+      {useConfig()?.question && <Daily me={me} setMe={setMe} onNote={setNote} />}
       {me.paused && <p className="strong">{T('الاستقبال متوقف. شغّله من الإعدادات.', 'You’ve paused messages. Turn them back on in settings.')}</p>}
       <div className="actions"><button className="btn" onClick={story}><Glyph d="story" size={20} />{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
     </header>
     <main className="inbox">
+      <Questions setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />
       <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2><button className="btn small" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button></div>
       <div className="chips" role="tablist">{[['inbox', T('الكل', 'All')], ['starred', T('بنجمة', 'Starred') + (list?.starred ? ` ${list.starred}` : '')], ['filtered', T('المتفلتر', 'Filtered') + (list?.filtered ? ` ${list.filtered}` : '')]].map(([k, l]) =>
         <button key={k} role="tab" aria-selected={box === k} className={box === k ? 'chip on' : 'chip'} onClick={() => setBox(k)}>{l}</button>)}</div>
@@ -136,6 +137,39 @@ function Welcome({ me, setMe, onStory }) {
       <div className="welcome-foot">{step < steps.length - 1 ? <><button className="text" onClick={done}>{T('تخطّي', 'Skip')}</button><button className="btn" onClick={() => setStep(step + 1)}>{T('التالي', 'Next')}</button></> : <button className="btn wide" onClick={done}>{T('يلا نبدأ', 'Let’s go')}</button>}</div>
     </div></div>;
 }
+
+// Questions TellMeToo picked for you: your own random ones, one more each day. Unanswered ones wait here.
+function Questions({ setMe, onAnswered }) {
+  const c = useConfig(), [items, setItems] = useState(), [open, setOpen] = useState(null), [busy, setBusy] = useState(false);
+  useEffect(() => { api('GET', '/questions').then(r => setItems(r.items), () => setItems([])); }, []);
+  if (c?.daily === false || !items) return null;
+  const more = () => { setBusy(true); api('POST', '/questions/more', {}).then(r => setItems(l => [r.item, ...l]), e => toast(e.code === 'no_question' ? T('خلّصت كل الأسئلة النهارده. ارجع بكرة.', 'That’s all for today. Come back tomorrow.') : why(e))).finally(() => setBusy(false)); };
+  const skip = q => api('POST', `/questions/${q.id}/skip`, {}).then(() => setItems(l => l.filter(x => x.id !== q.id)), e => toast(why(e)));
+  return <section className="qday">
+    <div className="qday-head"><h2>{T('أسئلة ليك', 'Questions for you')}</h2><button className="btn small line" disabled={busy} onClick={more}><Glyph d="ask" size={18} />{T('سؤال تاني', 'Another question')}</button></div>
+    {!items.length ? <p className="fine">{T('جاوبت كل أسئلتك. دوس "سؤال تاني" لو عايز كمان.', 'You’ve answered them all. Tap “Another question” for more.')}</p>
+      : <div className="qday-list">{items.map((q, i) => <article key={q.id} className={'qcard t-' + ['yellow', 'pink', 'blue', 'green', 'red'][q.id % 5]}>
+        <span className="qcard-when">{i === 0 && Date.now() / 1000 - q.at < 86400 ? T('سؤال النهارده', 'Today’s question') : ago(q.at)}</span>
+        <p className="qcard-q" dir="auto">{T(q.ar, q.en)}</p>
+        <div className="qcard-foot"><button className="btn small" onClick={() => setOpen(q)}>{T('جاوب', 'Answer')}</button><button className="btn small line" onClick={() => skip(q)}>{T('تخطّي', 'Skip')}</button></div></article>)}</div>}
+    {open && <QAnswer q={open} onClose={() => setOpen(null)} onDone={m => { setItems(l => l.filter(x => x.id !== open.id)); setOpen(null); api('GET', '/me').then(setMe, () => {}); onAnswered(m); }} />}
+  </section>;
+}
+function QAnswer({ q, onClose, onDone }) {
+  const [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), lang = T('ar', 'en');
+  const key = 'draft-q' + q.id;
+  useEffect(() => { try { setText(localStorage.getItem(key) || ''); } catch {} }, []);
+  const write = v => { setText(v); try { v ? localStorage.setItem(key, v) : localStorage.removeItem(key); } catch {} };
+  const send = pub => { setBusy(true); setError(''); api('POST', `/questions/${q.id}/answer`, { lang, text, public: pub }).then(m => { try { localStorage.removeItem(key); } catch {} toast(pub ? T('اتنشر على صفحتك', 'Published on your page') : T('اتحفظ عندك', 'Saved')); onDone(m); }, e => { setError(why(e)); setBusy(false); }); };
+  return <Sheet title={T('سؤال من TellMeToo', 'A question from TellMeToo')} onClose={onClose}>
+    <p className="note" dir="auto">{T(q.ar, q.en)}</p>
+    <textarea aria-label={T('ردك', 'Your reply')} rows={3} maxLength={500} dir="auto" value={text} onChange={e => write(e.target.value)} placeholder={T('اكتب ردك…', 'Write your reply…')} autoFocus />
+    {error && <Err>{error}</Err>}
+    <div className="actions"><button className="btn" disabled={busy || !text.trim()} onClick={() => send(true)}>{T('انشر الرد', 'Publish reply')}</button><button className="btn line" disabled={busy || !text.trim()} onClick={() => send(false)}>{T('احفظه لنفسي', 'Keep it private')}</button></div>
+    <p className="fine">{T('ردك بيحسب في أيامك ورا بعض.', 'Answering counts towards your streak.')}</p>
+  </Sheet>;
+}
+
 const Sure = ({ q, yes, go }) => <div className="sure"><p>{q}</p><button className="btn danger" onClick={go}>{yes}</button></div>;
 
 export async function pushState() { if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null; const { push } = await api('GET', '/config'); if (!push || Notification.permission === 'denied') return null; const reg = await navigator.serviceWorker.ready; return { key: push, reg, sub: await reg.pushManager.getSubscription() }; }

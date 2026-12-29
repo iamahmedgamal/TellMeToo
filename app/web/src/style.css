@@ -423,3 +423,16 @@ label.btn input[type=file] { display: none; }
 .look-light .ls-line { background: #d9d9d9; } .look-dark .ls-line { background: #34343a; }
 .look-shot .short { width: 60%; }
 .look-light .ls-btn { height: 16px; width: 55%; background: #000; margin-top: 4px; } .look-dark .ls-btn { height: 16px; width: 55%; background: #FFC815; margin-top: 4px; }
+
+/* questions TellMeToo picked for you */
+.qday { margin: 0 0 1.6rem; }
+.qday-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: .6rem; }
+.qday-head h2 { margin: 0; }
+.qday-list { display: flex; gap: .8rem; overflow-x: auto; scroll-snap-type: x mandatory; padding: .2rem .2rem .9rem; margin-inline: -.2rem; }
+.qcard { flex: 0 0 min(78%, 19rem); scroll-snap-align: start; display: flex; flex-direction: column; gap: .5rem; padding: 1rem 1.1rem; background: var(--c); color: #000; border: 2px solid #000; border-radius: 6px; box-shadow: 4px 4px 0 #000; }
+[data-mode=dark] .qcard { border-color: var(--c); box-shadow: none; }
+.qcard-when { font-size: .8rem; font-weight: 600; opacity: .7; }
+.qcard-q { margin: 0; font-weight: 700; font-size: 1.12rem; line-height: 1.45; flex: 1; }
+.qcard-foot { display: flex; gap: .5rem; }
+.qcard .btn.small { background: #000; color: #fff; border-color: #000; }
+.qcard .btn.small.line { background: rgba(255, 255, 255, .4); color: #000; }
