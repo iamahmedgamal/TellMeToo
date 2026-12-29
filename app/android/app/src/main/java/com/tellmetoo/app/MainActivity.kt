@@ -63,7 +63,7 @@ fun Root() {
 
     // A message from the team to everyone, set from the dashboard.
     var notice by remember { mutableStateOf<Pair<String, String>?>(null) }
-    LaunchedEffect(Unit) { notice = runCatching { Api.call("GET", "/config").optJSONObject("notice")?.let { it.optString("ar") to it.optString("en") } }.getOrNull() }
+    LaunchedEffect(Unit) { notice = runCatching { Api.call("GET", "/config").also { Api.config = it }.optJSONObject("notice")?.let { it.optString("ar") to it.optString("en") } }.getOrNull() }
     val l = Look(dark, COLORS[me?.theme] ?: Yellow)
     val view = LocalView.current
     val context = LocalContext.current

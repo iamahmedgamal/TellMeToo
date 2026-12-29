@@ -38,7 +38,7 @@ export function SendPage({ handle }) {
     <div className="actions"><A to="/" className="btn">{T('اعمل لينك ليك', 'Make your own link')}</A><button className="btn line" onClick={() => setSent(null)}>{T('ابعت رسالة تانية', 'Send another')}</button></div>
   </main>;
   return <div className={'poster t-' + p.theme}>
-    <header className="ask"><div className="byline"><Face p={p} size={64} /><p>{T('رسالة لـ ', 'A message to ')}<Who p={p} /></p></div><h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1>
+    <header className="ask"><div className="byline"><Face p={p} size={64} /><p>{T('رسالة لـ ', 'A message to ')}<Who p={p} />{p.plus && <span className="plus-pill">Plus</span>}</p></div><h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1>
       {p.following !== undefined && <Follow handle={p.handle} on={p.following} onChange={on => setP({ ...p, following: on })} />}</header>
     {p.paused ? <main className="paper"><p className="strong">{T('الصفحة دي مش بتستقبل رسايل دلوقتي.', 'This page isn’t taking messages right now.')}</p></main> :
     <main className="paper"><form onSubmit={send}>

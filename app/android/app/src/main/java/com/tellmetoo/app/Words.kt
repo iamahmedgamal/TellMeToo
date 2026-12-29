@@ -11,7 +11,7 @@ import java.util.Locale
 /** The app's language, Arabic or English, picked like the site does: the saved choice, else the phone's. */
 object Lang {
     var ar by mutableStateOf(Locale.getDefault().language == "ar")
-    val locale: Locale get() = if (ar) Locale.forLanguageTag("ar-EG") else Locale.ENGLISH
+    val locale: Locale get() = if (ar) Locale.forLanguageTag("ar-EG-u-nu-latn") else Locale.ENGLISH
 }
 
 fun t(ar: String, en: String) = if (Lang.ar) ar else en
@@ -37,6 +37,7 @@ private val ERRORS = mapOf(
     "cancelled" to ("شباك جوجل اتقفل قبل ما تخلّص. دوس تاني." to "The Google window closed before you finished. Try again."),
     "no_google" to ("مفيش حساب جوجل على الموبايل. ضيف واحد من إعدادات الموبايل وجرّب تاني." to "There’s no Google account on this phone. Add one in your phone’s settings and try again."),
     "not_ready" to ("الدخول بجوجل لسه مش متظبط في النسخة دي من التطبيق." to "Google sign-in isn’t set up in this build of the app yet."),
+    "pictures_closed" to ("رفع الصور واقف دلوقتي. جرّب تاني بعدين." to "Picture uploads are paused right now. Try again later."),
     "signups_closed" to ("التسجيل واقف دلوقتي. جرّب تاني بعدين." to "Sign-ups are closed right now. Try again later."),
     "sending_closed" to ("إرسال الرسايل واقف دلوقتي. جرّب تاني بعدين." to "Sending is paused right now. Try again later."),
     "no_message" to ("الرسالة دي اتمسحت." to "This message was deleted."),

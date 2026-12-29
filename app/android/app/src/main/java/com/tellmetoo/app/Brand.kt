@@ -1,5 +1,6 @@
 package com.tellmetoo.app
 
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -99,13 +100,19 @@ fun Logo(height: Dp, ink: Color = look.ink, flap: Color = Color.White) {
 @Composable
 fun Btn(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, line: Boolean = false, danger: Boolean = false, wide: Boolean = false) {
     val l = look
-    val bg = when { !enabled -> l.off; line -> Color.Transparent; danger -> l.red; else -> l.btn }
-    val fg = when { !enabled -> l.offInk; line -> LocalContentColor.current; else -> l.btnInk }
-    val edge = when { !enabled -> l.off; line -> LocalContentColor.current; danger -> l.red; else -> l.btn }
+    val bg = when { line -> Color.Transparent; danger -> l.red; else -> l.btn }
+    val fg = when { line -> LocalContentColor.current; else -> l.btnInk }
+    val edge = when { line -> LocalContentColor.current; danger -> l.red; else -> l.btn }
+    // A button keeps its look when it can't be pressed yet, only fainter; pressing it gives a little.
+    val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val down by press.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (down) 0.97f else 1f, androidx.compose.animation.core.tween(120), label = "press")
+    val fade by androidx.compose.animation.core.animateFloatAsState(if (enabled) 1f else 0.35f, androidx.compose.animation.core.tween(200), label = "enabled")
     Box(
         modifier.then(if (wide) Modifier.fillMaxWidth() else Modifier).heightIn(min = 52.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale; alpha = fade }
             .clip(RoundedCornerShape(4.dp)).background(bg).border(BorderStroke(2.dp, edge), RoundedCornerShape(4.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 22.dp, vertical = 8.dp),
+            .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 22.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) { Text(label, style = strong, color = fg) }
 }

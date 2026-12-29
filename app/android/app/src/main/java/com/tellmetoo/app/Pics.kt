@@ -10,6 +10,7 @@ import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -126,6 +127,14 @@ fun Who(who: Person, style: androidx.compose.ui.text.TextStyle = strong, onClick
         if (onClick != null) Link(who.name, onClick) else Text(who.name, style = style)
         if (who.verified) Verified()
     }
+}
+
+/** Plus: a small black tag with the gold of the Plus fold, next to the name. */
+@Composable
+fun PlusPill() {
+    val dark = look.dark
+    Text("Plus", style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = if (dark) Color.Black else Color(0xFFE8A900),
+        modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(if (dark) Color(0xFFE8A900) else Color.Black).padding(horizontal = 7.dp, vertical = 1.dp))
 }
 
 /** A reply picture, as wide as it can be, never taller than most of the screen. */

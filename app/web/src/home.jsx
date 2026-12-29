@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, ago, copy, link, uploadPic } from './lib.mjs';
+import { api, T, why, ago, copy, link, uploadPic, useConfig } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who } from './parts.jsx';
 import { drawCard, shareCard } from './card.mjs';
 import { today } from './daily.mjs';
@@ -21,11 +21,11 @@ export function Home({ me, setMe }) {
   return <div className="home">
     <header className={'mylink t-' + me.theme}>
       <div className="top"><Logo height={30} /><A to="/settings" className="text">{T('الإعدادات', 'Settings')}</A></div>
-      <div className="byline"><A to="/settings" aria-label={T('غيّر صورتك', 'Change your picture')}><Face p={me} size={56} /></A><p><Who p={me} />{me.plus && <span className="when"> Plus</span>}</p></div>
+      <div className="byline"><A to="/settings" aria-label={T('غيّر صورتك', 'Change your picture')}><Face p={me} size={56} /></A><p><Who p={me} />{me.plus && <span className="plus-pill">Plus</span>}</p></div>
       <h1 className="big" dir="auto">{ask(me)}</h1>
       <button className="text" onClick={() => setEdit(true)}>{T('غيّر السؤال', 'Change the question')}</button>
       <p className="url" dir="ltr">{link(me.handle)}</p>
-      <p className="counts">{T(me.followers === 1 ? 'شخص واحد بيتابعك' : `${me.followers.toLocaleString('ar-EG')} بيتابعوك`, me.followers === 1 ? '1 follower' : `${me.followers} followers`)}{T('، ', ', ')}<A to="/following" className="text">{T('اللي بتتابعهم', 'People you follow')}</A></p>
+      <p className="counts">{me.followers === 0 ? T('لسه محدش بيتابعك', 'No followers yet') : T(me.followers === 1 ? 'شخص واحد بيتابعك' : `${me.followers.toLocaleString('en')} بيتابعوك`, me.followers === 1 ? '1 follower' : `${me.followers.toLocaleString('en')} followers`)}{T('، ', ', ')}<A to="/following" className="text">{T('اللي بتتابعهم', 'People you follow')}</A></p>
       <Daily me={me} setMe={setMe} onNote={setNote} />
       {me.paused && <p className="strong">{T('الاستقبال متوقف. شغّله من الإعدادات.', 'You’ve paused messages. Turn them back on in settings.')}</p>}
       <div className="actions"><button className="btn" onClick={story}>{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
@@ -55,6 +55,7 @@ function Question({ me, onClose, onSave }) {
 }
 
 function Message({ m, me, onClose, onChange }) {
+  const pictures = useConfig()?.pictures;
   const [text, setText] = useState(m.reply || ''), [editing, setEditing] = useState(!m.reply && !m.pic), [busy, setBusy] = useState(false), [error, setError] = useState(''), [more, setMore] = useState('');
   // A reply picture: what's already on the reply, or a new one uploaded here and attached when the reply is sent.
   const [pic, setPic] = useState(m.pic ? { url: m.pic } : null);
@@ -67,7 +68,7 @@ function Message({ m, me, onClose, onChange }) {
     <p className="note" dir="auto">{m.text}</p>
     {editing ? <><label className="sr" htmlFor="rep">{T('ردك', 'Your reply')}</label><textarea id="rep" rows={3} dir={text ? 'auto' : undefined} maxLength={500} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب ردك…', 'Write your reply…')} />
       <div className="attach">{pic ? <><img src={pic.url} alt={T('الصورة اللي هترد بيها', 'The picture you’re replying with')} /><button className="text" onClick={() => setPic(null)}>{T('شيل الصورة', 'Remove picture')}</button></>
-        : <label className="text pic-pick">{T('رد بصورة', 'Reply with a picture')}<input type="file" accept="image/*" onChange={pick} disabled={busy} /></label>}</div>
+        : pictures === false ? null : <label className="text pic-pick">{T('رد بصورة', 'Reply with a picture')}<input type="file" accept="image/*" onChange={pick} disabled={busy} /></label>}</div>
       <div className="actions"><button className="btn" disabled={busy || !ready} onClick={() => send(true)}>{T('انشر الرد', 'Publish reply')}</button><button className="btn line" disabled={busy || !ready} onClick={() => send(false)}>{T('رد خاص', 'Reply privately')}</button></div>
       <p className="fine">{T('المنشور بيظهر على صفحتك مع الرسالة. الخاص بيشوفه اللي بعت بس.', 'Published replies appear on your page with the message. Private ones are seen only by whoever sent it.')}</p></>
       : <>{m.reply && <p className="reply" dir="auto">{m.reply}</p>}{m.pic && <img className="note-pic" src={m.pic} alt={T('الصورة اللي رديت بيها', 'The picture you replied with')} />}<p className="fine">{m.public ? T('منشور على صفحتك', 'Published on your page') : T('رد خاص', 'Private reply')}</p>
@@ -91,7 +92,7 @@ function Bell() {
 
 // The question of the day, from TellMeToo. Hidden once it is already the owner's question.
 function Daily({ me, setMe, onNote }) {
-  const q = T(...today());
+  const c = useConfig(), q = c?.question ? T(c.question.ar || c.question.en, c.question.en || c.question.ar) : T(...today());
   if (me.prompt === q) return null;
   return <p className="daily"><span className="when">{T('سؤال النهارده من TellMeToo', 'Today’s question from TellMeToo')}</span><br /><bdi dir="auto">{q}</bdi> <button className="text" onClick={() => api('PATCH', '/me', { prompt: q }).then(x => { setMe(x); onNote(T('بقى سؤالك', 'It’s your question now')); }, e => onNote(why(e)))}>{T('خليه سؤالي', 'Use it')}</button></p>;
 }

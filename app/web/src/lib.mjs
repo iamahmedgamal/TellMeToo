@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 
 // --- language ---
 let lang = (() => { try { const s = localStorage.getItem('lang'); if (s) return s; } catch {} return (navigator.language || 'ar').startsWith('ar') ? 'ar' : 'en'; })();
@@ -39,6 +39,7 @@ const ERRORS = {
   bad_text: ['اكتب من حرف لـ ٥٠٠ حرف.', 'Write between 1 and 500 characters.'],
   sign_in: ['سجّل دخولك تاني عشان تكمّل.', 'Sign in again to continue.'],
   confirm_handle: ['اكتب اسم اللينك بتاعك بالظبط.', 'Type your link name exactly.'],
+  pictures_closed: ['رفع الصور واقف دلوقتي. جرّب تاني بعدين.', 'Picture uploads are paused right now. Try again later.'],
   signups_closed: ['التسجيل واقف دلوقتي. جرّب تاني بعدين.', 'Sign-ups are closed right now. Try again later.'],
   sending_closed: ['إرسال الرسايل واقف دلوقتي. جرّب تاني بعدين.', 'Sending is paused right now. Try again later.'],
   bad_picture: ['الصورة دي مش هينفع تترفع. جرّب صورة تانية.', 'That picture can’t be used. Try another one.'],
@@ -52,9 +53,9 @@ export const go = path => { history.pushState(null, '', path); dispatchEvent(new
 export const secret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const link = handle => location.host + '/' + handle;
 export function ago(at) {
-  const s = at - Date.now() / 1000, f = new Intl.RelativeTimeFormat(lang === 'ar' ? 'ar-EG' : 'en', { numeric: 'auto' });
+  const s = at - Date.now() / 1000, f = new Intl.RelativeTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en', { numeric: 'auto' });
   if (s > -60) return T('دلوقتي', 'now');
-  for (const [u, n] of [['day', 86400], ['hour', 3600], ['minute', 60]]) if (-s >= n) return -s > 7 * 86400 ? new Date(at * 1000).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en', { day: 'numeric', month: 'long' }) : f.format(Math.round(s / n), u);
+  for (const [u, n] of [['day', 86400], ['hour', 3600], ['minute', 60]]) if (-s >= n) return -s > 7 * 86400 ? new Date(at * 1000).toLocaleDateString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en', { day: 'numeric', month: 'long' }) : f.format(Math.round(s / n), u);
 }
 const KEY = 'sent';
 export const sentList = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
@@ -96,6 +97,10 @@ export async function shrink(file, kind) {
   }
   throw Object.assign(Error('too_large'), { code: 'too_large' });
 }
+// The public settings, asked once per visit: staff can set the question of the day and pause picture uploads.
+let cfg;
+export const config = () => cfg ||= api('GET', '/config').catch(e => { cfg = undefined; throw e; });
+export function useConfig() { const [c, setC] = useState(null); useEffect(() => { config().then(setC, () => {}); }, []); return c; }
 export async function uploadPic(kind, file) {
   const blob = await shrink(file, kind);
   let res; try { res = await fetch('/api/pics/' + kind, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob }); }

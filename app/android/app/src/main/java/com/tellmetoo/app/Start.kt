@@ -13,6 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -70,6 +76,7 @@ fun Start(onIn: (Me) -> Unit) {
                     "Google proves the account is yours. Your email is never shown to anyone and we never post as you. Already have a link? The same button signs you in."),
                 style = fine, color = l.soft, modifier = Modifier.padding(top = 14.dp),
             )
+            Samples()
         }
         Ink(l.posterText) {
             Row(Modifier.navigationBarsPadding().padding(horizontal = 22.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -136,6 +143,34 @@ private fun Signup(g: Google, onIn: (Me) -> Unit) {
                 if (error.isNotEmpty()) Err(error)
                 Btn(t("اعمل اللينك", "Create my link"), { create() }, wide = true,
                     enabled = !busy && free == "yes" && name.isNotBlank() && year.length == 4 && terms)
+            }
+        }
+    }
+}
+
+/** What a page owner sees, so the first screen shows the product instead of describing it. The notes fold in once, one after another. */
+@Composable
+private fun Samples() {
+    val notes = listOf(
+        Triple("yellow", t("هو إنت لسه بتكتب شعر ولا بطلت؟", "Do you still write poetry, or did you stop?"), t("بطلت من ساعة ما اشتغلت، بس عندي كشكول كامل لو عايز تقرا", "I stopped when I started working, but I have a whole notebook if you want to read it")),
+        Triple("pink", t("كنت بقعد في المدرج ورا مخصوص عشان أشوفك بتضحك", "I used to sit at the back of the lecture hall just to see you laugh"), null),
+        Triple("blue", t("ردودك في الجروب ناشفة شوية، بس إنت أحن واحد لما حد يقع", "Your replies in the group chat are a bit dry, but you are the kindest when someone falls"), null),
+    )
+    val still = LocalContext.current.let { c -> remember { android.provider.Settings.Global.getFloat(c.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f } }
+    Text(t("كده الرسايل بتوصلك", "This is how messages arrive"), style = big.copy(fontSize = 30.sp, lineHeight = 36.sp), modifier = Modifier.padding(top = 36.dp, bottom = 14.dp))
+    notes.forEachIndexed { i, (c, q, r) ->
+        val shown = remember { androidx.compose.animation.core.Animatable(if (still) 1f else 0f) }
+        LaunchedEffect(Unit) { delay(250L + i * 180L); shown.animateTo(1f, androidx.compose.animation.core.tween(550, easing = androidx.compose.animation.core.CubicBezierEasing(.2f, .7f, .1f, 1f))) }
+        Box(Modifier.padding(bottom = 14.dp).fillMaxWidth().graphicsLayer { alpha = shown.value; translationY = (1 - shown.value) * 60f; rotationZ = (1 - shown.value) * -1.5f }) {
+            Column(Modifier.fillMaxWidth().clip(PaperShape(36.dp)).background(COLORS.getValue(c)).padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 40.dp)) {
+                Text(q, style = big.copy(fontSize = 24.sp, lineHeight = 32.sp), color = Color.Black)
+                if (r != null) Column(Modifier.padding(top = 12.dp).fillMaxWidth().background(Color.White).border(2.dp, Color.Black).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    Text(t("ردّك المنشور", "Your published reply"), style = fine, color = Color(0xFF444444))
+                    Text(r, style = strong, color = Color.Black)
+                }
+            }
+            Canvas(Modifier.align(androidx.compose.ui.AbsoluteAlignment.BottomLeft).size(36.dp)) {
+                drawPath(Path().apply { moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width, size.height); close() }, Color.Black)
             }
         }
     }

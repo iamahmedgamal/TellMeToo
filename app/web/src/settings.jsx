@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, go, ago, mode, setMode, uploadPic } from './lib.mjs';
+import { api, T, why, go, ago, mode, setMode, uploadPic, useConfig } from './lib.mjs';
 import { COLORS } from './card.mjs';
 import { A, Err, Face, LangSwitch } from './parts.jsx';
 import { pushState, pushOn } from './home.jsx';
 
 export function Settings({ me, setMe }) {
+  const pictures = useConfig()?.pictures;
   const [name, setName] = useState(me.name), [words, setWords] = useState(me.hiddenWords.join('\n')), [msg, setMsg] = useState(''), [error, setError] = useState(''), [bye, setBye] = useState(), [push, setPush] = useState(), [look, setLook] = useState(mode());
   useEffect(() => { pushState().then(setPush, () => {}); }, []);
   const save = body => { setError(''); setMsg(''); return api('PATCH', '/me', body).then(x => { setMe(x); setMsg(T('اتحفظ', 'Saved')); }, e => setError(why(e))); };
@@ -16,7 +17,7 @@ export function Settings({ me, setMe }) {
     <p className="saved" role="status">{msg}</p>{error && <Err>{error}</Err>}
     <section><label className="switch"><input type="checkbox" checked={!me.paused} onChange={e => save({ paused: !e.target.checked })} /><span>{T('استقبال رسايل جديدة', 'Accept new messages')}</span></label>
       {push && <label className="switch"><input type="checkbox" checked={!!push.sub} onChange={togglePush} /><span>{T('إشعار لما توصل رسالة', 'Notify me about new messages')}</span></label>}</section>
-    <section className="pic-pick"><Face p={me} size={88} /><label className="text">{me.avatar ? T('غيّر صورتك', 'Change your picture') : T('حط صورة ليك', 'Add your picture')}<input type="file" accept="image/*" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setError(''); setMsg(T('بنرفع الصورة…', 'Uploading…')); try { setMe(await uploadPic('avatar', f)); setMsg(T('اتحفظ', 'Saved')); } catch (x) { setMsg(''); setError(why(x)); } }} /></label>
+    <section className="pic-pick"><Face p={me} size={88} />{pictures !== false && <label className="text">{me.avatar ? T('غيّر صورتك', 'Change your picture') : T('حط صورة ليك', 'Add your picture')}<input type="file" accept="image/*" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setError(''); setMsg(T('بنرفع الصورة…', 'Uploading…')); try { setMe(await uploadPic('avatar', f)); setMsg(T('اتحفظ', 'Saved')); } catch (x) { setMsg(''); setError(why(x)); } }} /></label>}
       {me.avatar && <button className="text" onClick={() => save({ avatar: null })}>{T('شيل الصورة', 'Remove picture')}</button>}</section>
     <form className="fields" onSubmit={e => { e.preventDefault(); save({ name }); }}><label htmlFor="n">{T('اسمك', 'Your name')}</label><div className="inline"><input id="n" dir="auto" maxLength={40} value={name} onChange={e => setName(e.target.value)} /><button className="btn" disabled={!name.trim() || name === me.name}>{T('احفظ', 'Save')}</button></div></form>
     <fieldset><legend>{T('لون صفحتك', 'Your page colour')}</legend><div className="swatches">{Object.entries(colors).map(([k, l]) => <label key={k} style={{ '--c': COLORS[k] }}><input type="radio" name="theme" checked={me.theme === k} onChange={() => save({ theme: k })} /><span>{l}</span></label>)}</div></fieldset>

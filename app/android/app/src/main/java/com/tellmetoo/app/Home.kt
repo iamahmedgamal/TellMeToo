@@ -88,7 +88,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                     }
                 }
                 items(page?.items.orEmpty(), key = { it.id }) { m ->
-                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                    Column(Modifier.animateItem().fillMaxWidth().clickable(role = Role.Button) {
                         open = m.id
                         if (!m.read) scope.launch { runCatching { Api.act(m.id, "read") }.getOrNull()?.let { change(m.id, it) } }
                     }) {
@@ -135,17 +135,18 @@ private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: 
             Row(Modifier.padding(top = 20.dp).clickable(role = Role.Button, onClick = onSettings), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Face(me.who, 56.dp)
                 Who(me.who)
-                if (me.plus) Text("Plus", style = fine)
+                if (me.plus) PlusPill()
             }
             Text(me.ask, style = big, color = l.posterInk, modifier = Modifier.padding(top = 14.dp))
             Link(t("غيّر السؤال", "Change the question"), onEdit)
             Text("\u2066${me.link}\u2069", style = strong, modifier = Modifier.padding(top = 4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (me.followers == 1) t("شخص واحد بيتابعك", "1 follower") else t("${num(me.followers.toLong())} بيتابعوك", "${me.followers} followers"))
+                Text(when (me.followers) { 0 -> t("لسه محدش بيتابعك", "No followers yet"); 1 -> t("شخص واحد بيتابعك", "1 follower"); else -> t("${num(me.followers.toLong())} بيتابعوك", "${num(me.followers.toLong())} followers") })
                 Text(t("، ", ", "))
                 Link(t("اللي بتتابعهم", "People you follow"), onFollowing)
             }
-            val daily = today().let { t(it.first, it.second) }
+            val set = Api.config?.optJSONObject("question")
+            val daily = if (set != null) t(set.optString("ar").ifEmpty { set.optString("en") }, set.optString("en").ifEmpty { set.optString("ar") }) else today().let { t(it.first, it.second) }
             if (me.prompt != daily) Column(Modifier.padding(top = 14.dp).fillMaxWidth().border(2.dp, l.posterText, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(t("سؤال النهارده من TellMeToo", "Today’s question from TellMeToo"), style = fine)
                 Text(daily, style = strong)
@@ -226,7 +227,7 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
             if (shown != null) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.width(110.dp)) { ReplyPic(shown, t("الصورة اللي هترد بيها", "The picture you’re replying with")) }
                 Link(t("شيل الصورة", "Remove picture"), { pic = null; newPic = null })
-            } else Link(t("رد بصورة", "Reply with a picture"), { pickPic.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+            } else if (Api.pictures) Link(t("رد بصورة", "Reply with a picture"), { pickPic.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(t("انشر الرد", "Publish reply"), { act("reply", reply(true)) }, enabled = !busy && ready)
                 Btn(t("رد خاص", "Reply privately"), { act("reply", reply(false)) }, enabled = !busy && ready, line = true)

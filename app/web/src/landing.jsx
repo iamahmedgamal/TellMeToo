@@ -27,7 +27,7 @@ export function Landing({ onIn }) {
       <label htmlFor="y">{T('سنة ميلادك (مش هتظهر لحد ومش هنحفظها)', 'Your birth year (never shown or saved)')}</label><input id="y" inputMode="numeric" maxLength={4} value={year} onChange={e => setYear(e.target.value.replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660).replace(/\D/g, ''))} dir="ltr" />
       <label className="check"><input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} /><span>{T('موافق على', 'I agree to the')} <a href="/terms" target="_blank">{T('القواعد', 'rules')}</a> {T('و', 'and')}<a href="/privacy" target="_blank">{T('الخصوصية', ' privacy policy')}</a></span></label>
       {error && <Err>{error}</Err>}<button className="btn wide" disabled={busy || free !== 'yes' || !name.trim() || year.length !== 4 || !terms}>{T('اعمل اللينك', 'Create my link')}</button></form></main></div>;
-  return <div className="poster t-yellow landing">
+  return <div className="landing-page"><div className="poster t-yellow landing" id="top">
     <header className="top"><Logo height={34} /><LangSwitch /></header>
     <div className="ask"><h1 className="huge">{T('خلّي الناس تقولك اللي مش هتقوله في وشك', 'Let people tell you what they won’t say to your face')}</h1>
       <p>{T('اعمل لينك وحطه في الستوري. اللي يفتحه يكتبلك من غير اسم ومن غير حساب، وإنت ترد عليه أو تنشر الرد.', 'Make a link and put it in your story. Anyone who opens it can write to you with no name and no account. Reply privately, or publish your answer.')}</p></div>
@@ -37,5 +37,50 @@ export function Landing({ onIn }) {
       <p className="fine">{T('جوجل بيثبت إن الحساب ليك. إيميلك مش بيظهر لحد، ومش بننشر حاجة باسمك. ولو عندك لينك، نفس الزرار هيدخّلك عليه.', 'Google proves the account is yours. Your email is never shown to anyone and we never post as you. Already have a link? The same button signs you in.')}</p></>}
       <SentLinks /></main>
     <footer className="foot"><A to="/terms">{T('القواعد', 'Rules')}</A><A to="/privacy">{T('الخصوصية', 'Privacy')}</A></footer>
+  </div><Tour /></div>;
+}
+
+// What a page owner actually sees, so the first visit shows the product instead of describing it.
+const SAMPLES = [
+  ['هو إنت لسه بتكتب شعر ولا بطلت؟', 'Do you still write poetry, or did you stop?', 'بطلت من ساعة ما اشتغلت، بس عندي كشكول كامل لو عايز تقرا', 'I stopped when I started working, but I have a whole notebook if you want to read it'],
+  ['كنت بقعد في المدرج ورا مخصوص عشان أشوفك بتضحك', 'I used to sit at the back of the lecture hall just to see you laugh'],
+  ['ردودك في الجروب ناشفة شوية، بس إنت أحن واحد لما حد يقع', 'Your replies in the group chat are a bit dry, but you are the kindest when someone falls'],
+];
+
+function Tour() {
+  const steps = [
+    [T('اعمل لينكك', 'Make your link'), T('اختار اسم، وادخل بحساب جوجل. مفيش باسورد تفتكره.', 'Pick a name and sign in with Google. No password to remember.')],
+    [T('حطه في الستوري أو البايو', 'Put it in your story or bio'), T('الناس تفتحه وتكتبلك من غير اسم ومن غير ما يعملوا حساب.', 'People open it and write to you with no name and no account.')],
+    [T('رد زي ما تحب', 'Reply your way'), T('رد خاص، أو انشر الرد على صفحتك، أو اعمله صورة للستوري. وممكن ترد بصورة.', 'Reply privately, publish it on your page, or turn it into a story picture. You can reply with a photo too.')],
+  ];
+  const safe = [
+    [T('فلتر للكلام الوحش', 'A filter for nasty words'), T('الشتايم والتهديد بيتحجزوا قبل ما يوصلوك، ولو عايز تشوفهم بتفتحهم بنفسك.', 'Insults and threats are held back before they reach you. Open them only if you want to.')],
+    [T('حظر من غير ما تعرف مين', 'Block without knowing who'), T('احظر اللي بعت رسالة، فمايقدرش يبعتلك تاني، واسمه برضه مايظهرش.', 'Block whoever sent a message so they can’t write again, and they still stay anonymous.')],
+    [T('إبلاغ بيتراجع بجد', 'Reports a person reads'), T('في فريق بيقرا الرسايل اللي اتبلغ عنها بس، وبيوقف اللي بيأذي.', 'A team reads reported messages, and only those, and stops people who cause harm.')],
+    [T('إنت اللي تقفل وتفتح', 'You decide when'), T('اقفل استقبال الرسايل في أي وقت، أو امسح حسابك وكل رسايلك مرة واحدة.', 'Stop new messages any time, or delete your account and every message at once.')],
+  ];
+  return <div className="tour">
+    <section className="demo" aria-labelledby="demo-h">
+      <h2 id="demo-h" className="big">{T('كده الرسايل بتوصلك', 'This is how messages arrive')}</h2>
+      <ul className="notes" aria-label={T('أمثلة لرسايل', 'Sample messages')}>
+        {SAMPLES.map(([ar, en, rar, ren], i) => <li key={i} className={'demo-note t-' + ['yellow', 'pink', 'blue'][i]} style={{ '--i': i }}>
+          <p className="note">{T(ar, en)}</p>
+          {rar && <p className="demo-reply"><span className="fine">{T('ردّك المنشور', 'Your published reply')}</span>{T(rar, ren)}</p>}
+        </li>)}
+      </ul>
+    </section>
+    <section className="steps" aria-labelledby="steps-h">
+      <h2 id="steps-h" className="big">{T('تلات خطوات', 'Three steps')}</h2>
+      <ol>{steps.map(([h, p], i) => <li key={i}><span className="n" aria-hidden="true">{i + 1}</span><div><h3>{h}</h3><p>{p}</p></div></li>)}</ol>
+    </section>
+    <section className="safe" aria-labelledby="safe-h">
+      <h2 id="safe-h" className="big">{T('مجهول، بس مش سايب', 'Anonymous, not lawless')}</h2>
+      <ul>{safe.map(([h, p], i) => <li key={i}><h3>{h}</h3><p>{p}</p></li>)}</ul>
+    </section>
+    <section className="end t-yellow">
+      <h2 className="big">{T('عايز تعرف الناس شايفاك إزاي؟', 'Want to know what people really think?')}</h2>
+      <p>{T('التطبيق على أندرويد جاي قريب. لحد ما ينزل، الموقع فيه كل حاجة.', 'The Android app is coming soon. Until then, the website does everything.')}</p>
+      <a className="btn" href="#top" onClick={e => { e.preventDefault(); scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); setTimeout(() => document.getElementById('h')?.focus({ preventScroll: true }), 400); }}>{T('اعمل لينكك', 'Make your link')}</a>
+    </section>
   </div>;
 }

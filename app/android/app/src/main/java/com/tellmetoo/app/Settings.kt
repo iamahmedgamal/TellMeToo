@@ -82,7 +82,7 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Face(me.who, 88.dp)
                 Column {
-                    Link(if (me.avatar == null) t("حط صورة ليك", "Add your picture") else t("غيّر صورتك", "Change your picture"),
+                    if (Api.pictures) Link(if (me.avatar == null) t("حط صورة ليك", "Add your picture") else t("غيّر صورتك", "Change your picture"),
                         { pickFace.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                     if (me.avatar != null) Link(t("شيل الصورة", "Remove picture"), { save("avatar" to JSONObject.NULL) })
                 }

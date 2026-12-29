@@ -2,6 +2,8 @@ package com.tellmetoo.app
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -57,6 +59,10 @@ fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List
 
 /** Talks to the TellMeToo server. The session is a bearer token kept in the app's private storage. */
 object Api {
+    /** The public settings from /config, asked once when the app opens. Staff can set the question of the day and pause picture uploads. */
+    var config by androidx.compose.runtime.mutableStateOf<JSONObject?>(null)
+    val pictures: Boolean get() = config?.optBoolean("pictures", true) ?: true
+
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
     private val JSON = "application/json".toMediaType()
     private lateinit var prefs: SharedPreferences
