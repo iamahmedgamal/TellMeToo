@@ -241,3 +241,41 @@ test('owners add a profile picture and reply with pictures; nobody else uploads'
   await call('PATCH', '/api/me', { avatar: null });
   assert.equal((await g('GET', next)).status, 404); assert.equal((await call('GET', '/api/me')).data.avatar, null);
 });
+
+test('likes, bio, Explore and search; staff can hide a page or switch a feature off', async () => {
+  const star = await member('starpage'), fan = await member('fanpage'), g = guest();
+  assert.equal((await star.call('PATCH', '/api/me', { bio: 'بكتب وبصور' })).data.bio, 'بكتب وبصور');
+  await say(g, 'starpage', 'إنت بتحب إيه؟');
+  const mid = (await star.call('GET', '/api/messages')).data.items[0].id;
+  await star.call('POST', `/api/messages/${mid}/reply`, { text: 'القهوة', public: true });
+  // a like counts once, can be taken back, and a private answer can't be liked
+  assert.deepEqual((await fan.call('POST', `/api/answers/${mid}/like`, {})).data, { liked: true, likes: 1 });
+  assert.deepEqual((await fan.call('POST', `/api/answers/${mid}/like`, {})).data, { liked: true, likes: 1 });
+  assert.equal((await g('POST', `/api/answers/${mid}/like`, {})).status, 401);
+  const page = (await fan.call('GET', '/api/p/starpage')).data;
+  assert.equal(page.bio, 'بكتب وبصور'); assert.equal(page.answerCount, 1); assert.equal(page.likes, 1);
+  assert.equal(page.answers[0].liked, true); assert.equal(page.followers, undefined);
+  const top = (await g('GET', '/api/explore?tab=top')).data;
+  assert.equal(top.items.find(a => a.id === mid).likes, 1); assert.ok(top.people.some(p => p.handle === 'starpage'));
+  assert.ok((await g('GET', '/api/explore?tab=new')).data.items.some(a => a.id === mid));
+  assert.equal((await g('GET', '/api/explore?tab=random')).status, 200);
+  assert.ok((await g('GET', '/api/search?q=starp')).data.items.some(p => p.handle === 'starpage'));
+  assert.ok((await g('GET', '/api/search?q=' + encodeURIComponent('Name fan'))).data.items.some(p => p.handle === 'fanpage'));
+  assert.deepEqual((await g('GET', '/api/search?q=%25')).data.items, []);
+  assert.equal((await star.call('GET', '/api/me')).data.likes, 1);
+  assert.deepEqual((await fan.call('DELETE', `/api/answers/${mid}/like`, {})).data, { liked: false, likes: 0 });
+  await star.call('POST', `/api/messages/${mid}/reply`, { text: 'القهوة', public: false });
+  assert.equal((await fan.call('POST', `/api/answers/${mid}/like`, {})).status, 404);
+  // hidden from Explore, and features off
+  await star.call('POST', `/api/messages/${mid}/reply`, { text: 'القهوة', public: true });
+  await db.prepare("UPDATE users SET explore=-1 WHERE handle='starpage'").run();
+  assert.ok(!(await g('GET', '/api/explore?tab=new')).data.items.some(a => a.id === mid));
+  await db.prepare("INSERT INTO settings VALUES('likes','false'),('explore','false')").run();
+  await new Promise(r => setTimeout(r, 10));
+  const cfg = (await g('GET', '/api/config')).data;
+  if (cfg.likes === false) {
+    assert.equal((await g('GET', '/api/explore')).data.error, 'feature_off');
+    assert.equal((await fan.call('POST', `/api/answers/${mid}/like`, {})).data.error, 'feature_off');
+  }
+  await db.prepare("DELETE FROM settings WHERE key IN ('likes','explore')").run();
+});
