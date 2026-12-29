@@ -218,6 +218,20 @@ test('Notifications & Sent History: question and private reply trigger privacy-s
     assert.equal(mr.data.unreadCount, 0);
     const n1After = await api('u1', 'GET', '/v1/notifications');
     assert.equal(n1After.data.unreadCount, 0);
+
+    // Inline pruning: seed 205 older rows for u2, then trigger one new follow notification -> capped at 200
+    const db = await mf.getD1Database('DB');
+    const stmts = [];
+    for (let i = 0; i < 205; i++) {
+      stmts.push(db.prepare('INSERT INTO notifications(id,uid,kind,target_id,read,created) VALUES(?,?,?,?,1,?)').bind(`seed-n-${i}`, 'u2', 'follow', null, 1000 + i));
+    }
+    await db.batch(stmts);
+    const f = await api('u1', 'POST', '/v1/profiles/salma_two/follow', { follow: true });
+    assert.equal(f.status, 200);
+    const cnt = await db.prepare('SELECT count(*) AS c FROM notifications WHERE uid=?').bind('u2').first();
+    assert.equal(cnt.c, 200);
+    const oldest = await db.prepare('SELECT id FROM notifications WHERE uid=? AND id=?').bind('u2', 'seed-n-0').first();
+    assert.equal(oldest, null);
   } finally {
     await mf.dispose();
   }

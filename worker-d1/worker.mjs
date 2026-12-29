@@ -519,6 +519,7 @@ class Store{
   if(!uid)return;
   if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='notifications'")){
    this.add('INSERT INTO notifications(id,uid,kind,target_id,read,created) VALUES(?,?,?,?,0,?)',uuid(),uid,kind,targetId,now());
+   this.add('DELETE FROM notifications WHERE uid=? AND id NOT IN (SELECT id FROM notifications WHERE uid=? ORDER BY created DESC, rowid DESC LIMIT 200)',uid,uid);
   }
  }
  async listNotifications(id){

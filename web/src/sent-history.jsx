@@ -1,13 +1,13 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {parseSentHistory,appendSentHistory,sentHistoryPath} from './sent-history.mjs';
 import PrivateReplyThread from './private-reply.jsx';
-export default function SentHistory({phrase,lang,request,req,online}){
+export default function SentHistory({phrase,lang,req,online}){
  const [page,setPage]=useState(null),[busy,setBusy]=useState(false),[failed,setFailed]=useState(false),[openReplyId,setOpenReplyId]=useState(null);
  const live=useRef(false),lock=useRef(false),seq=useRef(0);
  async function load(older=false){
   if(lock.current||!online||older&&!page?.nextCursor)return;
   lock.current=true;setBusy(true);setFailed(false);const n=++seq.current;
-  try{const raw=await request(sentHistoryPath(older?page.nextCursor:null));
+  try{const raw=await req('GET',sentHistoryPath(older?page.nextCursor:null));
    const result=older?appendSentHistory(page.items,page.nextCursor,raw):parseSentHistory(raw);
    if(live.current&&seq.current===n)setPage(result);
   }catch{if(live.current&&seq.current===n)setFailed(true);}
