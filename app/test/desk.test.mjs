@@ -6,7 +6,7 @@ import { deviceName, network } from '../worker/sender.mjs';
 // The project dashboard on another site, signing its staff in with another Firebase project.
 const DASH = 'https://dash.example', DESK = 'desk-tests';
 let mf, idToken;
-before(async () => { ({ mf, idToken } = await start({ vars: { DESK_FIREBASE_PROJECT: DESK, DESK_UIDS: 'staff-1, staff-2', DESK_ORIGINS: DASH } })); });
+before(async () => { ({ mf, idToken } = await start({ vars: { DESK_FIREBASE_PROJECT: DESK, DESK_UIDS: 'staff-1, staff-2', DESK_EMAILS: 'desk@example.com', DESK_ORIGINS: DASH } })); });
 after(() => mf.dispose());
 
 const staff = async sub => idToken(sub, { iss: 'https://securetoken.google.com/' + DESK, aud: DESK, firebase: { sign_in_provider: 'password' } });
@@ -23,6 +23,11 @@ test('only listed staff from the dashboard project get in', async () => {
   assert.equal((await desk('GET', '/api/desk/summary', await staff('someone'))).data.error, 'not_staff');
   // A TellMeToo sign-in token is from the wrong project.
   assert.equal((await desk('GET', '/api/desk/summary', await idToken('staff-1'))).data.error, 'sign_in');
+  // A listed address counts only once it has been verified.
+  const mail = (email, email_verified) => idToken('mail', { iss: 'https://securetoken.google.com/' + DESK, aud: DESK, email, email_verified });
+  assert.equal((await desk('GET', '/api/desk/reports', await mail('Desk@example.com', true))).status, 200);
+  assert.equal((await desk('GET', '/api/desk/reports', await mail('desk@example.com', false))).data.error, 'not_staff');
+  assert.equal((await desk('GET', '/api/desk/reports', await mail('other@example.com', true))).data.error, 'not_staff');
   // (reports, not summary: the summary is kept for a minute and the next test counts it)
   const ok = await desk('GET', '/api/desk/reports', await staff('staff-1'), null, 'https://evil.example');
   assert.equal(ok.status, 200); assert.equal(ok.cors, null);
