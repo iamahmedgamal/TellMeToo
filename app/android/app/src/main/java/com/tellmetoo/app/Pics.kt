@@ -130,8 +130,18 @@ fun Verified(size: Dp = 18.dp) {
 fun Who(who: Person, style: androidx.compose.ui.text.TextStyle = strong, onClick: (() -> Unit)? = null) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         if (onClick != null) Link(who.name, onClick) else Text(who.name, style = style)
-        if (who.verified) Verified()
+        if (who.official) Official() else if (who.staff) StaffTag() else if (who.verified) Verified()
     }
+}
+
+/** The app's own account wears the logo; the team wears a small tag. One mark per account. */
+@Composable
+fun Official(size: Dp = 20.dp) = Box(Modifier.semantics { contentDescription = t("حساب TellMeToo الرسمي", "TellMeToo’s official account") }) { Mark(size) }
+@Composable
+fun StaffTag() {
+    val l = look
+    Text(t("الفريق", "Team"), style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp), color = l.c,
+        modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp)).background(l.ink).padding(horizontal = 6.dp, vertical = 1.dp))
 }
 
 /** Plus: a small black tag with the gold of the Plus fold, next to the name. */

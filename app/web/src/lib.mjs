@@ -20,14 +20,22 @@ export const setMode = m => { try { localStorage.setItem('mode', m); } catch {} 
 export const setTextSize = z => { try { localStorage.setItem('size', z); } catch {} applyMode(); };
 
 // --- api ---
+// Staff who may speak as the official account switch here; the server checks every call.
+export let acting = localStorage.getItem('act') === 'official';
+export const setActing = on => { acting = on; on ? localStorage.setItem('act', 'official') : localStorage.removeItem('act'); };
+const own = (method, path) => /^\/(push|logout|me\/export)$/.test(path) || (path === '/me' && method === 'DELETE');
 export async function api(method, path, body) {
   let res;
-  try { res = await fetch('/api' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) }); }
+  const headers = { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(acting && !own(method, path) ? { 'X-Act-As': 'official' } : {}) };
+  try { res = await fetch('/api' + path, { method, headers, body: body && JSON.stringify(body) }); }
   catch { throw Object.assign(Error('offline'), { code: 'offline' }); }
   const data = await res.json().catch(() => ({ error: 'try_later' }));
   if (!res.ok) throw Object.assign(Error(data.error), { code: data.error });
   return data;
 }
+// Username limits come from the server's settings, so staff can change them.
+export const rule = { min: 5, max: 20 };
+export const setRule = h => { if (h?.min) Object.assign(rule, { min: h.min, max: h.max }); };
 const ERRORS = {
   offline: ['مفيش نت. اللي كتبته لسه موجود، جرّب تاني لما النت يرجع.', 'You’re offline. Your text is still here, try again once you’re connected.'],
   slow_down: ['بعتّ كتير في وقت قصير. استنى عشر دقايق وجرّب تاني.', 'That’s a lot in a short time. Wait ten minutes and try again.'],
@@ -35,7 +43,7 @@ const ERRORS = {
   paused: ['الصفحة دي مش بتستقبل رسايل دلوقتي.', 'This page isn’t taking messages right now.'],
   suspended: ['الحساب ده موقوف بسبب بلاغات.', 'This account is suspended because of reports.'],
   handle_taken: ['الاسم ده محجوز. جرّب اسم تاني.', 'That name is taken. Try another.'],
-  bad_handle: ['من ٣ لـ ٢٤ حرف إنجليزي أو رقم.', 'Use 3 to 24 English letters or numbers.'],
+  get bad_handle() { return [`من ${rule.min} لـ ${rule.max} حرف: حروف إنجليزي وأرقام و _ بس.`, `Use ${rule.min} to ${rule.max} characters: English letters, numbers and _ only.`]; },
   too_young: ['TellMeToo لمن هم ١٨ سنة أو أكبر.', 'TellMeToo is for people aged 18 or over.'],
   bad_year: ['اكتب سنة ميلادك كاملة، زي 1999.', 'Enter your full birth year, like 1999.'],
   bad_name: ['اكتب اسم لحد ٤٠ حرف.', 'Enter a name of up to 40 characters.'],
@@ -105,7 +113,7 @@ export async function shrink(file, kind) {
 }
 // The public settings, asked once per visit: staff can set the question of the day and pause picture uploads.
 let cfg;
-export const config = () => cfg ||= api('GET', '/config').catch(e => { cfg = undefined; throw e; });
+export const config = () => cfg ||= api('GET', '/config').then(c => { setRule(c.handle); return c; }, e => { cfg = undefined; throw e; });
 export function useConfig() { const [c, setC] = useState(null); useEffect(() => { config().then(setC, () => {}); }, []); return c; }
 export async function uploadPic(kind, file) {
   const blob = await shrink(file, kind);

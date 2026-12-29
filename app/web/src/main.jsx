@@ -7,7 +7,7 @@ import '@fontsource/ibm-plex-sans-arabic/latin-400.css';
 import '@fontsource/ibm-plex-sans-arabic/arabic-600.css';
 import '@fontsource/ibm-plex-sans-arabic/latin-600.css';
 import './style.css';
-import { api, useLang, T } from './lib.mjs';
+import { api, useLang, T, go, setActing } from './lib.mjs';
 import { Landing } from './landing.jsx';
 import { Home } from './home.jsx';
 import { SendPage, SentNote } from './send.jsx';
@@ -15,10 +15,15 @@ import { Settings, Reports } from './settings.jsx';
 import { Privacy, Terms, Missing } from './legal.jsx';
 import { Following } from './follow.jsx';
 import { Nav, Feed, Explore, Profile, Warning, Activity, AnswerPage } from './social.jsx';
-import { Toast, A } from './parts.jsx';
+import { Toast, A, Mark } from './parts.jsx';
 import { Support } from './extras.jsx';
 
 // A message from the team to everyone, set from the dashboard.
+// While staff speak as the official account, a bar says so on every screen.
+function Acting({ setMe }) {
+  const back = () => { setActing(false); setMe(undefined); go('/'); };
+  return <div className="acting" role="status"><Mark size={20} /><span>{T('إنت دلوقتي بتستخدم حساب TellMeToo الرسمي', 'You’re using TellMeToo’s official account')}</span><button className="btn small" onClick={back}>{T('ارجع لحسابي', 'Back to my account')}</button></div>;
+}
 function Notice() {
   const [n, setN] = useState(null); useEffect(() => { api('GET', '/config').then(c => setN(c.notice || null), () => {}); }, []);
   if (!n) return null;
@@ -46,7 +51,7 @@ function App() {
     if (path === '/support') return <Support />;
     if (path === '/admin' && me.admin) return <Reports />;
     const page = path === '/following' ? <Following /> : path === '/feed' ? <Feed me={me} /> : path === '/activity' ? <Activity me={me} setMe={setMe} /> : path === '/explore' ? <Explore me={me} /> : path === '/profile' ? <Profile me={me} setMe={setMe} /> : <Home me={me} setMe={setMe} />;
-    return <div className="signed-in">{page}<Nav path={path} me={me} /><Warning me={me} setMe={setMe} /></div>;
+    return <div className="signed-in">{me.acting && <Acting setMe={setMe} />}{page}<Nav path={path} me={me} /><Warning me={me} setMe={setMe} /></div>;
   }
   return <SendPage key={path} handle={path.slice(1).replace(/\/$/, '')} />;
 }

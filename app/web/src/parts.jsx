@@ -23,9 +23,12 @@ export function ReportForm({ onSend, busy }) {
 // A face is cut from the same folded sheet as the logo. Plus pages get a heavier edge and a gold fold.
 export function Face({ p, size = 56 }) {
   const id = useId(), first = [...(p.name || p.handle || '?').trim()][0] || '?';
+  // A picture waiting for review answers 404: show the letter instead of an empty frame.
+  const [bad, setBad] = useState(null); if (bad && bad !== p.avatar) setBad(null);
+  if (p.avatar && bad === p.avatar) p = { ...p, avatar: null };
   return <svg className={'face' + (p.plus ? ' plus' : '')} width={size} height={size} viewBox="0 0 100 100" role="img" aria-label={p.plus ? T(`صورة ${p.name}، مشترك Plus`, `${p.name}, Plus member`) : T(`صورة ${p.name}`, `${p.name}`)}>
     <clipPath id={id}><path d={SHEET} /></clipPath>
-    {p.avatar ? <image href={p.avatar} x="14" y="12" width="72" height="76" preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id})`} />
+    {p.avatar ? <image href={p.avatar} x="14" y="12" width="72" height="76" preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id})`} onError={() => setBad(p.avatar)} />
       : <><path d={SHEET} className="face-bg" /><text x="52" y="60" textAnchor="middle" dominantBaseline="middle" className="face-letter">{first}</text></>}
     <path d={SHEET} className="face-edge" />
     <path d={FOLD} className="face-fold" />
@@ -33,7 +36,10 @@ export function Face({ p, size = 56 }) {
 }
 // Given by staff by hand, so a famous name on TellMeToo is really them.
 export const Verified = () => <svg className="tick" width="1em" height="1em" viewBox="0 0 24 24" role="img" aria-label={T('حساب موثّق', 'Verified account')}><title>{T('حساب موثّق', 'Verified account')}</title><circle cx="12" cy="12" r="11" /><path d="M6.5 12.5l3.6 3.4 7.4-8" /></svg>;
-export const Who = ({ p, className = 'strong' }) => <span className={'who ' + className}><bdi>{p.name}</bdi>{p.verified && <Verified />}</span>;
+// The app's own account wears the logo; the team wears a small tag. One mark per account.
+export const Official = () => <svg className="official" width="1.1em" height="1.1em" viewBox="0 0 100 100" role="img" aria-label={T('حساب TellMeToo الرسمي', 'TellMeToo’s official account')}><title>{T('حساب TellMeToo الرسمي', 'TellMeToo’s official account')}</title><path d={BUBBLE} /><path d={CORNER} fill="#fff" /><Q /></svg>;
+export const Staff = () => <span className="staff-tag" title={T('من فريق TellMeToo', 'TellMeToo team')}>{T('الفريق', 'Team')}</span>;
+export const Who = ({ p, className = 'strong' }) => <span className={'who ' + className}><bdi>{p.name}</bdi>{p.official ? <Official /> : p.staff ? <Staff /> : p.verified && <Verified />}</span>;
 
 export function Toast() { const t = useToast(); return t ? <p className="toast" role="status" key={t}>{t}</p> : null; }
 

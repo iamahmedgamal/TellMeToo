@@ -22,9 +22,10 @@ data class Me(
     val bio: String = "", val following: Int = 0, val answers: Int = 0, val likes: Int = 0, val warning: JSONObject? = null, val activity: Int = 0, val notices: Int = 0,
     val streak: Int = 0, val streakToday: Boolean = false, val namedOnly: Boolean = false, val welcome: Boolean = false,
     val badges: List<Badge> = emptyList(), val week: Boolean = false, val support: Int = 0,
+    val official: Boolean = false, val staff: Boolean = false, val actAs: Boolean = false, val acting: Boolean = false, val avatarHeld: Boolean = false,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
-    val who get() = Person(handle, name, avatar, verified, plus)
+    val who get() = Person(handle, name, avatar, verified, plus, official, staff)
     val ask get() = prompt.ifBlank { t("قولّي اللي في بالك بصراحة", "Tell me what you really think") }
 
     companion object {
@@ -35,6 +36,7 @@ data class Me(
             j.optString("bio"), j.optInt("following"), j.optInt("answers"), j.optInt("likes"), j.optJSONObject("warning"), j.optInt("activity"), j.optInt("notices"),
             j.optInt("streak"), j.optBoolean("streakToday"), j.optBoolean("namedOnly"), j.optBoolean("welcome"),
             j.optJSONArray("badges").objects().map { Badge.of(it) }, j.optBoolean("week"), j.optInt("support"),
+            j.optBoolean("official"), j.optBoolean("staff"), j.has("actAs"), j.has("acting"), j.optBoolean("avatarHeld"),
         )
     }
 }
@@ -54,8 +56,8 @@ data class Message(
 }
 
 /** Someone shown by name: their picture and marks go wherever the name goes. */
-data class Person(val handle: String, val name: String, val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false) {
-    companion object { fun of(j: JSONObject) = Person(j.getString("handle"), j.getString("name"), j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus")) }
+data class Person(val handle: String, val name: String, val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false, val official: Boolean = false, val staff: Boolean = false) {
+    companion object { fun of(j: JSONObject) = Person(j.getString("handle"), j.getString("name"), j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus"), j.optBoolean("official"), j.optBoolean("staff")) }
 }
 data class Answer(val id: Long, val who: Person, val text: String, val reply: String, val pic: String?, val at: Long, val likes: Int = 0, val liked: Boolean = false, val theme: String = "yellow", val from: Person? = null,
     val voice: String? = null, val secs: Int = 0, val reactions: Map<String, Int> = emptyMap(), val reaction: String? = null) {
@@ -138,7 +140,7 @@ object Api {
 
     var token: String?
         get() = prefs.getString("token", null)
-        set(v) = prefs.edit().apply { if (v == null) remove("token") else putString("token", v) }.apply()
+        set(v) { prefs.edit().apply { if (v == null) remove("token") else putString("token", v) }.apply(); if (v == null) store.edit().remove("acting").apply() }
 
     val store: SharedPreferences get() = prefs
 
@@ -148,7 +150,7 @@ object Api {
             .header("Accept", "application/json")
             .header("X-App", "${BuildConfig.VERSION_CODE} ${BuildConfig.VERSION_NAME}")
             .header("X-Phone", PHONE)
-            .apply { token?.let { header("Authorization", "Bearer $it") }; device?.let { header("X-Device", it) }; extra.forEach { (k, v) -> header(k, v) }; if (background) header("X-Background", "1") }
+            .apply { token?.let { header("Authorization", "Bearer $it") }; if (acting && !own(method, path)) header("X-Act-As", "official"); device?.let { header("X-Device", it) }; extra.forEach { (k, v) -> header(k, v) }; if (background) header("X-Background", "1") }
             .build()
         val res = try { http.newCall(req).execute() } catch (e: IOException) { throw Fail("offline") }
         res.use {
@@ -162,6 +164,11 @@ object Api {
         }
     }
 
+    /** Staff allowed to speak as the official account switch here; the server checks every call. */
+    var acting: Boolean
+        get() = store.getBoolean("acting", false)
+        set(v) { store.edit().putBoolean("acting", v).apply() }
+    private fun own(method: String, path: String) = Regex("^/(push|logout|me/export)$").matches(path) || (path == "/me" && method == "DELETE")
     suspend fun me(background: Boolean = false) = Me.of(call("GET", "/me", background = background))
     suspend fun update(vararg pairs: Pair<String, Any>) = Me.of(call("PATCH", "/me", JSONObject().apply { pairs.forEach { (k, v) -> put(k, if (v is List<*>) JSONArray(v) else v) } }))
     suspend fun messages(box: String, before: Long? = null, from: String = "", old: Boolean = false): Page {

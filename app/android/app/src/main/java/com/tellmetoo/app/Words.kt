@@ -23,7 +23,6 @@ private val ERRORS = mapOf(
     "slow_down" to ("عملت ده كتير في وقت قصير. استنى شوية وجرّب تاني." to "That’s a lot in a short time. Wait a little and try again."),
     "suspended" to ("الحساب ده موقوف بسبب بلاغات." to "This account is suspended because of reports."),
     "handle_taken" to ("الاسم ده محجوز. جرّب اسم تاني." to "That name is taken. Try another."),
-    "bad_handle" to ("من ٣ لـ ٢٤ حرف إنجليزي أو رقم." to "Use 3 to 24 English letters or numbers."),
     "too_young" to ("TellMeToo لمن هم ١٨ سنة أو أكبر." to "TellMeToo is for people aged 18 or over."),
     "bad_year" to ("اكتب سنة ميلادك كاملة، زي 1999." to "Enter your full birth year, like 1999."),
     "bad_name" to ("اكتب اسم لحد ٤٠ حرف." to "Enter a name of up to 40 characters."),
@@ -45,6 +44,7 @@ private val ERRORS = mapOf(
 
 fun why(e: Throwable): String {
     val code = (e as? Fail)?.code
+    if (code == "bad_handle") return t("من ${Handles.min} لـ ${Handles.max} حرف: حروف إنجليزي وأرقام و _ بس.", "Use ${Handles.min} to ${Handles.max} characters: English letters, numbers and _ only.")
     val pair = ERRORS[code] ?: ("حصلت مشكلة عندنا. جرّب تاني كمان دقيقة." to "Something went wrong on our side. Try again in a minute.")
     return t(pair.first, pair.second)
 }
@@ -61,4 +61,10 @@ fun ago(at: Long): String {
         s < 7 * 86400 -> (s / 86400).let { t(if (it == 1L) "امبارح" else "من ${num(it)} أيام", if (it == 1L) "yesterday" else "$it days ago") }
         else -> SimpleDateFormat("d MMMM", Lang.locale).format(Date(at * 1000))
     }
+}
+
+/** Username limits from the server's settings, so staff can change them. */
+object Handles {
+    val min get() = Api.config?.optJSONObject("handle")?.optInt("min", 5)?.takeIf { it > 0 } ?: 5
+    val max get() = Api.config?.optJSONObject("handle")?.optInt("max", 20)?.takeIf { it > 0 } ?: 20
 }

@@ -511,3 +511,14 @@ label.btn input[type=file] { display: none; }
 .chat li .when { display: block; font-size: .75rem; opacity: .7; margin-top: .2rem; }
 .chat li.end { padding: 0; }
 .notice.link { display: block; text-decoration: none; color: inherit; }
+
+/* official account, team tag, acting bar */
+.official { flex: none; vertical-align: -.15em; }
+.official path:first-child { fill: var(--ink); }
+.staff-tag { font: 600 .68em/1 var(--text, inherit); padding: .28em .5em; border-radius: 3px; background: var(--ink); color: var(--c, #FFC815); letter-spacing: 0; }
+.acting { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: .6rem; padding: .55rem 1rem; background: #FFC815; color: #000; border-bottom: 2px solid #000; font-weight: 600; font-size: .92rem; }
+.acting span { flex: 1; }
+.acting .btn { background: #000; color: #fff; border-color: #000; }
+.act-as { display: flex; align-items: center; gap: 1rem; margin: 1rem 0; padding: .9rem 1rem; border: 2px solid var(--ink); border-radius: 6px; }
+.act-as p { flex: 1; margin: 0; }
+.held-note { margin: 1rem 0; padding: .7rem 1rem; border-radius: 6px; background: var(--off, rgba(0,0,0,.06)); }

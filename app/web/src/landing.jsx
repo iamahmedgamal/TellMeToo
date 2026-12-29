@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, google, warmGoogle, copy, link, inAppBrowser, useConfig } from './lib.mjs';
+import { api, T, why, google, warmGoogle, copy, link, inAppBrowser, useConfig, rule } from './lib.mjs';
 import { A, Err, LangSwitch, Logo } from './parts.jsx';
 import { SentLinks } from './send.jsx';
 
@@ -9,7 +9,7 @@ export function Landing({ onIn }) {
   const [name, setName] = useState(''), [year, setYear] = useState(''), [terms, setTerms] = useState(false);
   // Safari only opens the popup if nothing slow happens between the tap and it.
   useEffect(() => { if (!inAppBrowser) warmGoogle().catch(() => {}); }, []);
-  useEffect(() => { setFree(undefined); if (handle.length < 3) return; const t = setTimeout(() => api('GET', '/handle/' + encodeURIComponent(handle)).then(r => setFree(r.free ? 'yes' : 'handle_taken'), e => setFree(e.code)), 350); return () => clearTimeout(t); }, [handle]);
+  useEffect(() => { setFree(undefined); if (handle.length < rule.min) return; const t = setTimeout(() => api('GET', '/handle/' + encodeURIComponent(handle)).then(r => setFree(r.free ? 'yes' : 'handle_taken'), e => setFree(e.code)), 350); return () => clearTimeout(t); }, [handle]);
   async function enter() {
     setBusy(true); setError('');
     try { const g = await google(), r = await api('POST', '/login', { idToken: g.idToken }); if (r.isNew) { setName(g.name.split(' ')[0]); setStep(g); } else onIn(r.me); }
@@ -20,8 +20,8 @@ export function Landing({ onIn }) {
     try { onIn((await api('POST', '/signup', { idToken: step.idToken, handle, name, birthYear: Number(year), terms, ...(localStorage.getItem('invite') ? { invite: localStorage.getItem('invite') } : {}) })).me); } catch (x) { setError(why(x)); } finally { setBusy(false); }
   }
   const field = <><label htmlFor="h">{T('اختار اسم اللينك بتاعك', 'Choose your link name')}</label>
-    <div className="claim" dir="ltr"><span>/</span><input id="h" autoComplete="off" autoCapitalize="none" spellCheck="false" maxLength={24} value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_.]/g, ''))} aria-describedby="hs" /></div>
-    <p id="hs" className="hint" role="status">{free === 'yes' ? <>{T('متاح:', 'Available:')} <bdi dir="ltr">{link(handle)}</bdi></> : free ? why({ code: free }) : ' '}</p></>;
+    <div className="claim" dir="ltr"><span>/</span><input id="h" autoComplete="off" autoCapitalize="none" spellCheck="false" maxLength={rule.max} value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} aria-describedby="hs" /></div>
+    <p id="hs" className="hint" role="status">{free === 'yes' ? <>{T('متاح:', 'Available:')} <bdi dir="ltr">{link(handle)}</bdi></> : free ? why({ code: free }) : why({ code: 'bad_handle' })}</p></>;
   if (step) return <div className="poster t-yellow"><header className="ask"><h1 className="big">{T('فاضل حاجة بسيطة', 'Nearly there')}</h1></header>
     <main className="paper"><form onSubmit={create} className="fields">{field}
       <label htmlFor="n">{T('اسمك اللي هيظهر للناس', 'The name people will see')}</label><input id="n" maxLength={40} value={name} onChange={e => setName(e.target.value)} dir="auto" />

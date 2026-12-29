@@ -102,7 +102,7 @@ private fun Signup(g: Google, onIn: (Me) -> Unit) {
 
     LaunchedEffect(handle) {
         free = null
-        if (handle.length < 3) return@LaunchedEffect
+        if (handle.length < Handles.min) return@LaunchedEffect
         delay(350)
         free = try { if (Api.free(handle)) "yes" else "handle_taken" } catch (e: Fail) { e.code }
     }
@@ -121,7 +121,7 @@ private fun Signup(g: Google, onIn: (Me) -> Unit) {
         Paper(Modifier.fillMaxWidth(), flap = if (l.dark) l.c else Color.Black) {
             Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 Column {
-                    Field(handle, { handle = it.lowercase().filter { c -> c in 'a'..'z' || c in '0'..'9' || c == '_' || c == '.' }.take(24) },
+                    Field(handle, { handle = it.lowercase().filter { c -> c in 'a'..'z' || c in '0'..'9' || c == '_' }.take(Handles.max) },
                         label = t("اختار اسم اللينك بتاعك", "Choose your link name"), leading = "/", ltr = true,
                         keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = KeyboardType.Ascii))
                     Text(

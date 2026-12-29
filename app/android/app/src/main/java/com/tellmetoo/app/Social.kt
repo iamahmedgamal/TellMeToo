@@ -111,6 +111,7 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
             people.lastOrNull()?.let { h -> key(h, people.size) { Box(Modifier.fillMaxSize().background(l.page)) { PersonScreen(h, me, open, onBack = { people = people.dropLast(1) }) } } }
             answer?.let { id -> key(id) { AnswerScreen(id, open, onBack = { answer = null }) } }
         }
+        if (me.acting) ActingBar(setMe)
         HorizontalDivider(color = l.rule, thickness = 1.dp)
         Row(Modifier.fillMaxWidth().background(l.page).navigationBarsPadding().height(64.dp)) {
             for (t in tabs) {
@@ -602,9 +603,15 @@ private fun Warning(w: org.json.JSONObject, onDone: () -> Unit) {
 @Composable
 fun UpdateNeeded() {
     val context = LocalContext.current
+    val said = Api.config?.optJSONObject("updateText")
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Logo(30.dp)
-        Text(t("في نسخة جديدة من TellMeToo لازم تنزّلها علشان تكمّل.", "There’s a new version of TellMeToo. Update to keep going."), style = strong, modifier = Modifier.padding(vertical = 20.dp))
-        Btn(t("حدّث التطبيق", "Update the app"), { openSite(context, "/") })
+        Mark(72.dp)
+        Text(t("حدّث TellMeToo", "Update TellMeToo"), style = big, modifier = Modifier.padding(top = 20.dp))
+        Text(said?.let { t(it.optString("ar").ifEmpty { it.optString("en") }, it.optString("en").ifEmpty { it.optString("ar") }) }
+            ?: t("في نسخة جديدة من TellMeToo لازم تنزّلها علشان تكمّل.", "There’s a new version of TellMeToo. Update to keep going."), modifier = Modifier.padding(vertical = 14.dp))
+        Btn(t("حدّث من Google Play", "Update on Google Play"), {
+            runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=${context.packageName}"))) }
+                .onFailure { openSite(context, "/") }
+        }, wide = true)
     }
 }

@@ -603,3 +603,39 @@ fun Visitors(me: Me) {
         Text(t("مفيش حد بيعرف إنه اتعد، ولا إنت بتعرف مين.", "Nobody knows they were counted, and you don’t see who."), style = fine, color = l.soft, modifier = Modifier.padding(top = 6.dp))
     }
 }
+
+// --- speaking as TellMeToo's official account (staff only; the server checks every call) ---
+suspend fun switchAccount(official: Boolean, setMe: (Me) -> Unit) {
+    val before = Api.acting
+    Api.acting = official
+    try { setMe(Api.me()) } catch (e: Fail) { Api.acting = before; throw e }
+}
+@Composable
+fun ActingBar(setMe: (Me) -> Unit) {
+    val scope = rememberCoroutineScope()
+    Row(Modifier.fillMaxWidth().background(Yellow).padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Mark(20.dp, Color.Black)
+        Text(t("إنت بتستخدم حساب TellMeToo الرسمي", "You’re using TellMeToo’s official account"), style = strong.copy(fontSize = 14.sp, lineHeight = 20.sp), color = Color.Black, modifier = Modifier.weight(1f))
+        Ink(Color.White) {
+            Box(Modifier.clip(RoundedCornerShape(50)).background(Color.Black).clickable(role = Role.Button) { scope.launch { runCatching { switchAccount(false, setMe) } } }.padding(horizontal = 14.dp, vertical = 7.dp)) {
+                Text(t("ارجع لحسابي", "Back to my account"), style = strong.copy(fontSize = 14.sp), color = Color.White)
+            }
+        }
+    }
+}
+@Composable
+fun ActAsCard(me: Me, setMe: (Me) -> Unit) {
+    if (!me.actAs) return
+    val l = look
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf("") }
+    Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(2.dp, l.ink, RoundedCornerShape(6.dp)).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Mark(22.dp); Text(if (me.acting) t("إنت بتستخدم حساب TellMeToo الرسمي", "You’re using TellMeToo’s official account") else t("حساب TellMeToo الرسمي", "TellMeToo’s official account"), style = strong)
+        }
+        Text(t("كل اللي تعمله هيبان إنه من الحساب الرسمي، لحد ما ترجع لحسابك.", "Everything you do shows as the official account until you switch back."), style = fine, color = l.soft, modifier = Modifier.padding(vertical = 6.dp))
+        Btn(if (me.acting) t("ارجع لحسابي", "Back to my account") else t("استخدم الحساب الرسمي", "Use the official account"),
+            { scope.launch { try { switchAccount(!me.acting, setMe) } catch (e: Fail) { error = why(e) } } }, small = true)
+        if (error.isNotEmpty()) Err(error)
+    }
+}

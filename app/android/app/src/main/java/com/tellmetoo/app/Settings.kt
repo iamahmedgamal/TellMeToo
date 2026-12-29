@@ -73,6 +73,8 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
         if (saved.isNotEmpty()) Text(saved, style = strong)
         if (error.isNotEmpty()) Err(error)
 
+        ActAsCard(me, setMe)
+        if (me.avatarHeld) Text(t("صورتك الجديدة بتتراجع قبل ما تظهر للناس. لحد ما تخلص، هيظهر أول حرف من اسمك.", "Your new picture is being reviewed before people see it. Until then, your initial shows."), style = fine, modifier = Modifier.padding(top = 14.dp).fillMaxWidth().then(Modifier.background(look.off, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))).padding(12.dp))
         if (Api.on("support")) Btn(t("كلّم فريق TellMeToo", "Talk to the TellMeToo team") + if (me.support > 0) " (${me.support})" else "", onSupport, line = true, wide = true, modifier = Modifier.padding(top = 14.dp))
         Section {
             Text(t("مين يقدر يكتبلك", "Who can write to you"), style = strong)

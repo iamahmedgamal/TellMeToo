@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, go, ago, mode, setMode, textSize, setTextSize, uploadPic, useConfig } from './lib.mjs';
+import { api, T, why, go, ago, mode, setMode, textSize, setTextSize, uploadPic, useConfig, setActing } from './lib.mjs';
 import { COLORS } from './card.mjs';
 import { A, Err, Face, LangSwitch } from './parts.jsx';
 import { pushState, pushOn } from './home.jsx';
@@ -15,6 +15,9 @@ export function Settings({ me, setMe }) {
   async function download() { try { const d = await api('GET', '/me/export'), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })); a.download = 'tellmetoo.json'; a.click(); } catch (e) { setError(why(e)); } }
   return <main className="plain"><A to="/" className="text">{T('رجوع لرسايلك', 'Back to your messages')}</A><h1>{T('الإعدادات', 'Settings')}</h1>
     {useConfig()?.support !== false && <A to="/support" className="btn line wide support-link">{T('كلّم فريق TellMeToo', 'Talk to the TellMeToo team')}{me.support > 0 && <b className="badge">{me.support}</b>}</A>}
+    {me.actAs && <div className="act-as"><p><strong>{me.acting ? T('إنت بتستخدم حساب TellMeToo الرسمي', 'You’re using TellMeToo’s official account') : T('تقدر تستخدم حساب TellMeToo الرسمي', 'You can use TellMeToo’s official account')}</strong><br /><span className="fine">{T('كل اللي تعمله هيبان إنه من الحساب الرسمي، لحد ما ترجع لحسابك.', 'Everything you do shows as the official account until you switch back.')}</span></p>
+      <button className="btn small" onClick={() => { setActing(!me.acting); setMe(undefined); go('/'); }}>{me.acting ? T('ارجع لحسابي', 'Back to my account') : T('استخدم الحساب الرسمي', 'Use the official account')}</button></div>}
+    {me.avatarHeld && <p className="held-note">{T('صورتك الجديدة بتتراجع قبل ما تظهر للناس. لحد ما تخلص، هيظهر أول حرف من اسمك.', 'Your new picture is being reviewed before people see it. Until then, your initial shows.')}</p>}
     <p className="saved" role="status">{msg}</p>{error && <Err>{error}</Err>}
     <fieldset><legend>{T('مين يقدر يكتبلك', 'Who can write to you')}</legend>
       {[[false, T('أي حد، مجهول أو باسمه', 'Anyone, anonymous or with their name')], [true, T('اللي يكتب باسمه بس', 'Only people who show their name')]].map(([k, l]) => <label key={String(k)} className="switch"><input type="radio" name="named" checked={!!me.namedOnly === k} onChange={() => save({ namedOnly: k })} /><span>{l}</span></label>)}
