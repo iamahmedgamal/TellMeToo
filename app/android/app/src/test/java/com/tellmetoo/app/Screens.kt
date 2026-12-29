@@ -61,8 +61,8 @@ class Screens {
 
     @Test fun start() { open(false); waitFor("كمّل بحساب جوجل"); shot("1-start") }
     @Test fun inbox() { open(true); waitFor("المدرج"); shot("2-inbox") }
-    @Test fun message() { open(true); waitFor("المدرج"); rule.onNodeWithText("المدرج", substring = true).performClick(); waitFor("انشر الرد"); shot("3-message") }
-    @Test fun replied() { open(true); waitFor("شعر"); rule.onNodeWithText("شعر", substring = true).performClick(); waitFor("عدّل الرد"); shot("4-replied") }
+    @Test fun message() { open(true); waitFor("المدرج"); rule.onNodeWithText("المدرج", substring = true).performScrollTo().performClick(); waitFor("انشر الرد"); shot("3-message") }
+    @Test fun replied() { open(true); waitFor("شعر"); rule.onNodeWithText("شعر", substring = true).performScrollTo().performClick(); waitFor("عدّل الرد"); shot("4-replied") }
     @Test fun settings() { open(true); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
     @Test fun dark() { open(true, "dark"); waitFor("المدرج"); shot("6-inbox-dark") }
     @Test fun english() { open(true, ar = false); waitFor("المدرج"); shot("7-inbox-english") }
