@@ -1,5 +1,6 @@
 // Runs the real Worker in workerd with a real local D1. The only thing swapped
 // is Google's key server, so tests can sign their own ID tokens.
+// The stand-in still builds the Request, because workerd refuses options that Node accepts.
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { readFile, readdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -14,7 +15,7 @@ export async function start({ port, dist = false, vars = {} } = {}) {
   const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
   const jwk = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'local', alg: 'RS256', use: 'sig' };
   const entry = `import { createHandler } from './worker/app.mjs';
-export default createHandler({ fetcher: async () => Response.json({ keys: [${JSON.stringify(jwk)}] }, { headers: { 'Cache-Control': 'max-age=600' } }), pushFetcher: async (u, o) => { await globalThis.PUSHED?.(u, o); return new Response(null, { status: u.includes('gone') ? 410 : 201 }); } });`;
+export default createHandler({ fetcher: async (u, o) => { new Request(u, o); return Response.json({ keys: [${JSON.stringify(jwk)}] }, { headers: { 'Cache-Control': 'max-age=600' } }); }, pushFetcher: async (u, o) => { await globalThis.PUSHED?.(u, o); return new Response(null, { status: u.includes('gone') ? 410 : 201 }); } });`;
   const files = (await readdir(new URL('worker/', root))).filter(f => f !== 'index.mjs');
   const mf = new Miniflare(convertV4MiniflareOptions({
     ...(port ? { port, host: '127.0.0.1' } : {}),

@@ -273,7 +273,7 @@ export function createFirebaseVerifier(opts) {
                 const start = now();
                 if (!Number.isFinite(start)) unavailable();
                 const response = await fetcher(GOOGLE_JWKS, {
-                    redirect: 'error',
+                    redirect: 'manual', // Workers refuse 'error'; a redirect is not ok, so it still fails below
                     headers: {
                         Accept: 'application/json'
                     },
