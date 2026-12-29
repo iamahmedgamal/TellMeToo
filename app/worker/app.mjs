@@ -7,6 +7,7 @@ import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
 import * as notices from './notices.mjs';
 import * as held from './held.mjs';
+import * as support from './support.mjs';
 import * as polls from './polls.mjs';
 import * as extras from './extras.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
@@ -120,7 +121,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       const days = await streak.brief(this, u); u.best_streak = Math.max(u.best_streak || 0, days.streak);
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
-        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), week: extras.weekReady(u), namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined };
+        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: extras.weekReady(u), namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined };
     }
     // How much happened since the owner last looked: likes from others and new followers, up to 99.
     async fresh(u) {
@@ -195,7 +196,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q('UPDATE messages SET from_uid=NULL WHERE from_uid=?', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
         this.q('DELETE FROM likes WHERE uid=?1 OR mid IN (SELECT id FROM messages WHERE uid=?1)', u.id),
-        ...held.forget(this, u.id), ...forget(this, u.id), ...notices.forget(this, u.id), ...streak.forget(this, u.id), ...polls.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
+        ...held.forget(this, u.id), ...forget(this, u.id), ...notices.forget(this, u.id), ...streak.forget(this, u.id), ...polls.forget(this, u.id), ...support.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
       await dropAll(this.env, u.id); await dropAllVoices(this.env, u.id);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
@@ -488,13 +489,13 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
     async summary() {
       // The queue and the switches are always fresh. Counting every message reads the whole table, so that number is kept for a while.
-      const t = now(), [a, r, stops, wait] = await this.env.DB.batch([
+      const t = now(), [a, r, stops, wait, asks] = await this.env.DB.batch([
         this.q("SELECT count(*) AS total, coalesce(sum(status='suspended'),0) AS suspended, coalesce(sum(created>?),0) AS week FROM users", t - 7 * DAY),
         this.q("SELECT count(*) AS open, min(created) AS oldest, coalesce(sum(reason='minor'),0) AS minor FROM reports WHERE status='open'"),
-        this.q('SELECT count(*) AS n FROM bans WHERE until>? AND note IS NOT NULL', t), held.counts(this),
+        this.q('SELECT count(*) AS n FROM bans WHERE until>? AND note IS NOT NULL', t), held.counts(this), support.counts(this),
       ]);
       const { at: counted, ...messages } = await messageTotals(this), { signups, sending, pictures } = await settings(this.env, true);
-      return { accounts: a.results[0], messages, reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, held: wait.results[0], paused: stops.results[0].n, switches: { signups, sending, pictures },
+      return { accounts: a.results[0], messages, reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, held: wait.results[0], support: asks.results[0], paused: stops.results[0].n, switches: { signups, sending, pictures },
         // The free plan holds 500 MB in each database, and a full one stops the app, so staff see how full they are.
         space: { limit: 500e6, data: r.meta.size_after, pictures: (await this.env.PICS.prepare('SELECT 1').all()).meta.size_after }, at: t };
     }
@@ -516,8 +517,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions } = await settings(this.env);
-      return { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions , polls };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions , polls };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -578,6 +579,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (m === 'GET' && p === '/questions') return questions.list(this, u);
       if (m === 'POST' && p === '/questions/more') return questions.more(this, u, need);
       if (m === 'POST' && (x = p.match(/^\/questions\/(\d+)\/(skip|answer)$/))) return x[2] === 'skip' ? questions.skip(this, u, x[1], need) : questions.answer(this, u, x[1], b, need);
+      if (m === 'GET' && p === '/support') return support.mine(this, u);
+      if (m === 'POST' && p === '/support') return support.write(this, u, b, { need, line });
       if (m === 'GET' && p === '/notices') return notices.list(this, u);
       if (m === 'POST' && p === '/notices/seen') return notices.saw(this, u, b.id, need);
       if (m === 'POST' && p === '/notices/opened') return notices.opened(this, u, b.id, need);
@@ -670,7 +673,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         run("DELETE FROM reports WHERE status='closed' AND closed<?", t - 90 * DAY),
         run('UPDATE messages SET trace=NULL WHERE trace IS NOT NULL AND created<?', t - 90 * DAY), run('DELETE FROM bans WHERE until<?', t),
         run('DELETE FROM desk_log WHERE at<?', t - 365 * DAY),
-        ...cleanup(run, t), ...extras.cleanup(run, t), ...held.overdue(run, t),
+        ...cleanup(run, t), ...extras.cleanup(run, t), ...held.overdue(run, t), ...support.cleanup(run, t),
         run("DELETE FROM messages WHERE box='filtered' AND created<?", t - 30 * DAY),
         // Likes left behind by messages removed in other ways (blocks, reports, unsend).
         run('DELETE FROM likes WHERE mid IN (SELECT l.mid FROM likes l LEFT JOIN messages m ON m.id=l.mid WHERE m.id IS NULL LIMIT 500)'),
