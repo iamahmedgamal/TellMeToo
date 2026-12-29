@@ -169,3 +169,22 @@ test('staff see who follows whom', async () => {
   assert.deepEqual((await go(`/users/${a}/following`)).data.items.map(u => u.handle), ['dina']);
   const u = (await go('/users/' + a)).data; assert.deepEqual([u.followers, u.following], [2, 1]);
 });
+
+test('staff verify a page, give Plus, and take a picture down', async () => {
+  const owner = browser(mf, '10.9.0.1'), g = browser(mf, '20.9.0.1'), token = await staff('staff-1');
+  await owner('POST', '/api/signup', { idToken: await idToken('google-marked'), handle: 'marked', name: 'Marked', birthYear: 1990, terms: true });
+  const jpeg = new Uint8Array(500); jpeg.set([0xff, 0xd8, 0xff]);
+  const pic = (await owner('POST', '/api/pics/avatar', jpeg)).data.avatar;
+  const id = (await desk('GET', '/api/desk/users?q=marked', token)).data.items[0].id;
+  assert.equal((await g('GET', '/api/p/marked')).data.verified, undefined);
+  const later = Math.floor(Date.now() / 1000) + 86400;
+  const d = (await desk('PATCH', '/api/desk/users/' + id, token, { verified: true, plusUntil: later })).data;
+  assert.equal(d.verified, true); assert.equal(d.plusUntil, later); assert.match(d.avatar, /\/api\/pic\//);
+  const page = (await g('GET', '/api/p/marked')).data; assert.equal(page.verified, true); assert.equal(page.plus, true);
+  await desk('PATCH', '/api/desk/users/' + id, token, { plusUntil: 1000 });
+  assert.equal((await g('GET', '/api/p/marked')).data.plus, undefined);
+  assert.equal((await desk('PATCH', '/api/desk/users/' + id, token, { avatar: null })).data.avatar, null);
+  assert.equal((await g('GET', pic)).status, 404);
+  const log = (await desk('GET', '/api/desk/log', token)).data.items.map(r => r.action);
+  assert.ok(log.includes('avatar_remove'));
+});

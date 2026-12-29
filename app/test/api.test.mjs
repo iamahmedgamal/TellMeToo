@@ -206,3 +206,38 @@ test('a verified Google address is kept for staff, an unverified one is not', as
   assert.equal((await db.prepare("SELECT email FROM users WHERE handle='mailer2'").first('email')), null);
   assert.equal(JSON.stringify((await call('GET', '/api/me')).data).includes('example.com'), false);
 });
+
+test('owners add a profile picture and reply with pictures; nobody else uploads', async () => {
+  const { call } = await member('pics'), g = guest(), receipt = secret();
+  const jpeg = n => { const b = new Uint8Array(n); b.set([0xff, 0xd8, 0xff, 0xe0]); return b; };
+  assert.equal((await g('POST', '/api/pics/avatar', jpeg(100))).status, 401);
+  assert.equal((await call('POST', '/api/pics/avatar', new Uint8Array(100))).data.error, 'bad_picture');
+  assert.equal((await call('POST', '/api/pics/avatar', jpeg(90 * 1024))).status, 413);
+  const me = (await call('POST', '/api/pics/avatar', jpeg(2000))).data;
+  assert.match(me.avatar, /^\/api\/pic\/[\w-]{22}$/);
+  const shown = await g('GET', me.avatar); assert.equal(shown.status, 200); assert.equal(shown.data.length, 2000); assert.equal(shown.headers.get('Content-Type'), 'image/jpeg');
+  assert.equal((await g('GET', '/api/p/pics')).data.avatar, me.avatar);
+  // A new picture replaces the old one, which stops existing.
+  const next = (await call('POST', '/api/pics/avatar', jpeg(1500))).data.avatar;
+  assert.equal((await g('GET', me.avatar)).status, 404); assert.equal((await g('GET', next)).status, 200);
+
+  await say(g, 'pics', 'ورّيني أوضتك', receipt);
+  const id = (await call('GET', '/api/messages')).data.items[0].id;
+  const up = (await call('POST', '/api/pics/reply', jpeg(50000))).data;
+  assert.equal((await g('GET', up.url)).status, 404); // not shown until it is attached
+  const other = await member('picsthief');
+  assert.equal((await other.call('POST', `/api/messages/${id}/reply`, { text: '', public: true, pic: up.pic })).status, 404);
+  const done = (await call('POST', `/api/messages/${id}/reply`, { text: '', public: true, pic: up.pic })).data;
+  assert.equal(done.pic, up.url);
+  assert.equal((await g('GET', '/api/p/pics')).data.answers[0].pic, up.url);
+  assert.equal((await g('GET', '/api/r/' + receipt)).data.pic, up.url);
+  assert.equal((await g('GET', up.url)).status, 200);
+  // A picture can't be attached twice, and goes when its message goes.
+  await say(g, 'pics', 'تاني', secret());
+  const id2 = (await call('GET', '/api/messages')).data.items[0].id;
+  assert.equal((await call('POST', `/api/messages/${id2}/reply`, { text: 'x', public: false, pic: up.pic })).data.error, 'bad_picture');
+  await call('POST', `/api/messages/${id}/delete`, {});
+  assert.equal((await g('GET', up.url)).status, 404);
+  await call('PATCH', '/api/me', { avatar: null });
+  assert.equal((await g('GET', next)).status, 404); assert.equal((await call('GET', '/api/me')).data.avatar, null);
+});

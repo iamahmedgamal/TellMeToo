@@ -3,6 +3,7 @@ import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
 import { notify, validEndpoint } from './push.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
+import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
 import { about, ban, manyReports, pauseNetwork, stopped, strike, trace } from './sender.mjs';
 
 const MINUTE = 60, HOUR = 3600, DAY = 86400;
@@ -15,6 +16,8 @@ const RESERVED = new Set(['api', 'admin', 'assets', 'r', 'privacy', 'terms', 'se
 class Fail extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
 const need = (ok, status, code) => { if (!ok) throw new Fail(status, code); };
 const now = () => Math.floor(Date.now() / 1000);
+// What a page shows next to a name: a picture, a verified mark, and Plus while it lasts.
+const marks = u => ({ avatar: picUrl(u.avatar), verified: !!u.verified || undefined, plus: u.plus_until > now() || undefined });
 
 const SECURITY = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
@@ -37,6 +40,7 @@ const cookie = (name, value, age, secure) => `${name}=${value}; Path=/; Max-Age=
 export function configProblems(env) {
   const bad = [];
   if (!env.DB?.prepare) bad.push('DB');
+  if (!env.PICS?.prepare) bad.push('PICS');
   if (!/^[0-9a-f]{64}$/.test(env.APP_KEY || '')) bad.push('APP_KEY');
   for (const k of ['FIREBASE_PROJECT_ID', 'FIREBASE_API_KEY', 'FIREBASE_APP_ID']) if (!env[k] || env[k].includes('<')) bad.push(k);
   return bad;
@@ -60,6 +64,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     return deskVerify;
   };
   let summaryCache = null;
+  // The free plan's cron slots are taken, so the clean-up also runs at most once an hour from ordinary requests.
+  let cleaned = now();
 
   class Api {
     constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [] }); this.secure = this.url.protocol === 'https:'; }
@@ -102,7 +108,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const n = await this.q("SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE uid=? AND box='inbox' AND read=0 LIMIT 100)", u.id).first('n');
       // The owner sees how many people follow them, never who.
       const [followers, following] = await Promise.all(['followee', 'follower'].map(c => this.q(`SELECT count(*) AS n FROM follows WHERE ${c}=?`, u.id).first('n')));
-      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, hiddenWords: await this.words(u), unread: n, followers, following, admin: u.admin || undefined };
+      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, followers, following, admin: u.admin || undefined };
     }
     async freeHandle(handle) {
       return !await this.q('SELECT 1 FROM users WHERE handle=?1', handle).first() &&
@@ -139,7 +145,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         const list = [...new Set(b.hiddenWords.map(w => line(w, 40, 'bad_words')))];
         next.hidden_words = list.length ? await this.keys.seal(JSON.stringify(list), 'words:' + u.id) : null;
       }
-      await this.q('UPDATE users SET name=?,prompt=?,theme=?,paused=?,hidden_words=? WHERE id=?', next.name, next.prompt, next.theme, next.paused, next.hidden_words, u.id).run();
+      if ('avatar' in b) { need(b.avatar === null, 400, 'bad_value'); next.avatar = null; }
+      await this.q('UPDATE users SET name=?,prompt=?,theme=?,paused=?,hidden_words=?,avatar=? WHERE id=?', next.name, next.prompt, next.theme, next.paused, next.hidden_words, next.avatar ?? null, u.id).run();
+      if (u.avatar && !next.avatar) await drop(this.env, [u.avatar]);
       return this.me(next);
     }
     async deleteMe(u, b) {
@@ -150,6 +158,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q('DELETE FROM follows WHERE follower=?1 OR followee=?1', u.id),
         this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
+      await dropAll(this.env, u.id);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
     }
     async exportMe(u) {
@@ -166,9 +175,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     async publicPage(handle) {
       const u = await this.page(handle), v = await this.viewer();
       const following = v && v.id !== u.id ? !!await this.q('SELECT 1 FROM follows WHERE follower=? AND followee=?', v.id, u.id).first() : undefined;
-      const { results } = await this.q('SELECT id,uid,body,reply,replied FROM messages WHERE uid=? AND reply_public=1 ORDER BY id DESC LIMIT 10', u.id).all();
-      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, following, mine: v?.id === u.id || undefined,
-        answers: await Promise.all(results.map(async m => ({ id: m.id, text: await this.keys.open(m.body, 'msg:' + u.id), reply: await this.keys.open(m.reply, 'reply:' + u.id), at: m.replied }))) };
+      const { results } = await this.q('SELECT id,uid,body,reply,replied,pic FROM messages WHERE uid=? AND reply_public=1 ORDER BY id DESC LIMIT 10', u.id).all();
+      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), following, mine: v?.id === u.id || undefined,
+        answers: await Promise.all(results.map(async m => ({ id: m.id, text: await this.keys.open(m.body, 'msg:' + u.id), reply: await this.keys.open(m.reply, 'reply:' + u.id), pic: picUrl(m.pic), at: m.replied }))) };
     }
     async device() {
       let id = this.req.headers.get('X-Device') || cookies(this.req).tmt_d;
@@ -201,15 +210,18 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       return { ok: true, care: verdict.action === 'care' || undefined };
     }
     async receipt(raw) {
-      const m = await this.q("SELECT m.*,u.name,u.handle,u.theme FROM messages m JOIN users u ON u.id=m.uid WHERE m.receipt=? AND u.status='active'", await this.keys.hash('receipt', raw)).first();
+      const m = await this.q("SELECT m.*,u.name,u.handle,u.theme,u.avatar,u.verified,u.plus_until FROM messages m JOIN users u ON u.id=m.uid WHERE m.receipt=? AND u.status='active'", await this.keys.hash('receipt', raw)).first();
       need(m, 404, 'no_message');
-      return { text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), at: m.created, repliedAt: m.replied, name: m.name, handle: m.handle, theme: m.theme };
+      return { text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), at: m.created, repliedAt: m.replied, pic: picUrl(m.pic), name: m.name, handle: m.handle, theme: m.theme, ...marks(m) };
     }
-    async unsend(raw) { const r = await this.q('DELETE FROM messages WHERE receipt=?', await this.keys.hash('receipt', raw)).run(); need(r.meta.changes, 404, 'no_message'); return { ok: true }; }
+    async unsend(raw) {
+      const r = await this.q('DELETE FROM messages WHERE receipt=? RETURNING pic', await this.keys.hash('receipt', raw)).all(); need(r.results.length, 404, 'no_message');
+      await drop(this.env, r.results.map(x => x.pic)); return { ok: true };
+    }
     async reportPage(handle, b) {
       const u = await this.page(handle); need(REASONS.includes(b.reason), 400, 'bad_reason');
       await this.limit('report', this.net(), 20, DAY);
-      const shown = JSON.stringify({ name: u.name, prompt: u.prompt });
+      const shown = JSON.stringify({ name: u.name, prompt: u.prompt, avatar: u.avatar || undefined });
       await this.q("INSERT INTO reports(kind,uid,reason,body,created) VALUES('page',?,?,?,?)", u.id, b.reason, await this.keys.seal(shown, 'report:' + u.id), now()).run();
       return { ok: true };
     }
@@ -222,20 +234,20 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       return { following: on };
     }
     async followingList(u) {
-      const { results } = await this.q("SELECT u.handle,u.name,u.prompt,u.theme FROM follows f JOIN users u ON u.id=f.followee AND u.status='active' WHERE f.follower=? ORDER BY f.created DESC LIMIT 500", u.id).all();
-      return { items: results };
+      const { results } = await this.q("SELECT u.handle,u.name,u.prompt,u.theme,u.avatar,u.verified,u.plus_until FROM follows f JOIN users u ON u.id=f.followee AND u.status='active' WHERE f.follower=? ORDER BY f.created DESC LIMIT 500", u.id).all();
+      return { items: results.map(({ avatar, verified, plus_until, ...r }) => ({ ...r, ...marks({ avatar, verified, plus_until }) })) };
     }
     async feed(u) {
       const before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
-      const { results } = await this.q(`SELECT m.id,m.uid,m.body,m.reply,m.replied,u.handle,u.name,u.theme FROM follows f JOIN users u ON u.id=f.followee AND u.status='active'
+      const { results } = await this.q(`SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,u.handle,u.name,u.theme,u.avatar,u.verified,u.plus_until FROM follows f JOIN users u ON u.id=f.followee AND u.status='active'
         JOIN messages m ON m.uid=u.id AND m.reply_public=1 WHERE f.follower=? AND m.replied<? ORDER BY m.replied DESC LIMIT ?`, u.id, before, PAGE + 1).all();
       const rows = results.slice(0, PAGE);
-      return { items: await Promise.all(rows.map(async m => ({ id: m.id, handle: m.handle, name: m.name, theme: m.theme, text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), at: m.replied }))),
+      return { items: await Promise.all(rows.map(async m => ({ id: m.id, handle: m.handle, name: m.name, theme: m.theme, ...marks(m), pic: picUrl(m.pic), text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), at: m.replied }))),
         next: results.length > PAGE ? rows.at(-1).replied : null };
     }
 
     // --- inbox ---
-    async message(m) { return { id: m.id, text: await this.keys.open(m.body, 'msg:' + m.uid), read: !!m.read, at: m.created, reply: await this.keys.open(m.reply, 'reply:' + m.uid), public: !!m.reply_public, filtered: m.box === 'filtered' || undefined }; }
+    async message(m) { return { id: m.id, text: await this.keys.open(m.body, 'msg:' + m.uid), read: !!m.read, at: m.created, reply: await this.keys.open(m.reply, 'reply:' + m.uid), public: !!m.reply_public, filtered: m.box === 'filtered' || undefined, ...(m.pic ? { pic: picUrl(m.pic) } : {}) }; }
     async inbox(u) {
       const box = this.url.searchParams.get('box') === 'filtered' ? 'filtered' : 'inbox', before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
       const { results } = await this.q('SELECT * FROM messages WHERE uid=? AND box=? AND id<? ORDER BY id DESC LIMIT ?', u.id, box, before, PAGE + 1).all();
@@ -250,18 +262,25 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       else if (action === 'keep') await this.q("UPDATE messages SET box='inbox' WHERE id=?", m.id).run();
       else if (action === 'reply') {
         need(typeof b.public === 'boolean', 400, 'bad_value');
-        const text = ownText(line(b.text, 500, 'bad_text', { multiline: true }));
-        await this.q("UPDATE messages SET reply=?,reply_public=?,replied=?,read=1,box='inbox' WHERE id=?", await this.keys.seal(text, 'reply:' + u.id), +b.public, now(), m.id).run();
-      } else if (action === 'delete') await this.q('DELETE FROM messages WHERE id=?', m.id).run();
-      else if (action === 'block') await this.env.DB.batch([
-        this.q('INSERT OR IGNORE INTO blocks VALUES(?,?,?)', u.id, m.sender, now()), this.q('DELETE FROM messages WHERE uid=? AND sender=?', u.id, m.sender)]);
+        // A picture may stand alone or go with words; it is the owner's own, never the sender's.
+        const pic = 'pic' in b ? b.pic : m.pic;
+        const text = ownText(line(b.text ?? '', 500, 'bad_text', { multiline: true, empty: !!pic }));
+        if (pic && pic !== m.pic) await claim(this.env, u.id, pic, need);
+        await this.q("UPDATE messages SET reply=?,reply_public=?,replied=?,read=1,box='inbox',pic=? WHERE id=?", await this.keys.seal(text, 'reply:' + u.id), +b.public, now(), pic || null, m.id).run();
+        if (m.pic && m.pic !== pic) await drop(this.env, [m.pic]);
+      } else if (action === 'delete') { await this.q('DELETE FROM messages WHERE id=?', m.id).run(); await drop(this.env, [m.pic]); }
+      else if (action === 'block') {
+        const { results } = await this.q('SELECT pic FROM messages WHERE uid=? AND sender=? AND pic IS NOT NULL', u.id, m.sender).all();
+        await this.env.DB.batch([this.q('INSERT OR IGNORE INTO blocks VALUES(?,?,?)', u.id, m.sender, now()), this.q('DELETE FROM messages WHERE uid=? AND sender=?', u.id, m.sender)]);
+        await drop(this.env, results.map(x => x.pic));
+      }
       else if (action === 'report') {
         need(REASONS.includes(b.reason), 400, 'bad_reason'); await this.limit('report', u.id, 50, DAY);
         const text = await this.keys.open(m.body, 'msg:' + u.id);
         await this.env.DB.batch([
           this.q("INSERT INTO reports(kind,uid,message_id,sender,reason,body,created,trace) VALUES('message',?,?,?,?,?,?,?)", u.id, m.id, m.sender, b.reason, await this.keys.seal(text, 'report:' + u.id), now(), m.trace ? new Uint8Array(m.trace) : null),
           this.q('INSERT OR IGNORE INTO blocks VALUES(?,?,?)', u.id, m.sender, now()), this.q('DELETE FROM messages WHERE id=?', m.id)]);
-        await manyReports(this, m.sender);
+        await drop(this.env, [m.pic]); await manyReports(this, m.sender);
       }
       const after = await this.q('SELECT * FROM messages WHERE id=?', m.id).first(); return after ? this.message(after) : { ok: true };
     }
@@ -316,7 +335,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const items = await Promise.all(rows.map(async r => {
         const shown = await this.keys.open(r.body, 'report:' + r.uid), page = r.kind === 'page' ? JSON.parse(shown || '{}') : null;
         return { id: r.id, kind: r.kind, reason: r.reason, at: r.created, handle: r.handle ?? null, suspended: r.ustatus === 'suspended',
-          text: page ? null : shown, name: page?.name ?? null, prompt: page?.prompt ?? null, decision: r.decision ?? null, closed: r.closed ?? null, sender: page ? null : await about(this, r) };
+          text: page ? null : shown, name: page?.name ?? null, prompt: page?.prompt ?? null, avatar: page?.avatar ? this.url.origin + picUrl(page.avatar) : null, decision: r.decision ?? null, closed: r.closed ?? null, sender: page ? null : await about(this, r) };
       }));
       return { items, next: results.length > 50 ? rows.at(-1).id : null };
     }
@@ -337,6 +356,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         if (m !== 'GET') summaryCache = null;
         return desk(this, m, p, { need, line, cleanHandle });
       }
+      if (m === 'POST' && (x = p.match(/^\/pics\/(avatar|reply)$/))) return upload(this, await this.user(), x[1], { need, now, DAY, randomToken });
       const b = m === 'GET' ? {} : await this.body();
       if (m === 'POST' && p === '/login') return this.login(b);
       if (m === 'POST' && p === '/signup') return this.signup(b);
@@ -390,15 +410,17 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     return status === 200 ? page : new Response(page.body, { status, headers: page.headers });
   }
 
-  return {
+  const handler = {
     async fetch(req, env, ctx) {
-      const url = new URL(req.url), problems = configProblems(env);
+      const url = new URL(req.url), problems = configProblems(env); let x;
       if (url.pathname === '/api/health') return json(problems.length ? { ok: false, missing: problems } : { ok: true }, problems.length ? 503 : 200);
       if (problems.length) return json({ error: 'try_later' }, 503);
       if (url.pathname === '/.well-known/assetlinks.json') {
         const prints = (env.ANDROID_CERT_SHA256 || '').split(',').map(s => s.trim().toUpperCase()).filter(s => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(s));
         return json(prints.length ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.tellmetoo.app', sha256_cert_fingerprints: prints } }] : [], 200, { 'Cache-Control': 'max-age=3600' });
       }
+      if ((x = url.pathname.match(/^\/api\/pic\/([\w-]{22})$/)) && req.method === 'GET') return serve(env, x[1], SECURITY);
+      if (now() - cleaned > HOUR) { cleaned = now(); ctx?.waitUntil?.(handler.scheduled(null, env).catch(() => {})); }
       if (!url.pathname.startsWith('/api/')) {
         if (!['GET', 'HEAD'].includes(req.method)) return json({ error: 'not_found' }, 405);
         if (/^\/(assets|img)\/|\.(png|svg|js|webmanifest|ico|txt)$/.test(url.pathname)) return env.ASSETS.fetch(req);
@@ -431,6 +453,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         run('DELETE FROM desk_log WHERE at<?', t - 365 * DAY),
         run("DELETE FROM messages WHERE box='filtered' AND created<?", t - 30 * DAY),
       ]);
+      await dropUnused(env, t - DAY);
     },
   };
+  return handler;
 }

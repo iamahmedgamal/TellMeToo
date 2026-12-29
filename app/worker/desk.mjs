@@ -1,3 +1,4 @@
+import { drop as dropPics, picUrl } from './pics.mjs';
 // What the project dashboard can do beyond reports. Every route here has already passed Api.staff().
 // `api` is the request's Api object; `kit` holds app.mjs's own checks, so both sides refuse the same things.
 const DAY = 86400, PAGE = 50;
@@ -39,7 +40,8 @@ async function detail(api, u) {
     count('blocks'), count('sessions', ` AND expires>${now()}`), count('push'), count('reports', " AND kind='page'"), count('reports', " AND kind='message'"),
     api.q('SELECT count(*) AS n FROM follows WHERE followee=?', u.id), api.q('SELECT count(*) AS n FROM follows WHERE follower=?', u.id),
   ]);
-  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, theme: u.theme, paused: !!u.paused, status: u.status, created: u.created, messages: one(m),
+  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, theme: u.theme, paused: !!u.paused, status: u.status,
+    verified: !!u.verified, plusUntil: u.plus_until ?? null, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, created: u.created, messages: one(m),
     hiddenWords: (await api.words(u)).length, blocks: one(blocks).n, sessions: one(sessions).n, devices: one(devices).n, followers: one(followers).n, following: one(following).n, reports: { about: one(about).n, made: one(made).n } };
 }
 
@@ -50,11 +52,15 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
   if ('paused' in b) { need(typeof b.paused === 'boolean', 400, 'bad_value'); next.paused = +b.paused; }
   if ('handle' in b) next.handle = cleanHandle(b.handle);
   if ('status' in b) { need(['active', 'suspended'].includes(b.status), 400, 'bad_value'); next.status = b.status; }
+  // Verified is a mark staff give by hand. Plus is shown on the page; until payments exist staff set it, with an end date or none.
+  if ('verified' in b) { need(typeof b.verified === 'boolean', 400, 'bad_value'); next.verified = +b.verified; }
+  if ('plusUntil' in b) { need(b.plusUntil === null || (Number.isInteger(b.plusUntil) && b.plusUntil > 0), 400, 'bad_value'); next.plus_until = b.plusUntil; }
+  if (b.avatar === null && u.avatar) { next.avatar = null; todo.push(log(api, 'avatar_remove', next.handle)); }
   if (next.handle !== u.handle) {
     need(await api.freeHandle(next.handle), 409, 'handle_taken');
     todo.push(api.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await api.keys.hash('handle', u.handle), now() + 180 * DAY));
   }
-  for (const k of ['name', 'prompt', 'paused', 'handle']) if (next[k] !== u[k]) fields.push(k);
+  for (const k of ['name', 'prompt', 'paused', 'handle', 'verified', 'plus_until']) if ((next[k] ?? null) !== (u[k] ?? null)) fields.push(k);
   if (fields.length) todo.push(log(api, 'user_edit', next.handle, fields.join(', ')));
   if (next.status !== u.status) {
     const key = await api.keys.hash('fuid', u.fuid);
@@ -62,8 +68,9 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
     else todo.push(api.q('DELETE FROM bans WHERE key=?', key), log(api, 'user_restore', next.handle));
   }
   if (todo.length) {
-    todo.unshift(api.q('UPDATE users SET name=?,prompt=?,paused=?,handle=?,status=? WHERE id=?', next.name, next.prompt, next.paused, next.handle, next.status, u.id));
+    todo.unshift(api.q('UPDATE users SET name=?,prompt=?,paused=?,handle=?,status=?,verified=?,plus_until=?,avatar=? WHERE id=?', next.name, next.prompt, next.paused, next.handle, next.status, next.verified ?? 0, next.plus_until ?? null, next.avatar ?? null, u.id));
     try { await api.env.DB.batch(todo); } catch (e) { need(!/UNIQUE/.test(String(e?.message)), 409, 'handle_taken'); throw e; }
+    if (u.avatar && !next.avatar) await dropPics(api.env, [u.avatar]);
   }
   return detail(api, next);
 }

@@ -20,7 +20,7 @@ export default createHandler({ fetcher: async () => Response.json({ keys: [${JSO
     ...(port ? { port, host: '127.0.0.1' } : {}),
     modules: [{ type: 'ESModule', path: 'entry.mjs', contents: entry }, ...await Promise.all(files.map(async f => ({ type: 'ESModule', path: 'worker/' + f, contents: await read('worker/' + f) })))],
     compatibilityDate: '2026-12-01',
-    d1Databases: { DB: 'local' },
+    d1Databases: { DB: 'local', PICS: 'pics' },
     bindings: { APP_KEY: randomBytes(32).toString('hex'), FIREBASE_PROJECT_ID: PROJECT, FIREBASE_API_KEY: 'local', FIREBASE_APP_ID: 'local', ADMIN_HANDLES: 'boss', ...vars },
     serviceBindings: { ASSETS: async req => {
       const path = new URL(req.url).pathname;
@@ -29,25 +29,28 @@ export default createHandler({ fetcher: async () => Response.json({ keys: [${JSO
       catch { return new Response('not found', { status: 404 }); }
     } },
   }));
-  const db = await mf.getD1Database('DB');
-  for (const f of (await readdir(new URL('migrations/', root))).sort())
-    await db.batch((await read('migrations/' + f)).replace(/^--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
+  const db = await mf.getD1Database('DB'), pics = await mf.getD1Database('PICS');
+  for (const [d, dir] of [[db, 'migrations/'], [pics, 'migrations-pics/']])
+    for (const f of (await readdir(new URL(dir, root))).sort())
+      await d.batch((await read(dir + f)).replace(/^--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean).map(s => d.prepare(s)));
   const part = o => Buffer.from(JSON.stringify(o)).toString('base64url');
   const idToken = async (sub, claims = {}) => {
     const t = Math.floor(Date.now() / 1000);
     const head = part({ alg: 'RS256', kid: 'local', typ: 'JWT' }) + '.' + part({ iss: 'https://securetoken.google.com/' + PROJECT, aud: PROJECT, sub, iat: t, auth_time: t, exp: t + 600, firebase: { sign_in_provider: 'google.com' }, ...claims });
     return head + '.' + Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, Buffer.from(head))).toString('base64url');
   };
-  return { mf, db, idToken };
+  return { mf, db, pics, idToken };
 }
 
 // A browser: keeps its own cookies.
 export function browser(mf, ip = '41.40.0.1') {
   const jar = {};
   return async function call(method, path, body, headers = {}) {
-    const res = await mf.dispatchFetch('https://tmt.test' + path, { method, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual',
-      headers: { 'CF-Connecting-IP': ip, ...(body === undefined ? {} : { 'Content-Type': 'application/json', Origin: 'https://tmt.test' }), Cookie: Object.entries(jar).map(c => c.join('=')).join('; '), ...headers } });
+    const raw = body instanceof Uint8Array;
+    const res = await mf.dispatchFetch('https://tmt.test' + path, { method, body: body === undefined || raw ? body : JSON.stringify(body), redirect: 'manual',
+      headers: { 'CF-Connecting-IP': ip, ...(body === undefined ? {} : { 'Content-Type': raw ? 'image/jpeg' : 'application/json', Origin: 'https://tmt.test' }), Cookie: Object.entries(jar).map(c => c.join('=')).join('; '), ...headers } });
     for (const c of res.headers.getSetCookie()) { const [, k, v] = c.match(/^([^=]+)=([^;]*)/); if (v) jar[k] = v; else delete jar[k]; }
+    if (/^image\//.test(res.headers.get('Content-Type') || '')) return { status: res.status, data: new Uint8Array(await res.arrayBuffer()), headers: res.headers };
     const text = await res.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
     return { status: res.status, data, headers: res.headers };
   };
