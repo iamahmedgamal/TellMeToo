@@ -272,10 +272,11 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
     async deskReports() {
       const open = this.url.searchParams.get('status') !== 'closed', p = this.url.searchParams;
-      const cursor = Number(p.get('cursor') || p.get('before')) || (open ? 0 : Number.MAX_SAFE_INTEGER);
+      const cursor = Number(p.get('cursor') || p.get('before')) || (open ? 0 : Number.MAX_SAFE_INTEGER), reason = p.get('reason');
+      need(!reason || REASONS.includes(reason), 400, 'bad_reason');
       // Open reports come oldest first, so the longest-waiting gets seen; closed ones newest first.
-      const { results } = await this.q(`SELECT r.*,u.handle,u.status AS ustatus FROM reports r LEFT JOIN users u ON u.id=r.uid WHERE r.status=? AND r.id${open ? '>' : '<'}? ORDER BY r.id ${open ? 'ASC' : 'DESC'} LIMIT 51`,
-        open ? 'open' : 'closed', cursor).all();
+      const { results } = await this.q(`SELECT r.*,u.handle,u.status AS ustatus FROM reports r LEFT JOIN users u ON u.id=r.uid WHERE r.status=? AND r.id${open ? '>' : '<'}? AND (?3 IS NULL OR r.reason=?3) ORDER BY r.id ${open ? 'ASC' : 'DESC'} LIMIT 51`,
+        open ? 'open' : 'closed', cursor, reason || null).all();
       const rows = results.slice(0, 50);
       const items = await Promise.all(rows.map(async r => {
         const shown = await this.keys.open(r.body, 'report:' + r.uid), page = r.kind === 'page' ? JSON.parse(shown || '{}') : null;

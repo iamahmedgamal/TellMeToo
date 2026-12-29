@@ -43,6 +43,8 @@ test('summary counts, reports list oldest first, and a decision closes the repor
   assert.deepEqual(open.items.map(r => r.kind), ['message', 'page']); assert.equal(open.next, null);
   assert.equal(open.items[0].text, 'كلام مؤذي'); assert.equal(open.items[0].handle, 'owner');
   assert.equal(open.items[1].name, 'Owner'); assert.equal(open.items[1].text, null);
+  assert.deepEqual((await desk('GET', '/api/desk/reports?reason=spam', token)).data.items.map(r => r.kind), ['page']);
+  assert.equal((await desk('GET', '/api/desk/reports?reason=nope', token)).data.error, 'bad_reason');
 
   assert.deepEqual((await desk('POST', `/api/desk/reports/${open.items[0].id}`, token, { decision: 'dismiss' })).data, { ok: true });
   assert.equal((await desk('POST', `/api/desk/reports/${open.items[0].id}`, token, { decision: 'dismiss' })).data.error, 'not_found');
