@@ -12,7 +12,7 @@ const SESSION_TTL = 60 * DAY, PAGE = 20;
 export const THEMES = ['yellow', 'red', 'green', 'blue', 'pink'];
 const REASONS = ['threat', 'sexual', 'harassment', 'minor', 'spam', 'other'];
 const RESERVED = new Set(['api', 'admin', 'assets', 'r', 'privacy', 'terms', 'settings', 'login', 'logout', 'signup', 'help', 'support',
-  'about', 'inbox', 'following', 'feed', 'home', 'explore', 'search', 'profile', 'messages', 'likes', 'me', 'follow', 'tellmetoo', 'official', 'staff', 'moderator', 'security', 'fonts', 'img', 'app', 'www', 'null', 'undefined']);
+  'about', 'inbox', 'following', 'feed', 'activity', 'a', 'home', 'explore', 'search', 'profile', 'messages', 'likes', 'me', 'follow', 'tellmetoo', 'official', 'staff', 'moderator', 'security', 'fonts', 'img', 'app', 'www', 'null', 'undefined']);
 
 class Fail extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
 const need = (ok, status, code) => { if (!ok) throw new Fail(status, code); };
