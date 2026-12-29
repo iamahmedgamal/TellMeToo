@@ -110,3 +110,14 @@ export async function uploadPic(kind, file) {
   // A reply picture isn't public until it is attached, so the preview is the local copy.
   return kind === 'reply' ? { ...data, url: URL.createObjectURL(blob) } : data;
 }
+
+// A short note at the bottom of the screen, from anywhere.
+const toasts = new Set();
+export const toast = text => toasts.forEach(f => f(text));
+export function useToast() { const [t, setT] = useState(''); useEffect(() => { const f = x => setT(x); toasts.add(f); return () => toasts.delete(f); }, []); useEffect(() => { if (t) { const id = setTimeout(() => setT(''), 2400); return () => clearTimeout(id); } }, [t]); return t; }
+// The phone's own share sheet where there is one, otherwise the link is copied.
+export async function share(url, title) {
+  if (navigator.share) { try { await navigator.share({ url, title }); return; } catch (e) { if (e?.name === 'AbortError') return; } }
+  await copy(url); toast(T('اللينك اتنسخ', 'Link copied'));
+}
+export const answerLink = id => `https://${location.host}/a/${id}`;

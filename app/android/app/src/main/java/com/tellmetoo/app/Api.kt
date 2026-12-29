@@ -19,7 +19,7 @@ data class Me(
     val handle: String, val name: String, val prompt: String, val theme: String,
     val paused: Boolean, val hiddenWords: List<String>, val unread: Int, val admin: Boolean, val followers: Int = 0,
     val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false,
-    val bio: String = "", val following: Int = 0, val answers: Int = 0, val likes: Int = 0, val warning: JSONObject? = null,
+    val bio: String = "", val following: Int = 0, val answers: Int = 0, val likes: Int = 0, val warning: JSONObject? = null, val activity: Int = 0,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val who get() = Person(handle, name, avatar, verified, plus)
@@ -30,7 +30,7 @@ data class Me(
             j.getString("handle"), j.getString("name"), j.optString("prompt"), j.optString("theme", "yellow"),
             j.optBoolean("paused"), j.optJSONArray("hiddenWords").strings(), j.optInt("unread"), j.optBoolean("admin"), j.optInt("followers"),
             j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus"),
-            j.optString("bio"), j.optInt("following"), j.optInt("answers"), j.optInt("likes"), j.optJSONObject("warning"),
+            j.optString("bio"), j.optInt("following"), j.optInt("answers"), j.optInt("likes"), j.optJSONObject("warning"), j.optInt("activity"),
         )
     }
 }
@@ -63,7 +63,7 @@ data class Somebody(val who: Person, val bio: String, val theme: String, val fol
 /** Someone's profile: what anyone may see. Other people's follower counts stay private. */
 data class Profile(
     val who: Person, val bio: String, val prompt: String, val theme: String, val paused: Boolean, val following: Boolean?, val mine: Boolean,
-    val answerCount: Int, val likes: Int, val answers: List<Answer>, val next: Long?,
+    val answerCount: Int, val likes: Int, val answers: List<Answer>, val next: Long?, val pinned: Answer? = null,
 ) {
     val handle get() = who.handle
     val ask get() = prompt.ifBlank { t("قولّي اللي في بالك بصراحة", "Tell me what you really think") }
@@ -72,11 +72,16 @@ data class Profile(
             val who = Person.of(j); val a = j.getJSONArray("answers")
             return Profile(who, j.optString("bio"), j.optString("prompt"), j.optString("theme", "yellow"), j.optBoolean("paused"),
                 if (j.has("following")) j.optBoolean("following") else null, j.optBoolean("mine"), j.optInt("answerCount"), j.optInt("likes"),
-                List(a.length()) { Answer.of(a.getJSONObject(it), who, j.optString("theme", "yellow")) }, if (j.isNull("next") || !j.has("next")) null else j.getLong("next"))
+                List(a.length()) { Answer.of(a.getJSONObject(it), who, j.optString("theme", "yellow")) }, if (j.isNull("next") || !j.has("next")) null else j.getLong("next"),
+                j.optJSONObject("pinned")?.let { Answer.of(it, who, j.optString("theme", "yellow")) })
         }
     }
 }
 fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
+/** One line of activity: likes on one answer, or new followers on one day. Never who. */
+data class Happening(val kind: String, val n: Int, val at: Long, val id: Long?, val text: String, val new: Boolean) {
+    companion object { fun of(x: JSONObject) = Happening(x.getString("kind"), x.optInt("n"), x.getLong("at"), if (x.has("id")) x.getLong("id") else null, x.optString("text"), x.optBoolean("new")) }
+}
 data class Followed(val who: Person, val prompt: String) { val handle get() = who.handle }
 
 data class Page(val items: List<Message>, val next: Long?, val filtered: Int)
@@ -138,12 +143,18 @@ object Api {
     /** Returns the changed message, or null when it no longer exists (deleted, blocked, reported). */
     suspend fun act(id: Long, action: String, body: JSONObject = JSONObject()): Message? =
         call("POST", "/messages/$id/$action", body).let { if (it.has("id")) Message.of(it) else null }
-    suspend fun feed(before: Long? = null): Pair<List<Answer>, Long?> {
+    /** Home: answers from the people you follow, the next page, and pages to follow when you follow few. */
+    suspend fun feed(before: Long? = null): Triple<List<Answer>, Long?, List<Somebody>> {
         val j = call("GET", "/feed" + (before?.let { "?before=$it" } ?: ""))
-        val a = j.getJSONArray("items")
-        return a.objects().map { Answer.of(it) } to
-            (if (j.isNull("next")) null else j.getLong("next"))
+        return Triple(j.getJSONArray("items").objects().map { Answer.of(it) }, if (j.isNull("next")) null else j.getLong("next"), j.optJSONArray("people").objects().map { Somebody.of(it) })
     }
+    suspend fun activity() = call("GET", "/activity").optJSONArray("items").objects().map { Happening.of(it) }
+    suspend fun seen() { call("POST", "/activity/seen") }
+    /** One published answer, and whether it is your own. */
+    suspend fun answer(id: Long): Pair<Answer, Boolean> = call("GET", "/a/$id").let { Answer.of(it) to it.optBoolean("mine") }
+    suspend fun reportAnswer(id: Long, reason: String) { call("POST", "/answers/$id/report", JSONObject().put("reason", reason)) }
+    suspend fun pin(id: Long, on: Boolean) { call(if (on) "POST" else "DELETE", "/answers/$id/pin") }
+    suspend fun unpublish(id: Long) { call("POST", "/messages/$id/unpublish") }
     suspend fun following(): List<Followed> {
         val a = call("GET", "/following").getJSONArray("items")
         return List(a.length()) { a.getJSONObject(it).let { x -> Followed(Person.of(x), x.optString("prompt")) } }

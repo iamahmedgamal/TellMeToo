@@ -14,6 +14,7 @@ android {
         versionCode = 1
         versionName = "1.0"
         buildConfigField("String", "API_HOST", "\"${prop("apiHost")}\"")
+        manifestPlaceholders["apiHost"] = prop("apiHost")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${prop("googleWebClientId")}\"")
     }
     compileOptions {

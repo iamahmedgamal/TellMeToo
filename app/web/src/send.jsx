@@ -51,7 +51,8 @@ export function SendPage({ handle }) {
       <button className="btn wide" disabled={busy || !text.trim() || left < 0}>{busy ? T('بتتبعت…', 'Sending…') : T('ابعت', 'Send')}</button>
       <p className="fine">{T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
     </form></main>}
-    {p.answers.length > 0 && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</span></h2>
+    {(p.answers.length > 0 || p.pinned) && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</span></h2>
+      {p.pinned && <div className="cards"><Answer a={p.pinned} who={p} theme={p.theme} pinned mine={p.mine} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}
       <div className="cards">{p.answers.map(a => <Answer key={a.id} a={a} who={p} theme={p.theme} onChange={x => setP(y => ({ ...y, answers: y.answers.map(z => z.id === x.id ? x : z) }))} />)}</div>
       {p.next && <button className="btn line wide" onClick={() => api('GET', `/p/${p.handle}?before=${p.next}`).then(r => setP(y => ({ ...y, next: r.next, answers: [...y.answers, ...r.answers] })), () => {})}>{T('ردود أقدم', 'Older replies')}</button>}</section>}
     <footer className="foot"><A to="/" aria-label="TellMeToo"><Logo height={26} /></A><button className="text" onClick={() => setReport(true)}>{T('بلّغ عن الصفحة', 'Report this page')}</button><LangSwitch /></footer>

@@ -179,7 +179,7 @@ fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-private val REASONS = listOf(
+internal val REASONS = listOf(
     "threat" to ("تهديد أو ابتزاز" to "Threats or blackmail"), "sexual" to ("كلام أو طلب جنسي" to "Sexual content or requests"),
     "harassment" to ("إهانة أو تنمر" to "Insults or bullying"), "minor" to ("خطر على طفل" to "A child is at risk"),
     "spam" to ("إعلانات أو نصب" to "Spam or a scam"), "other" to ("سبب تاني" to "Something else"),

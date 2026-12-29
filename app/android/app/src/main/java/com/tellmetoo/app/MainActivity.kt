@@ -32,8 +32,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         super.onCreate(state)
         Api.init(this)
+        opened(intent)
         setContent { Root() }
     }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); opened(intent) }
+    private fun opened(intent: Intent?) { intent?.data?.path?.let { Regex("^/a/(\\d+)/?$").find(it) }?.let { Links.answer = it.groupValues[1].toLong() } }
 }
 
 fun openSite(context: android.content.Context, path: String) =
@@ -79,7 +82,7 @@ fun Root() {
                 notice?.let { (ar, en) -> Text(t(ar.ifBlank { en }, en.ifBlank { ar }), style = strong, color = l.page, modifier = Modifier.fillMaxWidth().background(l.ink).statusBarsPadding().padding(horizontal = 22.dp, vertical = 10.dp)) }
                 Box(Modifier.fillMaxSize().then(if (notice != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier).background(if (screen == Screen.Start || screen == Screen.Loading) l.poster else l.page)) {
                     when (screen) {
-                        Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Mark(96.dp, l.posterInk, if (dark) l.c else Color.White) }
+                        Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Splash(l.posterInk, if (dark) l.c else Color.White) }
                         Screen.Offline -> Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
                             Logo(30.dp)
                             Text(t("مش قادرين نوصل للسيرفر. اتأكد من النت وجرّب تاني.", "We can’t reach TellMeToo. Check your connection and try again."), style = strong, modifier = Modifier.padding(vertical = 20.dp))

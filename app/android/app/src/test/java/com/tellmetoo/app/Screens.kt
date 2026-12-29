@@ -70,6 +70,10 @@ class Screens {
     @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); shot("2c-profile") }
     @Test fun person() { open(true); waitFor("سارة"); rule.onAllNodesWithText("سارة")[0].performClick(); waitFor("اسأله"); shot("2d-person")
         rule.onNodeWithText("اسأله").performClick(); waitFor("اسمك مش هيظهر"); shot("2e-ask") }
+    @Test fun activity() { open(true); waitFor("إمام عاشور"); rule.onAllNodesWithContentDescription("النشاط", substring = true)[0].performClick(); waitFor("على ردك"); shot("2f-activity") }
+    @Test fun menu() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة")
+        rule.onAllNodesWithContentDescription("اختيارات تانية")[0].performClick(); waitFor("ثبّته في أول صفحتك"); shot("2g-menu") }
+    @Test fun answer() { Links.answer = 1; open(true); waitFor("كشكول"); shot("2h-answer") }
     @Test fun message() { open(true); messages(); waitFor("المدرج"); rule.onNodeWithText("المدرج", substring = true).performScrollTo().performClick(); waitFor("انشر الرد"); shot("3-message") }
     @Test fun replied() { open(true); messages(); waitFor("المدرج")
         // The list is lazy: the message sits below the fold, so scroll the list to it before looking for it.
