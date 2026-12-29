@@ -21,7 +21,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true; buildConfig = true }
-    testOptions { unitTests.isIncludeAndroidResources = true; unitTests.all { it.systemProperties(System.getProperties().filterKeys { k -> k.toString().startsWith("tmt.") }.mapKeys { k -> k.key.toString() }) } }
+    testOptions { unitTests.isIncludeAndroidResources = true; unitTests.all { it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL; events("failed") }; it.systemProperties(System.getProperties().filterKeys { k -> k.toString().startsWith("tmt.") }.mapKeys { k -> k.key.toString() }) } }
     // A fixed key, so the SHA-1 registered in Firebase keeps matching. Its path and password come from
     // ~/.gradle/gradle.properties (tmtKeystore, tmtKeyPassword) and are never in the repository.
     val key = prop("tmtKeystore").takeIf { it.isNotEmpty() && file(it).exists() }?.let {
