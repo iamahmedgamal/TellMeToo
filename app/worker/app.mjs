@@ -1,0 +1,333 @@
+import { createFirebaseVerifier } from './firebase-id-token.mjs';
+import { keyring, randomToken } from './crypto.mjs';
+import { screen, matchesHidden } from './filter.mjs';
+import { notify, validEndpoint } from './push.mjs';
+
+const MINUTE = 60, HOUR = 3600, DAY = 86400;
+const SESSION_TTL = 60 * DAY, PAGE = 20;
+export const THEMES = ['yellow', 'red', 'green', 'blue', 'pink'];
+const REASONS = ['threat', 'sexual', 'harassment', 'minor', 'spam', 'other'];
+const RESERVED = new Set(['api', 'admin', 'assets', 'r', 'privacy', 'terms', 'settings', 'login', 'logout', 'signup', 'help', 'support',
+  'about', 'inbox', 'tellmetoo', 'official', 'staff', 'moderator', 'security', 'fonts', 'img', 'app', 'www', 'null', 'undefined']);
+
+class Fail extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
+const need = (ok, status, code) => { if (!ok) throw new Fail(status, code); };
+const now = () => Math.floor(Date.now() / 1000);
+
+const SECURITY = {
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'DENY',
+  'Strict-Transport-Security': 'max-age=31536000', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+const json = (data, status = 200, headers = {}) => Response.json(data, { status, headers: { ...SECURITY, 'Cache-Control': 'no-store', ...headers } });
+
+function line(v, max, code, { empty = false, multiline = false } = {}) {
+  need(typeof v === 'string', 400, code);
+  const s = v.replace(/\r\n?/g, '\n').trim();
+  need((empty || s) && [...s].length <= max, 400, code);
+  need(!/[\p{Cc}\p{Cs}\p{Co}\u202a-\u202e\u2066-\u2069]/u.test(multiline ? s.replace(/\n/g, '') : s), 400, code);
+  return s.replace(/\n{3,}/g, '\n\n');
+}
+const cleanHandle = v => { const h = String(v ?? '').toLowerCase(); need(/^[a-z0-9](?:[a-z0-9_.]{1,22})[a-z0-9]$/.test(h) && !/[_.]{2}/.test(h) && !RESERVED.has(h), 400, 'bad_handle'); return h; };
+const ownText = text => { need(screen(text).action !== 'block', 400, 'not_allowed'); return text; };
+const cookies = req => Object.fromEntries((req.headers.get('Cookie') || '').split(/;\s*/).map(c => { const i = c.indexOf('='); return [c.slice(0, i), c.slice(i + 1)]; }));
+const cookie = (name, value, age, secure) => `${name}=${value}; Path=/; Max-Age=${age}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`;
+
+export function configProblems(env) {
+  const bad = [];
+  if (!env.DB?.prepare) bad.push('DB');
+  if (!/^[0-9a-f]{64}$/.test(env.APP_KEY || '')) bad.push('APP_KEY');
+  for (const k of ['FIREBASE_PROJECT_ID', 'FIREBASE_API_KEY', 'FIREBASE_APP_ID']) if (!env[k] || env[k].includes('<')) bad.push(k);
+  return bad;
+}
+
+export function createHandler({ fetcher, pushFetcher } = {}) {
+  let verify, verifyFor;
+  const verifier = env => {
+    if (verifyFor !== env.FIREBASE_PROJECT_ID) {
+      verify = createFirebaseVerifier({ projectId: env.FIREBASE_PROJECT_ID, clockSkewSeconds: 30, ...(fetcher ? { fetcher } : {}) });
+      verifyFor = env.FIREBASE_PROJECT_ID;
+    }
+    return verify;
+  };
+
+  class Api {
+    constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [] }); this.secure = this.url.protocol === 'https:'; }
+    q(sql, ...p) { return this.env.DB.prepare(sql).bind(...p); }
+    async body() {
+      need((this.req.headers.get('Content-Type') || '').startsWith('application/json'), 415, 'json_only');
+      const raw = await this.req.text(); need(raw.length <= 16384, 413, 'too_large');
+      try { const b = JSON.parse(raw || '{}'); need(b && typeof b === 'object' && !Array.isArray(b), 400, 'bad_json'); return b; } catch { throw new Fail(400, 'bad_json'); }
+    }
+    async limit(name, who, max, seconds) {
+      const slot = Math.floor(now() / seconds), k = await this.keys.hash('hit', `${name}:${who}:${slot}`);
+      const row = await this.q('INSERT INTO hits VALUES(?,1,?) ON CONFLICT(k) DO UPDATE SET n=n+1 RETURNING n', k, (slot + 1) * seconds).first();
+      need(row.n <= max, 429, 'slow_down');
+    }
+    net() { return this.req.headers.get('CF-Connecting-IP') || 'local'; }
+
+    // --- accounts ---
+    async identity(idToken) {
+      await this.limit('auth', this.net(), 60, HOUR);
+      let who; try { who = await verifier(this.env)(idToken); } catch (e) { throw new Fail(e.code === 'keys-unavailable' ? 503 : 401, e.code === 'keys-unavailable' ? 'try_later' : 'sign_in'); }
+      need(who.provider === 'google.com', 401, 'sign_in');
+      need(!await this.q('SELECT 1 FROM bans WHERE key=?', await this.keys.hash('fuid', who.uid)).first(), 403, 'suspended');
+      return who.uid;
+    }
+    async startSession(uid, client) {
+      const token = randomToken();
+      await this.q('INSERT INTO sessions VALUES(?,?,?)', await this.keys.hash('session', token), uid, now() + SESSION_TTL).run();
+      if (client === 'android') return { token };
+      this.setCookies.push(cookie('tmt_s', token, SESSION_TTL, this.secure)); return {};
+    }
+    async user() {
+      const bearer = (this.req.headers.get('Authorization') || '').match(/^Bearer ([\w-]{43})$/)?.[1], token = bearer || cookies(this.req).tmt_s;
+      need(token && /^[\w-]{43}$/.test(token), 401, 'sign_in');
+      const u = await this.q('SELECT u.* FROM sessions s JOIN users u ON u.id=s.uid WHERE s.hash=? AND s.expires>?', await this.keys.hash('session', token), now()).first();
+      need(u, 401, 'sign_in'); need(u.status === 'active', 403, 'suspended');
+      u.admin = (this.env.ADMIN_HANDLES || '').split(',').map(s => s.trim()).includes(u.handle); return u;
+    }
+    async words(u) { return u.hidden_words ? JSON.parse(await this.keys.open(u.hidden_words, 'words:' + u.id)) : []; }
+    async me(u) {
+      const n = await this.q("SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE uid=? AND box='inbox' AND read=0 LIMIT 100)", u.id).first('n');
+      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, hiddenWords: await this.words(u), unread: n, admin: u.admin || undefined };
+    }
+    async freeHandle(handle) {
+      return !await this.q('SELECT 1 FROM users WHERE handle=?1', handle).first() &&
+        !await this.q('SELECT 1 FROM retired_handles WHERE hash=? AND until>?', await this.keys.hash('handle', handle), now()).first();
+    }
+    async signup(b) {
+      const fuid = await this.identity(b.idToken), handle = cleanHandle(b.handle), name = ownText(line(b.name, 40, 'bad_name'));
+      const born = Number(b.birthYear), year = new Date().getUTCFullYear();
+      need(Number.isInteger(born) && born > 1900 && born <= year, 400, 'bad_year'); need(year - born > 18, 403, 'too_young');
+      need(b.terms === true, 400, 'terms_required');
+      need(!await this.q('SELECT 1 FROM users WHERE fuid=?', fuid).first(), 409, 'has_account');
+      need(await this.freeHandle(handle), 409, 'handle_taken');
+      const u = { id: crypto.randomUUID(), handle, name, prompt: '', theme: 'yellow', paused: 0 };
+      try { await this.q('INSERT INTO users(id,fuid,handle,name,created) VALUES(?,?,?,?,?)', u.id, fuid, handle, name, now()).run(); }
+      catch { throw new Fail(409, 'handle_taken'); }
+      return { ...await this.startSession(u.id, b.client), me: await this.me(u) };
+    }
+    async login(b) {
+      const fuid = await this.identity(b.idToken), u = await this.q('SELECT * FROM users WHERE fuid=?', fuid).first();
+      if (!u) return { isNew: true };
+      need(u.status === 'active', 403, 'suspended');
+      return { ...await this.startSession(u.id, b.client), me: await this.me(u) };
+    }
+    async updateMe(u, b) {
+      const next = { ...u };
+      if ('name' in b) next.name = ownText(line(b.name, 40, 'bad_name'));
+      if ('prompt' in b) next.prompt = ownText(line(b.prompt, 100, 'bad_prompt', { empty: true }));
+      if ('theme' in b) { need(THEMES.includes(b.theme), 400, 'bad_theme'); next.theme = b.theme; }
+      if ('paused' in b) { need(typeof b.paused === 'boolean', 400, 'bad_value'); next.paused = +b.paused; }
+      if ('hiddenWords' in b) {
+        need(Array.isArray(b.hiddenWords) && b.hiddenWords.length <= 50, 400, 'bad_words');
+        const list = [...new Set(b.hiddenWords.map(w => line(w, 40, 'bad_words')))];
+        next.hidden_words = list.length ? await this.keys.seal(JSON.stringify(list), 'words:' + u.id) : null;
+      }
+      await this.q('UPDATE users SET name=?,prompt=?,theme=?,paused=?,hidden_words=? WHERE id=?', next.name, next.prompt, next.theme, next.paused, next.hidden_words, u.id).run();
+      return this.me(next);
+    }
+    async deleteMe(u, b) {
+      need(b.confirm === u.handle, 400, 'confirm_handle');
+      await this.env.DB.batch([
+        this.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await this.keys.hash('handle', u.handle), now() + 180 * DAY),
+        ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
+        this.q('DELETE FROM users WHERE id=?', u.id),
+      ]);
+      this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
+    }
+    async exportMe(u) {
+      const { results } = await this.q('SELECT * FROM messages WHERE uid=? ORDER BY id DESC LIMIT 1000', u.id).all();
+      return { account: await this.me(u), messages: await Promise.all(results.map(m => this.message(m))) };
+    }
+
+    // --- the public page ---
+    async page(raw) {
+      const u = await this.q("SELECT * FROM users WHERE handle=? AND status='active'", String(raw).toLowerCase()).first(); need(u, 404, 'no_page'); return u;
+    }
+    async publicPage(handle) {
+      const u = await this.page(handle);
+      const { results } = await this.q('SELECT id,uid,body,reply,replied FROM messages WHERE uid=? AND reply_public=1 ORDER BY id DESC LIMIT 10', u.id).all();
+      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused,
+        answers: await Promise.all(results.map(async m => ({ id: m.id, text: await this.keys.open(m.body, 'msg:' + u.id), reply: await this.keys.open(m.reply, 'reply:' + u.id), at: m.replied }))) };
+    }
+    async device() {
+      let id = this.req.headers.get('X-Device') || cookies(this.req).tmt_d;
+      if (!/^[\w-]{43}$/.test(id || '')) { id = randomToken(); this.setCookies.push(cookie('tmt_d', id, 365 * DAY, this.secure)); }
+      return this.keys.hash('device', id);
+    }
+    async send(handle, b) {
+      const u = await this.page(handle), text = line(b.text, 500, 'bad_text', { multiline: true });
+      need(typeof b.receipt === 'string' && /^[\w-]{43}$/.test(b.receipt), 400, 'bad_receipt');
+      const receipt = await this.keys.hash('receipt', b.receipt);
+      if (await this.q('SELECT 1 FROM messages WHERE receipt=?', receipt).first()) return { ok: true }; // a retry of a send that already landed
+      need(!u.paused, 403, 'paused');
+      const sender = await this.device();
+      // Mobile carriers put thousands of people behind one address, so the
+      // per-network limit is loose and the per-device one does the real work.
+      await this.limit('send-device', sender + u.id, 5, 10 * MINUTE);
+      await this.limit('send-day', sender, 60, DAY);
+      await this.limit('send-net', this.net() + u.id, 60, 10 * MINUTE);
+      need(!await this.q('SELECT 1 FROM bans WHERE key=?', sender).first(), 403, 'suspended');
+      const verdict = screen(text); need(verdict.action !== 'block', 422, 'not_allowed');
+      // Someone who was blocked is not told so.
+      if (await this.q('SELECT 1 FROM blocks WHERE uid=? AND sender=?', u.id, sender).first()) return { ok: true };
+      const box = verdict.action === 'filter' || matchesHidden(text, await this.words(u)) ? 'filtered' : 'inbox';
+      await this.q('INSERT INTO messages(uid,body,sender,receipt,box,created) VALUES(?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING',
+        u.id, await this.keys.seal(text, 'msg:' + u.id), sender, receipt, box, now()).run();
+      if (box === 'inbox') this.ctx?.waitUntil?.(notify(this.env, u.id, this.url.origin, pushFetcher));
+      return { ok: true, care: verdict.action === 'care' || undefined };
+    }
+    async receipt(raw) {
+      const m = await this.q("SELECT m.*,u.name,u.handle,u.theme FROM messages m JOIN users u ON u.id=m.uid WHERE m.receipt=? AND u.status='active'", await this.keys.hash('receipt', raw)).first();
+      need(m, 404, 'no_message');
+      return { text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), at: m.created, repliedAt: m.replied, name: m.name, handle: m.handle, theme: m.theme };
+    }
+    async unsend(raw) { const r = await this.q('DELETE FROM messages WHERE receipt=?', await this.keys.hash('receipt', raw)).run(); need(r.meta.changes, 404, 'no_message'); return { ok: true }; }
+    async reportPage(handle, b) {
+      const u = await this.page(handle); need(REASONS.includes(b.reason), 400, 'bad_reason');
+      await this.limit('report', this.net(), 20, DAY);
+      const shown = JSON.stringify({ name: u.name, prompt: u.prompt });
+      await this.q("INSERT INTO reports(kind,uid,reason,body,created) VALUES('page',?,?,?,?)", u.id, b.reason, await this.keys.seal(shown, 'report:' + u.id), now()).run();
+      return { ok: true };
+    }
+
+    // --- inbox ---
+    async message(m) { return { id: m.id, text: await this.keys.open(m.body, 'msg:' + m.uid), read: !!m.read, at: m.created, reply: await this.keys.open(m.reply, 'reply:' + m.uid), public: !!m.reply_public, filtered: m.box === 'filtered' || undefined }; }
+    async inbox(u) {
+      const box = this.url.searchParams.get('box') === 'filtered' ? 'filtered' : 'inbox', before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
+      const { results } = await this.q('SELECT * FROM messages WHERE uid=? AND box=? AND id<? ORDER BY id DESC LIMIT ?', u.id, box, before, PAGE + 1).all();
+      const more = results.length > PAGE, rows = results.slice(0, PAGE);
+      const filtered = await this.q("SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE uid=? AND box='filtered' LIMIT 100)", u.id).first('n');
+      return { items: await Promise.all(rows.map(m => this.message(m))), next: more ? rows.at(-1).id : null, filtered };
+    }
+    async own(u, id) { const m = await this.q('SELECT * FROM messages WHERE id=? AND uid=?', Number(id), u.id).first(); need(m, 404, 'no_message'); return m; }
+    async act(u, id, action, b) {
+      const m = await this.own(u, id);
+      if (action === 'read') await this.q('UPDATE messages SET read=1 WHERE id=?', m.id).run();
+      else if (action === 'keep') await this.q("UPDATE messages SET box='inbox' WHERE id=?", m.id).run();
+      else if (action === 'reply') {
+        need(typeof b.public === 'boolean', 400, 'bad_value');
+        const text = ownText(line(b.text, 500, 'bad_text', { multiline: true }));
+        await this.q("UPDATE messages SET reply=?,reply_public=?,replied=?,read=1,box='inbox' WHERE id=?", await this.keys.seal(text, 'reply:' + u.id), +b.public, now(), m.id).run();
+      } else if (action === 'delete') await this.q('DELETE FROM messages WHERE id=?', m.id).run();
+      else if (action === 'block') await this.env.DB.batch([
+        this.q('INSERT OR IGNORE INTO blocks VALUES(?,?,?)', u.id, m.sender, now()), this.q('DELETE FROM messages WHERE uid=? AND sender=?', u.id, m.sender)]);
+      else if (action === 'report') {
+        need(REASONS.includes(b.reason), 400, 'bad_reason'); await this.limit('report', u.id, 50, DAY);
+        const text = await this.keys.open(m.body, 'msg:' + u.id);
+        await this.env.DB.batch([
+          this.q("INSERT INTO reports(kind,uid,message_id,sender,reason,body,created) VALUES('message',?,?,?,?,?,?)", u.id, m.id, m.sender, b.reason, await this.keys.seal(text, 'report:' + u.id), now()),
+          this.q('INSERT OR IGNORE INTO blocks VALUES(?,?,?)', u.id, m.sender, now()), this.q('DELETE FROM messages WHERE id=?', m.id)]);
+      }
+      const after = await this.q('SELECT * FROM messages WHERE id=?', m.id).first(); return after ? this.message(after) : { ok: true };
+    }
+
+    // --- moderation ---
+    async reports(u) {
+      need(u.admin, 404, 'not_found');
+      const { results } = await this.q("SELECT r.*,u.handle,u.status AS ustatus FROM reports r LEFT JOIN users u ON u.id=r.uid WHERE r.status='open' ORDER BY r.id DESC LIMIT 50").all();
+      return { items: await Promise.all(results.map(async r => ({ id: r.id, kind: r.kind, reason: r.reason, at: r.created, handle: r.handle, text: await this.keys.open(r.body, 'report:' + r.uid) }))) };
+    }
+    async decide(u, id, b) {
+      need(u.admin, 404, 'not_found'); need(['dismiss', 'ban'].includes(b.decision), 400, 'bad_value');
+      const r = await this.q("SELECT * FROM reports WHERE id=? AND status='open'", Number(id)).first(); need(r, 404, 'not_found');
+      const todo = [this.q("UPDATE reports SET status='closed',decision=?,closed=? WHERE id=?", b.decision, now(), r.id)];
+      if (b.decision === 'ban' && r.kind === 'message') todo.push(this.q('INSERT OR IGNORE INTO bans VALUES(?,?)', r.sender, now()));
+      if (b.decision === 'ban' && r.kind === 'page') {
+        const t = await this.q('SELECT fuid FROM users WHERE id=?', r.uid).first();
+        if (t) todo.push(this.q('INSERT OR IGNORE INTO bans VALUES(?,?)', await this.keys.hash('fuid', t.fuid), now()),
+          this.q("UPDATE users SET status='suspended' WHERE id=?", r.uid), this.q('DELETE FROM sessions WHERE uid=?', r.uid));
+      }
+      await this.env.DB.batch(todo); return { ok: true };
+    }
+
+    async route() {
+      const m = this.req.method, p = this.url.pathname.slice(4); let x;
+      if (m === 'GET' && p === '/config') return { firebase: { projectId: this.env.FIREBASE_PROJECT_ID, apiKey: this.env.FIREBASE_API_KEY, appId: this.env.FIREBASE_APP_ID, authDomain: this.env.FIREBASE_PROJECT_ID + '.firebaseapp.com' }, push: this.env.VAPID_PUBLIC || null, contact: this.env.CONTACT_EMAIL || null };
+      if (m === 'GET' && (x = p.match(/^\/handle\/([^/]+)$/))) { await this.limit('handle', this.net(), 200, HOUR); return { free: await this.freeHandle(cleanHandle(x[1])) }; }
+      if (m === 'GET' && (x = p.match(/^\/p\/([\w.]+)$/))) return this.publicPage(x[1]);
+      if (m === 'GET' && (x = p.match(/^\/r\/([\w-]{43})$/))) return this.receipt(x[1]);
+      const b = m === 'GET' ? {} : await this.body();
+      if (m === 'POST' && p === '/login') return this.login(b);
+      if (m === 'POST' && p === '/signup') return this.signup(b);
+      if (m === 'POST' && (x = p.match(/^\/p\/([\w.]+)$/))) return this.send(x[1], b);
+      if (m === 'POST' && (x = p.match(/^\/p\/([\w.]+)\/report$/))) return this.reportPage(x[1], b);
+      if (m === 'DELETE' && (x = p.match(/^\/r\/([\w-]{43})$/))) return this.unsend(x[1]);
+      const u = await this.user();
+      if (p === '/me') { if (m === 'GET') return this.me(u); if (m === 'PATCH') return this.updateMe(u, b); if (m === 'DELETE') return this.deleteMe(u, b); }
+      if (m === 'GET' && p === '/me/export') return this.exportMe(u);
+      if (m === 'POST' && p === '/logout') {
+        const token = (this.req.headers.get('Authorization') || '').slice(7) || cookies(this.req).tmt_s;
+        await this.env.DB.batch([this.q('DELETE FROM sessions WHERE hash=?', await this.keys.hash('session', token)), this.q('DELETE FROM push WHERE uid=? AND endpoint=?', u.id, String(b.endpoint || ''))]);
+        this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
+      }
+      if (m === 'POST' && p === '/push') { need(validEndpoint(b.endpoint), 400, 'bad_value'); await this.q('INSERT INTO push VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET uid=excluded.uid,created=excluded.created', b.endpoint, u.id, now()).run(); return { ok: true }; }
+      if (m === 'DELETE' && p === '/push') { await this.q('DELETE FROM push WHERE uid=? AND endpoint=?', u.id, String(b.endpoint || '')).run(); return { ok: true }; }
+      if (m === 'GET' && p === '/messages') return this.inbox(u);
+      if (m === 'POST' && (x = p.match(/^\/messages\/(\d+)\/(read|keep|reply|delete|block|report)$/))) return this.act(u, x[1], x[2], b);
+      if (m === 'GET' && p === '/admin/reports') return this.reports(u);
+      if (m === 'POST' && (x = p.match(/^\/admin\/reports\/(\d+)$/))) return this.decide(u, x[1], b);
+      throw new Fail(404, 'not_found');
+    }
+  }
+
+  async function shell(req, env, url) {
+    const res = await env.ASSETS.fetch(new Request(new URL('/index.html', url)));
+    const headers = new Headers(res.headers);
+    for (const [k, v] of Object.entries(SECURITY)) headers.set(k, v);
+    headers.set('Cache-Control', 'no-cache');
+    headers.delete('ETag');
+    // Google's sign-in popup needs these origins and nothing else does.
+    headers.set('Content-Security-Policy', `default-src 'self'; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://${env.FIREBASE_PROJECT_ID}.firebaseapp.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
+    if (/^\/(r\/|admin|settings)/.test(url.pathname)) headers.set('X-Robots-Tag', 'noindex');
+    if (url.pathname.startsWith('/r/')) headers.set('Referrer-Policy', 'no-referrer');
+    let page = new Response(res.body, { status: 200, headers });
+    const handle = url.pathname.match(/^\/([a-z0-9][a-z0-9_.]{1,22}[a-z0-9])\/?$/i)?.[1]?.toLowerCase();
+    let title = 'TellMeToo', about = 'اعمل لينك، والناس تبعتلك رسايل من غير ما تقول هي مين.', status = 200;
+    if (handle && !RESERVED.has(handle)) {
+      const u = await env.DB.prepare("SELECT name,prompt FROM users WHERE handle=? AND status='active'").bind(handle).first();
+      if (u) { title = u.prompt || `ابعت رسالة لـ ${u.name}`; about = `${u.name} مش هيعرف مين اللي بعت.`; } else status = 404;
+    }
+    page = new HTMLRewriter()
+      .on('title', { element(e) { e.setInnerContent(title === 'TellMeToo' ? title : `${title} | TellMeToo`); } })
+      .on('meta[property="og:title"]', { element(e) { e.setAttribute('content', title); } })
+      .on('meta[property="og:description"],meta[name="description"]', { element(e) { e.setAttribute('content', about); } })
+      .on('meta[property="og:image"]', { element(e) { e.setAttribute('content', url.origin + '/og.png'); } })
+      .transform(page);
+    return status === 200 ? page : new Response(page.body, { status, headers: page.headers });
+  }
+
+  return {
+    async fetch(req, env, ctx) {
+      const url = new URL(req.url), problems = configProblems(env);
+      if (url.pathname === '/api/health') return json(problems.length ? { ok: false, missing: problems } : { ok: true }, problems.length ? 503 : 200);
+      if (problems.length) return json({ error: 'try_later' }, 503);
+      if (!url.pathname.startsWith('/api/')) {
+        if (!['GET', 'HEAD'].includes(req.method)) return json({ error: 'not_found' }, 405);
+        if (/^\/(assets|img)\/|\.(png|svg|js|webmanifest|ico|txt)$/.test(url.pathname)) return env.ASSETS.fetch(req);
+        return shell(req, env, url);
+      }
+      const api = new Api(req, env, ctx, await keyring(env.APP_KEY));
+      let out, status = 200;
+      try {
+        // Cookies ride along on cross-site requests; only our own pages may write.
+        if (req.method !== 'GET' && !req.headers.get('Authorization')) { const o = req.headers.get('Origin'); need(!o || o === url.origin, 403, 'wrong_origin'); }
+        out = await api.route();
+      } catch (e) {
+        if (!(e instanceof Fail)) console.error('api error', e?.name, url.pathname.replace(/[\w-]{43}/, '*'));
+        out = { error: e instanceof Fail ? e.code : 'try_later' }; status = e instanceof Fail ? e.status : 500;
+      }
+      const res = json(out, status); for (const c of api.setCookies) res.headers.append('Set-Cookie', c); return res;
+    },
+    async scheduled(_event, env) {
+      if (configProblems(env).length) return;
+      const t = now(), run = (s, ...p) => env.DB.prepare(s).bind(...p);
+      await env.DB.batch([
+        run('DELETE FROM hits WHERE expires<?', t), run('DELETE FROM sessions WHERE expires<?', t), run('DELETE FROM retired_handles WHERE until<?', t),
+        run("DELETE FROM reports WHERE status='closed' AND closed<?", t - 90 * DAY),
+        run("DELETE FROM messages WHERE box='filtered' AND created<?", t - 30 * DAY),
+      ]);
+    },
+  };
+}

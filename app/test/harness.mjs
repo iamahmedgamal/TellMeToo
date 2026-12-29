@@ -1,0 +1,55 @@
+// Runs the real Worker in workerd with a real local D1. The only thing swapped
+// is Google's key server, so tests can sign their own ID tokens.
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { readFile, readdir } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { extname } from 'node:path';
+
+const PROJECT = 'tellmetoo-local-tests', root = new URL('..', import.meta.url);
+const read = f => readFile(new URL(f, root), 'utf8');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const PAGE = '<!doctype html><title>x</title><meta name="description" content=""><meta property="og:title" content=""><meta property="og:description" content=""><meta property="og:image" content=""><div id="root"></div>';
+
+export async function start({ port, dist = false, vars = {} } = {}) {
+  const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const jwk = { ...await crypto.subtle.exportKey('jwk', pair.publicKey), kid: 'local', alg: 'RS256', use: 'sig' };
+  const entry = `import { createHandler } from './worker/app.mjs';
+export default createHandler({ fetcher: async () => Response.json({ keys: [${JSON.stringify(jwk)}] }, { headers: { 'Cache-Control': 'max-age=600' } }), pushFetcher: async (u, o) => { await globalThis.PUSHED?.(u, o); return new Response(null, { status: u.includes('gone') ? 410 : 201 }); } });`;
+  const files = (await readdir(new URL('worker/', root))).filter(f => f !== 'index.mjs');
+  const mf = new Miniflare(convertV4MiniflareOptions({
+    ...(port ? { port, host: '127.0.0.1' } : {}),
+    modules: [{ type: 'ESModule', path: 'entry.mjs', contents: entry }, ...await Promise.all(files.map(async f => ({ type: 'ESModule', path: 'worker/' + f, contents: await read('worker/' + f) })))],
+    compatibilityDate: '2026-12-01',
+    d1Databases: { DB: 'local' },
+    bindings: { APP_KEY: randomBytes(32).toString('hex'), FIREBASE_PROJECT_ID: PROJECT, FIREBASE_API_KEY: 'local', FIREBASE_APP_ID: 'local', ADMIN_HANDLES: 'boss', ...vars },
+    serviceBindings: { ASSETS: async req => {
+      const path = new URL(req.url).pathname;
+      if (!dist) return new Response(PAGE, { headers: { 'Content-Type': 'text/html' } });
+      try { return new Response(await readFile(new URL('dist' + path, root)), { headers: { 'Content-Type': TYPES[extname(path)] || 'application/octet-stream' } }); }
+      catch { return new Response('not found', { status: 404 }); }
+    } },
+  }));
+  const db = await mf.getD1Database('DB');
+  for (const f of (await readdir(new URL('migrations/', root))).sort())
+    await db.batch((await read('migrations/' + f)).replace(/^--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean).map(s => db.prepare(s)));
+  const part = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const idToken = async (sub, claims = {}) => {
+    const t = Math.floor(Date.now() / 1000);
+    const head = part({ alg: 'RS256', kid: 'local', typ: 'JWT' }) + '.' + part({ iss: 'https://securetoken.google.com/' + PROJECT, aud: PROJECT, sub, iat: t, auth_time: t, exp: t + 600, firebase: { sign_in_provider: 'google.com' }, ...claims });
+    return head + '.' + Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', pair.privateKey, Buffer.from(head))).toString('base64url');
+  };
+  return { mf, db, idToken };
+}
+
+// A browser: keeps its own cookies.
+export function browser(mf, ip = '41.40.0.1') {
+  const jar = {};
+  return async function call(method, path, body, headers = {}) {
+    const res = await mf.dispatchFetch('https://tmt.test' + path, { method, body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual',
+      headers: { 'CF-Connecting-IP': ip, ...(body === undefined ? {} : { 'Content-Type': 'application/json', Origin: 'https://tmt.test' }), Cookie: Object.entries(jar).map(c => c.join('=')).join('; '), ...headers } });
+    for (const c of res.headers.getSetCookie()) { const [, k, v] = c.match(/^([^=]+)=([^;]*)/); if (v) jar[k] = v; else delete jar[k]; }
+    const text = await res.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
+    return { status: res.status, data, headers: res.headers };
+  };
+}
+export const secret = () => randomBytes(32).toString('base64url');

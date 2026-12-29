@@ -1,0 +1,24 @@
+{
+  "name": "tellmetoo-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "test": "node --test test/*.test.mjs",
+    "dev": "node test/local.mjs",
+    "deploy:check": "vite build && wrangler deploy --dry-run --outdir .dry-run"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "6.0.0",
+    "@fontsource/lalezar": "6.0.1",
+    "firebase": "13.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261217.1",
+    "vite": "8.4.6",
+    "wrangler": "4.177.0"
+  }
+}

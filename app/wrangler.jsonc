@@ -1,0 +1,26 @@
+{
+  // Free plan only. Fill the <...> values at deploy time; secrets go in with
+  // `wrangler secret put` (APP_KEY, VAPID_PRIVATE) and never in this file.
+  "name": "tellmetoo",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": ["/*", "!/assets/*"]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "tellmetoo", "database_id": "<D1_ID>", "migrations_dir": "migrations" }],
+  "vars": {
+    "FIREBASE_PROJECT_ID": "<PROJECT>",
+    "FIREBASE_API_KEY": "<WEB_API_KEY>",
+    "FIREBASE_APP_ID": "<WEB_APP_ID>",
+    "VAPID_PUBLIC": "",
+    "ADMIN_HANDLES": "",
+    "CONTACT_EMAIL": ""
+  },
+  "triggers": { "crons": ["17 * * * *"] }
+}

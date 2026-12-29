@@ -1,0 +1,37 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import '@fontsource/lalezar/arabic-400.css';
+import '@fontsource/lalezar/latin-400.css';
+import '@fontsource/ibm-plex-sans-arabic/arabic-400.css';
+import '@fontsource/ibm-plex-sans-arabic/latin-400.css';
+import '@fontsource/ibm-plex-sans-arabic/arabic-600.css';
+import '@fontsource/ibm-plex-sans-arabic/latin-600.css';
+import './style.css';
+import { api, useLang } from './lib.mjs';
+import { Landing } from './landing.jsx';
+import { Home } from './home.jsx';
+import { SendPage, SentNote } from './send.jsx';
+import { Settings, Reports } from './settings.jsx';
+import { Privacy, Terms, Missing } from './legal.jsx';
+
+function App() {
+  useLang();
+  const [path, setPath] = useState(location.pathname), [me, setMe] = useState();
+  useEffect(() => { const f = () => setPath(location.pathname); addEventListener('popstate', f); return () => removeEventListener('popstate', f); }, []);
+  const needsMe = ['/', '/settings', '/admin'].includes(path);
+  useEffect(() => { if (needsMe && me === undefined) api('GET', '/me').then(setMe, e => setMe(e.code === 'sign_in' || e.code === 'suspended' ? null : { failed: e })); }, [needsMe, me]);
+  if (path === '/privacy') return <Privacy />;
+  if (path === '/terms') return <Terms />;
+  if (path.startsWith('/r/')) return <SentNote key={path} id={path.slice(3)} />;
+  if (needsMe) {
+    if (me === undefined) return null;
+    if (!me) return <Landing onIn={setMe} />;
+    if (me.failed) return <Missing error={me.failed} retry={() => setMe(undefined)} />;
+    if (path === '/settings') return <Settings me={me} setMe={setMe} />;
+    if (path === '/admin' && me.admin) return <Reports />;
+    return <Home me={me} setMe={setMe} />;
+  }
+  return <SendPage key={path} handle={path.slice(1).replace(/\/$/, '')} />;
+}
+createRoot(document.getElementById('root')).render(<App />);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

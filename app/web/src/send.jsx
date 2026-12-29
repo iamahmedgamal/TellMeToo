@@ -1,0 +1,68 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, T, why, secret, rememberSent, forgetSent, sentList, ago, useLang } from './lib.mjs';
+import { A, Err, LangSwitch, Logo, Mark, ReportForm, Sheet } from './parts.jsx';
+import { Missing } from './legal.jsx';
+
+const STARTERS = [
+  ['أول مرة شفتك قلت في بالي…', 'The first time I saw you I thought…'], ['حاجة نفسي أقولهالك من زمان:', 'Something I’ve wanted to tell you for ages:'],
+  ['لو هغيّر فيك حاجة واحدة هتبقى…', 'If I could change one thing about you…'], ['أكتر موقف فاكره ليك:', 'The moment with you I remember most:'], ['سؤال ومن غير لف ودوران:', 'A straight question:'],
+];
+
+export function SendPage({ handle }) {
+  useLang();
+  const [p, setP] = useState(), [failed, setFailed] = useState(), [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(), [report, setReport] = useState(false);
+  const draft = useRef(secret()), start = useRef(0), box = useRef(null);
+  useEffect(() => { api('GET', '/p/' + encodeURIComponent(handle)).then(setP, setFailed); }, [handle]);
+  if (failed) return <Missing error={failed} />;
+  if (!p) return null;
+  const left = 500 - [...text].length;
+  async function send(e) {
+    e.preventDefault(); if (busy) return; setBusy(true); setError('');
+    try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care }); draft.current = secret(); setText(''); scrollTo(0, 0); }
+    catch (x) { setError(why(x)); } finally { setBusy(false); }
+  }
+  function idea() { setText(T(...STARTERS[start.current++ % STARTERS.length]) + ' '); box.current?.focus(); }
+  if (sent) return <main className={'poster sent t-' + p.theme}>
+    <div className="folded" aria-hidden="true"><Mark size={180} /></div>
+    <h1 className="big" role="status">{T(`وصلت لـ ${p.name}`, `Delivered to ${p.name}`)}</h1>
+    <p>{T('اسمك ما اتبعتش. لو جالك رد هتلاقيه في اللينك ده، على الموبايل ده بس.', 'Your name wasn’t sent. If you get a reply it will be here, on this phone only.')}</p>
+    <p><A to={'/r/' + sent.id} className="strong">{T('رسالتك والرد عليها', 'Your message and its reply')}</A></p>
+    {sent.care && <p className="care">{T('لو بتفكر تأذي نفسك، كلّم حد بتثق فيه دلوقتي أو اتصل بالطوارئ. وهنا هتلاقي أرقام ناس بتسمع في بلدك:', 'If you’re thinking about hurting yourself, talk to someone you trust now or call emergency services. You can find people who listen in your country here:')} <a href="https://findahelpline.com" rel="noreferrer" target="_blank">findahelpline.com</a></p>}
+    <div className="actions"><A to="/" className="btn">{T('اعمل لينك ليك', 'Make your own link')}</A><button className="btn line" onClick={() => setSent(null)}>{T('ابعت رسالة تانية', 'Send another')}</button></div>
+  </main>;
+  return <div className={'poster t-' + p.theme}>
+    <header className="ask"><p>{T(`رسالة لـ ${p.name}`, `A message to ${p.name}`)}</p><h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1></header>
+    {p.paused ? <main className="paper"><p className="strong">{T('الصفحة دي مش بتستقبل رسايل دلوقتي.', 'This page isn’t taking messages right now.')}</p></main> :
+    <main className="paper"><form onSubmit={send}>
+      <label className="sr" htmlFor="msg">{T('رسالتك', 'Your message')}</label>
+      <textarea id="msg" ref={box} dir={text ? 'auto' : undefined} rows={6} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب هنا…', 'Write here…')} />
+      <div className="under"><button type="button" className="text" onClick={idea}>{T('مش عارف تبدأ منين؟', 'Not sure how to start?')}</button>{left <= 100 && <span className={left < 0 ? 'over' : ''}>{left}</span>}</div>
+      {error && <Err>{error}</Err>}
+      <button className="btn wide" disabled={busy || !text.trim() || left < 0}>{busy ? T('بتتبعت…', 'Sending…') : T('ابعت', 'Send')}</button>
+      <p className="fine">{T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
+    </form></main>}
+    {p.answers.length > 0 && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')}</h2>{p.answers.map(a => <article key={a.id}><p dir="auto">{a.text}</p><p dir="auto" className="reply">{a.reply}</p></article>)}</section>}
+    <footer className="foot"><A to="/" aria-label="TellMeToo"><Logo height={26} /></A><button className="text" onClick={() => setReport(true)}>{T('بلّغ عن الصفحة', 'Report this page')}</button><LangSwitch /></footer>
+    {report && <Sheet title={T('إيه المشكلة؟', 'What’s wrong?')} onClose={() => setReport(false)}>{report === 'done' ? <p>{T('وصلنا بلاغك وهنراجعه.', 'We got your report and will review it.')}</p> : <ReportForm onSend={reason => api('POST', `/p/${p.handle}/report`, { reason }).then(() => setReport('done'), x => { setReport(false); setError(why(x)); })} />}</Sheet>}
+  </div>;
+}
+
+export function SentNote({ id }) {
+  useLang();
+  const [m, setM] = useState(), [failed, setFailed] = useState(), [sure, setSure] = useState(false);
+  useEffect(() => { api('GET', '/r/' + id).then(setM, setFailed); }, [id]);
+  if (failed) return <Missing error={failed} title={failed.code === 'no_message' && T('الرسالة دي اتمسحت', 'This message was deleted')} />;
+  if (!m) return null;
+  return <main className={'poster t-' + m.theme}>
+    <header className="ask"><p>{T(`رسالتك لـ ${m.name}`, `Your message to ${m.name}`)}، {ago(m.at)}</p><h1 className="big" dir="auto">{m.reply || T('لسه مفيش رد', 'No reply yet')}</h1></header>
+    <section className="paper"><p dir="auto" className="body">{m.text}</p>
+      {sure ? <div className="actions"><button className="btn danger" onClick={() => api('DELETE', '/r/' + id, {}).then(() => { forgetSent(id); setFailed({ code: 'no_message' }); }, setFailed)}>{T('امسحها من عندهم', 'Delete it for them too')}</button><button className="btn line" onClick={() => setSure(false)}>{T('سيبها', 'Keep it')}</button></div>
+        : <div className="actions"><A to={'/' + m.handle} className="btn">{T('ابعت تاني', 'Write again')}</A><button className="btn line" onClick={() => setSure(true)}>{T('امسح الرسالة', 'Delete message')}</button></div>}
+    </section>
+    <footer className="foot"><A to="/" aria-label="TellMeToo"><Logo height={26} /></A><LangSwitch /></footer>
+  </main>;
+}
+export function SentLinks() {
+  const list = sentList(); if (!list.length) return null;
+  return <section className="mine"><h2>{T('رسايل بعتّها من الموبايل ده', 'Messages you sent from this phone')}</h2><ul>{list.slice(0, 10).map(x => <li key={x.r}><A to={'/r/' + x.r}>{T(`لـ ${x.name}`, `To ${x.name}`)}</A><span>{ago(x.at)}</span></li>)}</ul></section>;
+}

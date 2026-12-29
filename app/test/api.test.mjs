@@ -1,0 +1,166 @@
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { start, browser, secret } from './harness.mjs';
+
+const vapid = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+const vapidPublic = Buffer.from(await crypto.subtle.exportKey('raw', vapid.publicKey)).toString('base64url');
+let mf, db, idToken;
+before(async () => { ({ mf, db, idToken } = await start({ vars: { VAPID_PUBLIC: vapidPublic, VAPID_PRIVATE: JSON.stringify(await crypto.subtle.exportKey('jwk', vapid.privateKey)) } })); });
+after(() => mf.dispose());
+
+let n = 0;
+async function member(handle, extra = {}) {
+  const call = browser(mf, '10.0.0.' + ++n), token = await idToken('google-' + handle);
+  const r = await call('POST', '/api/signup', { idToken: token, handle, name: 'Name ' + handle, birthYear: 1995, terms: true, ...extra });
+  return { call, r, token };
+}
+const guest = () => browser(mf, '20.0.0.' + ++n);
+const say = (g, to, text, receipt = secret()) => g('POST', '/api/p/' + to, { text, receipt });
+
+test('sign up, sign out, sign back in', async () => {
+  const call = browser(mf), token = await idToken('google-mona');
+  assert.deepEqual((await call('POST', '/api/login', { idToken: token })).data, { isNew: true });
+  assert.equal((await call('GET', '/api/handle/mona')).data.free, true);
+  const made = await call('POST', '/api/signup', { idToken: token, handle: 'Mona', name: 'منى', birthYear: 1998, terms: true });
+  assert.equal(made.status, 200); assert.equal(made.data.me.handle, 'mona');
+  assert.match(made.headers.getSetCookie()[0], /HttpOnly; SameSite=Lax; Secure/);
+  assert.equal((await call('GET', '/api/handle/mona')).data.free, false);
+  assert.equal((await call('GET', '/api/me')).data.name, 'منى');
+  await call('POST', '/api/logout', {});
+  assert.equal((await call('GET', '/api/me')).status, 401);
+  assert.equal((await call('POST', '/api/login', { idToken: token })).data.me.handle, 'mona');
+});
+
+test('sign up refuses minors, reserved or taken names, and forged tokens', async () => {
+  assert.equal((await member('kid', { birthYear: new Date().getUTCFullYear() - 15 })).r.data.error, 'too_young');
+  assert.equal((await member('admin')).r.data.error, 'bad_handle');
+  assert.equal((await member('a..b')).r.data.error, 'bad_handle');
+  assert.equal((await member('noterms', { terms: false })).r.data.error, 'terms_required');
+  await member('taken'); assert.equal((await member('taken2', { handle: 'taken' })).r.data.error, 'handle_taken');
+  const call = browser(mf), good = await idToken('x');
+  assert.equal((await call('POST', '/api/login', { idToken: good.slice(0, -6) + 'AAAAAA' })).status, 401);
+  assert.equal((await call('POST', '/api/login', { idToken: await idToken('x', { aud: 'someone-else' }) })).status, 401);
+  assert.equal((await call('POST', '/api/login', { idToken: await idToken('x', { firebase: { sign_in_provider: 'anonymous' } }) })).status, 401);
+});
+
+test('a stranger writes, the owner replies, the stranger reads the reply', async () => {
+  const { call } = await member('omar'), g = guest(), receipt = secret();
+  assert.equal((await say(g, 'omar', 'وحشتني يا عمر', receipt)).status, 200);
+  assert.equal((await say(g, 'omar', 'وحشتني يا عمر', receipt)).status, 200); // retry
+  const box = (await call('GET', '/api/messages')).data;
+  assert.equal(box.items.length, 1); assert.equal(box.items[0].text, 'وحشتني يا عمر');
+  assert.deepEqual(Object.keys(box.items[0]).sort(), ['at', 'id', 'public', 'read', 'reply', 'text']); // nothing about the sender
+  assert.equal((await call('GET', '/api/me')).data.unread, 1);
+  assert.equal((await g('GET', '/api/r/' + receipt)).data.reply, null);
+  await call('POST', `/api/messages/${box.items[0].id}/reply`, { text: 'وإنت كمان', public: false });
+  assert.equal((await g('GET', '/api/r/' + receipt)).data.reply, 'وإنت كمان');
+  assert.deepEqual((await g('GET', '/api/p/omar')).data.answers, []);
+  await call('POST', `/api/messages/${box.items[0].id}/reply`, { text: 'وإنت كمان', public: true });
+  assert.equal((await g('GET', '/api/p/omar')).data.answers[0].reply, 'وإنت كمان');
+  assert.equal((await g('DELETE', '/api/r/' + receipt, {})).status, 200);
+  assert.equal((await call('GET', '/api/messages')).data.items.length, 0);
+});
+
+test('text is encrypted at rest and no address is stored', async () => {
+  await member('nada'); await say(guest(), 'nada', 'سر كبير جدا');
+  const row = await db.prepare("SELECT m.* FROM messages m JOIN users u ON u.id=m.uid WHERE u.handle='nada'").first();
+  assert.ok(!Buffer.from(row.body).toString().includes('سر'));
+  assert.ok(!JSON.stringify((await db.prepare('SELECT * FROM hits').all()).results).includes('20.0.0'));
+});
+
+test('one account cannot touch another account\'s messages', async () => {
+  const a = await member('alaa'), b = await member('basma'); await say(guest(), 'alaa', 'أهلا');
+  const id = (await a.call('GET', '/api/messages')).data.items[0].id;
+  for (const act of ['read', 'delete', 'reply', 'block', 'report', 'keep']) assert.equal((await b.call('POST', `/api/messages/${id}/${act}`, { text: 'x', public: true, reason: 'spam' })).status, 404, act);
+  assert.equal((await guest()('GET', '/api/messages')).status, 401);
+});
+
+test('filter, hidden words, block, pause', async () => {
+  const { call } = await member('sara');
+  await call('PATCH', '/api/me', { hiddenWords: ['الزمالك'] });
+  assert.equal((await say(guest(), 'sara', 'هفضحك')).data.error, 'not_allowed');
+  await say(guest(), 'sara', 'يا حمارة'); await say(guest(), 'sara', 'الزمالك كسب');
+  assert.equal((await say(guest(), 'sara', 'نفسي أموت')).data.care, true);
+  const g = guest(); await say(g, 'sara', 'رسالة مزعجة');
+  let box = (await call('GET', '/api/messages')).data;
+  assert.equal(box.items.length, 2); assert.equal(box.filtered, 2);
+  await call('POST', `/api/messages/${box.items.find(m => m.text === 'رسالة مزعجة').id}/block`, {});
+  assert.equal((await say(g, 'sara', 'أنا تاني')).status, 200); // the sender is not told
+  box = (await call('GET', '/api/messages')).data; assert.equal(box.items.length, 1);
+  const kept = (await call('GET', '/api/messages?box=filtered')).data.items[0];
+  await call('POST', `/api/messages/${kept.id}/keep`, {}); assert.equal((await call('GET', '/api/messages')).data.items.length, 2);
+  await call('PATCH', '/api/me', { paused: true });
+  assert.equal((await say(guest(), 'sara', 'أهلا')).data.error, 'paused');
+});
+
+test('sending is rate limited per device', async () => {
+  await member('hany'); const g = guest();
+  for (let i = 0; i < 5; i++) assert.equal((await say(g, 'hany', 'رسالة ' + i)).status, 200);
+  assert.equal((await say(g, 'hany', 'كمان')).data.error, 'slow_down');
+  assert.equal((await say(guest(), 'hany', 'حد تاني')).status, 200);
+});
+
+test('twenty strangers at once all get through', async () => {
+  const { call } = await member('viral');
+  const out = await Promise.all(Array.from({ length: 20 }, (_, i) => say(guest(), 'viral', 'رسالة ' + i)));
+  assert.ok(out.every(r => r.status === 200));
+  await say(guest(), 'viral', 'آخر واحدة');
+  const first = (await call('GET', '/api/messages')).data; assert.equal(first.items.length, 20);
+  assert.equal((await call('GET', '/api/messages?before=' + first.next)).data.items.length, 1);
+});
+
+test('reports reach the moderator, who can ban', async () => {
+  const boss = await member('boss'), v = await member('victim'), g = guest(); await say(g, 'victim', 'كلام مؤذي');
+  const id = (await v.call('GET', '/api/messages')).data.items[0].id;
+  await v.call('POST', `/api/messages/${id}/report`, { reason: 'harassment' });
+  assert.equal((await v.call('GET', '/api/messages')).data.items.length, 0);
+  assert.equal((await v.call('GET', '/api/admin/reports')).status, 404);
+  const open = (await boss.call('GET', '/api/admin/reports')).data.items; assert.equal(open[0].text, 'كلام مؤذي');
+  await boss.call('POST', '/api/admin/reports/' + open[0].id, { decision: 'ban' });
+  assert.equal((await say(g, 'boss', 'أهلا')).data.error, 'suspended');
+  await member('fake'); await g('POST', '/api/p/fake/report', { reason: 'other' });
+  const page = (await boss.call('GET', '/api/admin/reports')).data.items[0]; await boss.call('POST', '/api/admin/reports/' + page.id, { decision: 'ban' });
+  assert.equal((await g('GET', '/api/p/fake')).status, 404);
+  assert.equal((await browser(mf)('POST', '/api/login', { idToken: await idToken('google-fake') })).data.error, 'suspended');
+});
+
+test('deleting an account removes everything and retires the link', async () => {
+  const { call } = await member('leaving'), receipt = secret(); await say(guest(), 'leaving', 'مع السلامة', receipt);
+  assert.equal((await call('GET', '/api/me/export')).data.messages.length, 1);
+  assert.equal((await call('DELETE', '/api/me', { confirm: 'no' })).status, 400);
+  assert.equal((await call('DELETE', '/api/me', { confirm: 'leaving' })).status, 200);
+  assert.equal((await guest()('GET', '/api/p/leaving')).status, 404);
+  assert.equal((await guest()('GET', '/api/r/' + receipt)).status, 404);
+  assert.equal((await member('someone', { handle: 'leaving' })).r.data.error, 'handle_taken');
+});
+
+test('writes from another site are refused; the Android app uses a bearer token', async () => {
+  const { call, token } = await member('kareem');
+  assert.equal((await call('PATCH', '/api/me', { paused: true }, { Origin: 'https://evil.test' })).status, 403);
+  const s = await browser(mf)('POST', '/api/login', { idToken: token, client: 'android' });
+  assert.equal(s.headers.getSetCookie().length, 0);
+  assert.equal((await browser(mf)('PATCH', '/api/me', { theme: 'blue' }, { Authorization: 'Bearer ' + s.data.token, Origin: '' })).data.theme, 'blue');
+});
+
+test('push only accepts browser push services, and dead ones are dropped', async () => {
+  const { call } = await member('pushy');
+  assert.equal((await call('POST', '/api/push', { endpoint: 'https://evil.test/x' })).status, 400);
+  assert.equal((await call('POST', '/api/push', { endpoint: 'https://fcm.googleapis.com/fcm/send/gone' })).status, 200);
+  await say(guest(), 'pushy', 'أهلا');
+  for (let i = 0; i < 20 && await db.prepare('SELECT 1 FROM push').first(); i++) await new Promise(r => setTimeout(r, 50));
+  assert.equal(await db.prepare('SELECT 1 FROM push').first(), null);
+});
+
+test('shared links carry the owner\'s question, escaped; unknown ones are 404', async () => {
+  const { call } = await member('linky'); await call('PATCH', '/api/me', { prompt: 'رأيك فيا "بصراحة" <b>؟' });
+  const page = await guest()('GET', '/linky');
+  assert.match(page.data, /og:title" content="رأيك فيا &quot;بصراحة&quot;/); assert.ok(!page.data.match(/<title>.*<\/title>/s)[0].includes('<b>'));
+  assert.match(page.headers.get('Content-Security-Policy'), /frame-ancestors 'none'/);
+  assert.equal((await guest()('GET', '/nobody_here')).status, 404);
+});
+
+test('a half-configured deploy stays closed', async () => {
+  const { createHandler, configProblems } = await import('../worker/app.mjs');
+  assert.ok(configProblems({}).includes('APP_KEY'));
+  assert.equal((await createHandler().fetch(new Request('https://x.test/api/me'), {})).status, 503);
+});
