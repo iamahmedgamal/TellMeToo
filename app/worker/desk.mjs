@@ -10,7 +10,7 @@ const now = () => Math.floor(Date.now() / 1000);
 
 // Features staff can switch off, texts they can set, and limits. Every client reads these from /api/config.
 const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, question: null, blockWords: [], filterWords: [],
-  explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500,
+  explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500, voice: true, voiceSeconds: 30,
   // An ad can bring back a missed day only once the app has ads, so that starts closed.
   streak: true, streakAds: false, streakMaxDays: 3, plusFreezes: 2,
   // Limits only the server knows: refused messages in a day, and different reporters in a month, before a sender is paused.
@@ -127,8 +127,8 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
-  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
   if ('headline' in b) put.headline = b.headline === null ? null : { ar: line(b.headline?.ar, 60, 'bad_headline'), en: line(b.headline?.en, 60, 'bad_headline') };
   if ('notice' in b) put.notice = b.notice === null ? null : { ar: line(b.notice?.ar, 200, 'bad_notice'), en: line(b.notice?.en, 200, 'bad_notice') };

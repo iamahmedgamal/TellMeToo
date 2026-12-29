@@ -353,3 +353,25 @@ test('ask yourself, named-only pages, the answering streak, the welcome flag', a
   await fan.call('POST', '/api/p/selfpage', { text: 'أنا', receipt: secret() });
   assert.equal((await owner.call('GET', '/api/messages')).data.items.find(x => x.text === 'أنا').from.handle, 'selffan');
 });
+
+test('voice replies are Plus only, capped, and played from their own link', async () => {
+  const { call } = await member('voicer'), g = guest();
+  await say(g, 'voicer', 'غنّيلي');
+  const m = (await call('GET', '/api/messages')).data.items[0];
+  const ogg = n => { const b = new Uint8Array(n); b.set([0x4f, 0x67, 0x67, 0x53]); return b; };
+  const up = (b, secs = 12) => call('POST', '/api/voices', b, { 'Content-Type': 'audio/ogg', 'X-Seconds': String(secs) });
+  assert.equal((await up(ogg(5000))).data.error, 'plus_only');
+  await db.prepare("UPDATE users SET plus_until=? WHERE handle='voicer'").bind(Math.floor(Date.now() / 1000) + 86400).run();
+  assert.equal((await call('POST', '/api/voices', ogg(5000), { 'Content-Type': 'audio/wav', 'X-Seconds': '3' })).data.error, 'bad_voice');
+  assert.equal((await up(ogg(5000), 45)).data.error, 'too_long');
+  assert.equal((await up(ogg(200 * 1024))).status, 413);
+  const v = (await up(ogg(5000))).data; assert.equal(v.secs, 12);
+  assert.equal((await call('POST', `/api/messages/${m.id}/reply`, { voice: v.voice, public: true })).status, 200);
+  const a = (await g('GET', '/api/p/voicer')).data.answers[0];
+  assert.equal(a.voice, v.url); assert.equal(a.secs, 12);
+  const played = await g('GET', v.url); assert.equal(played.status, 200); assert.equal(played.data.length, 5000);
+  // a voice can be attached once
+  assert.equal((await call('POST', `/api/messages/${m.id}/reply`, { voice: 'x'.repeat(22), public: true })).data.error, 'bad_voice');
+  await call('POST', `/api/messages/${m.id}/delete`, {});
+  assert.equal((await g('GET', v.url)).status, 404);
+});
