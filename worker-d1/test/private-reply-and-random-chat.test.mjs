@@ -170,3 +170,55 @@ test('Anonymous Random Chat: mutual anonymity, sexual filter blocking, and repor
     await mf.dispose();
   }
 });
+
+test('Notifications & Sent History: question and private reply trigger privacy-safe notifications and /v1/me/sent works', async () => {
+  const { mf, api } = await setup();
+  try {
+    // u1 sends a private confession to u2 (salma_two)
+    const sub = await api('u1', 'POST', '/v1/questions', {
+      recipientUsername: 'salma_two',
+      text: 'سؤال خاص للتأكد من وصول الإشعار',
+      kind: 'confession',
+      visibility: 'private',
+      anonymous: true,
+      consentToPublic: false
+    });
+    assert.equal(sub.status, 200);
+    const qid = sub.data.id;
+
+    // u1 sees their submitted copy in /v1/me/sent
+    const sent = await api('u1', 'GET', '/v1/me/sent');
+    assert.equal(sent.status, 200);
+    assert.equal(sent.data.items.length, 1);
+    assert.equal(sent.data.items[0].id, qid);
+    assert.equal(sent.data.items[0].text, 'سؤال خاص للتأكد من وصول الإشعار');
+
+    // u2 received a privacy-safe message notification (no sender identity exposed)
+    const n2 = await api('u2', 'GET', '/v1/notifications');
+    assert.equal(n2.status, 200);
+    assert.equal(n2.data.unreadCount, 1);
+    assert.equal(n2.data.items[0].kind, 'message');
+    assert.equal(n2.data.items[0].targetId, qid);
+    assert.equal(JSON.stringify(n2.data).includes('nour_one'), false);
+
+    // u2 sends a private reply -> u1 receives a private_reply notification
+    const rep = await api('u2', 'POST', `/v1/questions/${qid}/private-reply`, { text: 'أهلاً! شكراً على رسالتك.' });
+    assert.equal(rep.status, 200);
+    assert.equal(rep.data.blocked, false);
+
+    const n1 = await api('u1', 'GET', '/v1/notifications');
+    assert.equal(n1.status, 200);
+    assert.equal(n1.data.unreadCount, 1);
+    assert.equal(n1.data.items[0].kind, 'private_reply');
+    assert.equal(n1.data.items[0].targetId, qid);
+
+    // u1 marks notifications read
+    const mr = await api('u1', 'POST', '/v1/notifications/read', {});
+    assert.equal(mr.status, 200);
+    assert.equal(mr.data.unreadCount, 0);
+    const n1After = await api('u1', 'GET', '/v1/notifications');
+    assert.equal(n1After.data.unreadCount, 0);
+  } finally {
+    await mf.dispose();
+  }
+});

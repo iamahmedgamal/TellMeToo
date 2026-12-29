@@ -557,4 +557,19 @@ internal object TellMeTooHttpClient {
 
     fun reportRandomChat(config: ServerConfig, reason: String): HttpResult =
         request(config.baseUrl, "POST", "/v1/random-chat/report", config.bearerToken, JSONObject().put("reason", reason))
+
+    fun fetchPrivateReplies(config: ServerConfig, questionId: String): HttpResult =
+        request(config.baseUrl, "GET", "/v1/questions/${questionId.trim()}/private-replies", config.bearerToken)
+
+    fun sendPrivateReply(config: ServerConfig, questionId: String, text: String): HttpResult =
+        request(config.baseUrl, "POST", "/v1/questions/${questionId.trim()}/private-reply", config.bearerToken, JSONObject().put("text", text))
+
+    fun fetchNotifications(config: ServerConfig): HttpResult =
+        request(config.baseUrl, "GET", "/v1/notifications", config.bearerToken)
+
+    fun markNotificationsRead(config: ServerConfig, id: String? = null): HttpResult =
+        request(config.baseUrl, "POST", "/v1/notifications/read", config.bearerToken, JSONObject().apply { if (!id.isNullOrBlank()) put("id", id) })
+
+    fun fetchSentHistory(config: ServerConfig, limit: Int = 20): HttpResult =
+        request(config.baseUrl, "GET", "/v1/me/sent?limit=$limit", config.bearerToken)
 }

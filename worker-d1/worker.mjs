@@ -262,7 +262,7 @@ class Store{
  // normal-priority screen case would only expose its private text in an
  // admin preview and consume the public backlog (backend submit parity).
  // High priority still gets a safety case (suspend/reject decisions).
- if(priority&&(!filtered||priority==='high'))await this.case('screen',qid,reason,priority);this.audit(sender,'submission',qid);let out={id:qid,status:filtered?'pending':status};if(guest){let raw=b64(crypto.getRandomValues(new Uint8Array(32)));this.add('INSERT INTO receipts VALUES(?,?,?)',await sha(raw),qid,now()+604800);out.receiptToken=raw}return out;
+ if(priority&&(!filtered||priority==='high'))await this.case('screen',qid,reason,priority);if(status==='pending')await this.notify(owner,'message',qid);this.audit(sender,'submission',qid);let out={id:qid,status:filtered?'pending':status};if(guest){let raw=b64(crypto.getRandomValues(new Uint8Array(32)));this.add('INSERT INTO receipts VALUES(?,?,?)',await sha(raw),qid,now()+604800);out.receiptToken=raw}return out;
  }
  async publish(id,qid,b){keys(b,['answer','confirmPublic']);check(b.confirmPublic===true,400,'explicit_public_confirmation_required');let q=await this.q(qid);check(q.recipient===id,404,'question_not_found');
  // Content the owner reported is hidden for them everywhere else
@@ -435,6 +435,10 @@ class Store{
   let blocked=cls.blocked===true,status=blocked?'held':'delivered';
   this.add('INSERT INTO private_replies(id,question_id,sender_uid,author_role,body,status,created) VALUES(?,?,?,?,?,?,?)',rid,q.id,id,role,await this.c.box(body,'private_reply:'+rid),status,t);
   if(cls.priority){await this.case('screen',q.id,cls.reason||'safety_indicator',cls.priority,cls.priority==='high')}
+  if(!blocked){
+   if(isRecipient&&q.sender.startsWith('u:'))await this.notify(q.sender.slice(2),'private_reply',q.id);
+   else if(isSender)await this.notify(q.recipient,'private_reply',q.id);
+  }
   this.audit('u:'+id,blocked?'private_reply_blocked':'private_reply',q.id);
   return {id:rid,questionId:q.id,fromMe:true,authorRole:role,status,blocked,reason:blocked?cls.reason:null,text:blocked?null:body,createdAt:t};
  }
@@ -463,6 +467,7 @@ class Store{
    let sid=uuid();
    this.add('DELETE FROM random_chat_queue WHERE uid IN (?,?)',id,partner.uid);
    this.add("INSERT INTO random_chat_sessions(id,user_a,user_b,status,created) VALUES(?,?,?,'active',?)",sid,partner.uid,id,t);
+   await this.notify(partner.uid,'chat_match',sid);
    this.audit(p,'random_chat_matched',sid);
    return {status:'active',sessionId:sid,messages:[]};
   }
