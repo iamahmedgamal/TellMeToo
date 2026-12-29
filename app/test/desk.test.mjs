@@ -250,7 +250,7 @@ test('the overview, a person’s activity, devices, notes and warnings', async (
   assert.deepEqual((await go('DELETE', '/notes/' + notes[1].id)).data, { ok: true });
 
   await go('PATCH', '/users/' + id, { explore: -1, bio: 'أهلا' }); await go('PATCH', '/users/' + id, { status: 'suspended', reason: 'انتحال شخصية' });
-  const log = (await go('GET', '/log?uid=' + id)).data.items; assert.deepEqual(log.map(l => l.action), ['user_suspend', 'explore', 'user_edit', 'warn']); assert.equal(log[0].detail, 'انتحال شخصية');
+  const log = (await go('GET', '/log?uid=' + id)).data.items; assert.deepEqual(log.map(l => l.action), ['user_suspend', 'explore', 'user_edit', 'note_remove', 'warn', 'note_add']); assert.equal(log[0].detail, 'انتحال شخصية');
   assert.equal((await go('GET', '/users?status=hidden')).data.items[0].handle, 'rana');
   for (const sort of ['seen', 'followers', 'reports']) assert.equal((await go('GET', '/users?sort=' + sort)).status, 200);
   await go('PATCH', '/users/' + id, { status: 'active' }); await rana('POST', '/api/login', { idToken: await idToken('google-rana') });
