@@ -46,10 +46,12 @@ export default{
    Array.from({length:file.parts},(_,i)=>env.ASSETS.get(`f:${path}:${i}`)));
   if(parts.some(p=>p==null))return new Response('Trial asset incomplete',{status:503,headers:HEADERS});
   const immutable=path.startsWith('/assets/');
-  return new Response(request.method==='HEAD'?null:decode(parts),{
+  const body=request.method==='HEAD'
+   ? null
+   : new Response(decode(parts)).body.pipeThrough(new DecompressionStream('gzip'));
+  return new Response(body,{
    headers:{...HEADERS,
     'content-type':file.type,
-    'content-encoding':'gzip',
     'cache-control':immutable?'public, max-age=31536000, immutable':'no-cache'}
   });
  }

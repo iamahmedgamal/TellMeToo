@@ -151,7 +151,7 @@ class WireApi(private val transport:Transport,private val getToken:()->String?){
         val r=transport.exchange(method,"/v1/$path",body?.toString(),token,key,adultGuestProof)
         if(r.body.length>1_000_000)throw ProtocolError()
         val data=try{JSONObject(r.body)}catch(_:Exception){throw ProtocolError()}
-        if(r.status !in 200..299)throw ApiError(r.status,data.optString("error","request_failed").take(64))
+        if(r.status !in 200..299)throw ApiError(r.status,data.optString("error","request_failed").takeIf{it.matches(Regex("[a-z0-9_]{1,64}"))}?:"request_failed")
         return data
     }
     fun me():Session=session(call("GET","me"))
@@ -210,7 +210,7 @@ class WireApi(private val transport:Transport,private val getToken:()->String?){
         EventState(it.getString("id"),it.stringOrNull("selectedId"),it.getBoolean("active"))
     }
     /** Errors, expired capabilities or disconnected transport must be rendered blank by caller. */
-    fun overlay(slug:String):Overlay?=call("GET","obs/"+segment(slug),auth=false).let{
+    fun overlay(slug:String,authenticated:Boolean=false):Overlay?=call("GET","obs/"+segment(slug),auth=authenticated).let{
         val q=it.objectOrNull("question")
         if(q==null){if(it.keysSet()!=setOf("question"))throw ProtocolError();null}
         else {if(it.keysSet()!=setOf("question","eventTitle")||q.keysSet()!=setOf("text"))throw ProtocolError();Overlay(q.getString("text"),it.getString("eventTitle"))}

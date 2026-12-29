@@ -69,13 +69,25 @@ function plain(v,max=500){
  check(typeof v==='string'&&v.trim().length>0&&[...v.trim()].length<=max&&te.encode(v).length<=max*4,400,'invalid_text');
  check(!/[\p{Cc}\p{Cf}\p{Cs}\p{Co}]/u.test(v.replace(/[\n\t]/g,'')),400,'unsafe_control_character');return v.trim()
 }
-function triage(v){
- let s=v.normalize('NFKC').toLowerCase().replace(/[\p{Mn}ـ]/gu,'').replace(/[أإآىؤئ٠-٩۰-۹]/g,x=>({أ:'ا',إ:'ا',آ:'ا',ى:'ي',ؤ:'و',ئ:'ي'}[x]??String(x.charCodeAt(0)-(x.charCodeAt(0)>=1776?1776:1632)))).replace(/\s+/g,' ');
- if(/https?:\/\/|www\.|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/.test(s)||/(?<!\d)\d{7,}(?!\d)/.test(s.replace(/[\s._-]/g,'')))return ['high','contact_or_link'];
- if(['اقتل','هقتلك','ابتزاز','عنوان بيتك','انتحر','kill yourself','i will kill','doxx','blackmail','استغلال طفل','sexual content','nude','صور عاريه','رقم تليفونك'].some(x=>s.includes(x)))return ['high','safety_indicator'];
- if(['غبي','حمار','اكرهك','idiot','hate you','كسم','shut up','شتيمه'].some(x=>s.includes(x)))return ['normal','abuse_indicator'];
- if(/[<>]/.test(v))return ['normal','markup_indicator'];return [null,null];
+const SAFETY_CHILD=['استغلال طفل','استغلال اطفال','صور اطفال','قاصر','قاصرات','child abuse','csam','underage nudes','minor nudes','cp link'];
+const SAFETY_SEXUAL=['سكس','سكسي','سكسى','اباحي','اباحيه','بورن','بورنو','صور عاريه','نودز','نود','جنس','جنسي','جنسيه','نيك','شرموط','شرموطه','قحب','قحبه','دعاره','زنا','ممارسه الجنس','علاقه جنسيه','كلام جنسي','ممحون','ممحونه','هايج','هايجه','تتناك','كس','زب','طيز','seks','nudes','sharmoota','sharmota','kosomak','sexual content','nude','porn','porno','xxx','onlyfans','sexting','send nudes','horny','dick pic','boobs','pussy','blowjob','hookup','escort','nsfw','erotic','fetish'];
+const SAFETY_THREAT=['اقتل','هقتلك','هأذيك','ابتزاز','هفضحك','عنوان بيتك','انتحر','هنتحر','اقتل نفسي','رقم تليفونك','kill yourself','i will kill','doxx','blackmail','suicide','kys','leak your photos'];
+const SAFETY_ABUSE=['غبي','حمار','اكرهك','كسم','شتيمه','حقير','منحط','وسخ','زباله','idiot','hate you','shut up','fuck you','stfu','bitch','whore','slut'];
+function normBase(raw){return String(raw||'').normalize('NFKC').toLowerCase().replace(/[\p{Mn}ـ]/gu,'').replace(/[أإآىؤئ٠-٩۰-۹ة]/g,x=>({أ:'ا',إ:'ا',آ:'ا',ى:'ي',ؤ:'و',ئ:'ي',ة:'ه'}[x]??String(x.charCodeAt(0)-(x.charCodeAt(0)>=1776?1776:1632)))).replace(/\s+/g,' ').trim()}
+function normSafety(raw){return normBase(raw).replace(/(.)\1{2,}/gu,'$1$1')}
+function hitSafety(norm,terms){let pad=' '+norm.replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';for(let t of terms){let nt=normSafety(t);if(!nt)continue;if([...nt].length<=3){if(pad.includes(' '+nt+' '))return nt}else if(norm.includes(nt)||pad.includes(' '+nt+' '))return nt}return null}
+function classifyContent(v){
+ if(typeof v!=='string'||!v.trim())return {priority:null,reason:null,blocked:false};
+ let base=normBase(v),s=base.replace(/(.)\1{2,}/gu,'$1$1');
+ if(hitSafety(s,SAFETY_CHILD))return {priority:'high',reason:'child_safety',blocked:true};
+ if(hitSafety(s,SAFETY_SEXUAL))return {priority:'high',reason:'sexual',blocked:true};
+ if(hitSafety(s,SAFETY_THREAT))return {priority:'high',reason:'safety_indicator',blocked:true};
+ if(/https?:\/\/|www\.|\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/.test(base)||/(?<!\d)\d{7,}(?!\d)/.test(base.replace(/[\s._-]/g,'')))return {priority:'high',reason:'contact_or_link',blocked:false};
+ if(hitSafety(s,SAFETY_ABUSE))return {priority:'normal',reason:'abuse_indicator',blocked:false};
+ if(/[<>]/.test(v))return {priority:'normal',reason:'markup_indicator',blocked:false};
+ return {priority:null,reason:null,blocked:false};
 }
+const triage=v=>{let r=classifyContent(v);return [r.priority,r.reason]};
 // Recipient-specific deterministic whole-word/phrase matching, no AI classification.
 function hiddenNormalized(text){return text.normalize('NFKC').toLowerCase().normalize('NFD').replace(/[\p{Mn}ـ]/gu,'').replace(/[أإآىؤئ٠-٩۰-۹]/g,x=>({أ:'ا',إ:'ا',آ:'ا',ى:'ي',ؤ:'و',ئ:'ي'}[x]??String(x.charCodeAt(0)-(x.charCodeAt(0)>=1776?1776:1632)))).replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
 function validateHiddenWords(words){check(Array.isArray(words)&&words.length<=20,400,'invalid_hidden_words');let out=[],seen=new Set();for(let item of words){check(typeof item==='string'&&[...item.trim()].length>=1&&[...item.trim()].length<=40&&te.encode(item).length<=160&&!/[\p{Cc}\p{Cf}\p{Cs}\p{Co}]/u.test(item),400,'invalid_hidden_word');let raw=item.trim(),norm=hiddenNormalized(raw);check([...norm].length>=1&&[...norm].length<=40,400,'invalid_hidden_word');check(!seen.has(norm),400,'duplicate_hidden_word');seen.add(norm);out.push(raw)}return out}
@@ -136,7 +148,9 @@ class Store{
  // identity-mapping rows. An unresolved credential is only ever a replay
  // candidate: the caller 401s it unless a prior receipt matches it exactly.
  if(dataRights){if(!a){check(dataRights==='delete',401,'sign_in_required');return {id:null,role:'user',credential,unresolved:true}}a.credential=credential;if(dataRights==='export')check(await this.row('SELECT uid FROM profiles WHERE uid=?',a.id),401,'sign_in_required');return a}
- check(a&&a.active,401,'sign_in_required');check(a.adult_verified&&a.terms_accepted,403,'adult_and_rules_required');check(!await this.row('SELECT 1 FROM blocked_principals WHERE principal=?','u:'+a.id),403,'account_suspended');return a}
+ check(a&&a.active,401,'sign_in_required');check(a.adult_verified&&a.terms_accepted,403,'adult_and_rules_required');check(!await this.row('SELECT 1 FROM blocked_principals WHERE principal=?','u:'+a.id),403,'account_suspended');
+ if(credential&&await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_suspensions'")){check(!await this.row('SELECT 1 FROM provider_suspensions WHERE provider_digest=?',credential),403,'account_suspended')}
+ return a}
  async overview(){
  const snapshot=now(),day=Math.floor(snapshot/86400),byKind={screen:0,publication:0,event_publication:0,report:0,profile:0},byPriority={high:0,normal:0};
  let oldest=null;
@@ -248,7 +262,7 @@ class Store{
  // normal-priority screen case would only expose its private text in an
  // admin preview and consume the public backlog (backend submit parity).
  // High priority still gets a safety case (suspend/reject decisions).
- if(priority&&(!filtered||priority==='high'))await this.case('screen',qid,reason,priority);this.audit(sender,'submission',qid);let out={id:qid,status:filtered?'pending':status};if(guest){let raw=b64(crypto.getRandomValues(new Uint8Array(32)));this.add('INSERT INTO receipts VALUES(?,?,?)',await sha(raw),qid,now()+604800);out.receiptToken=raw}return out;
+ if(priority&&(!filtered||priority==='high'))await this.case('screen',qid,reason,priority);if(status==='pending')await this.notify(owner,'message',qid);this.audit(sender,'submission',qid);let out={id:qid,status:filtered?'pending':status};if(guest){let raw=b64(crypto.getRandomValues(new Uint8Array(32)));this.add('INSERT INTO receipts VALUES(?,?,?)',await sha(raw),qid,now()+604800);out.receiptToken=raw}return out;
  }
  async publish(id,qid,b){keys(b,['answer','confirmPublic']);check(b.confirmPublic===true,400,'explicit_public_confirmation_required');let q=await this.q(qid);check(q.recipient===id,404,'question_not_found');
  // Content the owner reported is hidden for them everywhere else
@@ -281,7 +295,7 @@ class Store{
   return !!await this.row('SELECT 1 FROM report_keys WHERE case_id=? AND actor=?',c.id,admin);
  }
  async decide(id,cid,b){keys(b,['decision'],['note']);let d=b.decision;check(['approve','reject','hide','dismiss','suspend'].includes(d),400,'invalid_decision');if('note'in b)check(typeof b.note==='string'&&b.note.length<=200,400,'invalid_note');let c=await this.row("SELECT * FROM cases WHERE id=? AND status='open'",cid);check(c,404,'case_not_found');check(!await this.caseConflict(id,c),403,'independent_reviewer_required');if(c.kind==='profile'){let draft=await this.row('SELECT * FROM profile_drafts WHERE case_id=?',cid);check(draft,409,'profile_draft_missing');check(['approve','reject','suspend'].includes(d),400,'invalid_case_decision');if(d==='approve'){check(!triage(draft.display_name+' '+draft.bio)[0],409,'unsafe_public_content');check(!await this.row('SELECT uid FROM profiles WHERE username=? AND uid<>?',draft.username,c.target_id),409,'username_taken');this.add('UPDATE profiles SET username=?,display_name=?,avatar=?,bio=? WHERE uid=?',draft.username,draft.display_name,draft.avatar,draft.bio,c.target_id);this.add('INSERT OR IGNORE INTO username_history VALUES(?,?)',await this.c.digest(['username',draft.username]),c.target_id)}else if(d==='suspend')this.add('UPDATE accounts SET active=0 WHERE id=?',c.target_id);this.add('DELETE FROM profile_drafts WHERE case_id=?',cid);this.add("UPDATE cases SET status='closed',reviewer=?,decision=? WHERE id=?",id,d,cid);this.audit('u:'+id,'moderation_'+d,cid);return {id:cid,status:'closed',decision:d}}check(['screen','publication','report','event_publication'].includes(c.kind),501,'not_ported');let q=await this.q(c.target_id);
- if(d==='suspend'){this.add('INSERT OR IGNORE INTO blocked_principals VALUES(?)',q.sender);this.add('UPDATE accounts SET active=0 WHERE id=?',q.sender.slice(2));this.hide(q.id)}
+ if(d==='suspend'){this.add('INSERT OR IGNORE INTO blocked_principals VALUES(?)',q.sender);let uid=q.sender.startsWith('u:')?q.sender.slice(2):null;if(uid){this.add('UPDATE accounts SET active=0 WHERE id=?',uid);if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='provider_suspensions'")){let fi=await this.row(`SELECT firebase_uid FROM ${this.identityTable} WHERE uid=?`,uid);if(fi?.firebase_uid)this.add('INSERT OR IGNORE INTO provider_suspensions(provider_digest,reason,created) VALUES(?,?,?)',await this.c.digest(['firebase-identity',fi.firebase_uid]),c.reason||'suspended',now())}}this.hide(q.id)}
  else if(d==='reject'||d==='hide'){if(c.kind==='event_publication'){this.add("UPDATE questions SET event_state='rejected' WHERE id=?",q.id);this.add('UPDATE events SET selected=NULL WHERE selected=?',q.id)}else this.hide(q.id,d==='reject'?'rejected':'hidden')}
  else if(d==='dismiss')check(c.kind==='report',400,'invalid_case_decision');
  else {check(['screen','publication','event_publication'].includes(c.kind),400,'invalid_case_decision');check(await this.eligible(q.id)&&!['hidden','rejected'].includes(q.status),409,'publication_not_allowed');let [p]=triage(await this.c.unbox(q.body,'question:'+q.id));
@@ -294,7 +308,7 @@ class Store{
  async patchProfile(id,b){keys(b,['username','displayName','avatar','bio']);check(typeof b.username==='string'&&/^[a-z0-9_]{3,24}$/.test(b.username),400,'invalid_username');let name=plain(b.displayName,48);check(typeof b.bio==='string',400,'invalid_bio');let bio=b.bio.trim()?plain(b.bio,160):'';check(['initials','teal','sand','olive','slate','coral'].includes(b.avatar),400,'avatar_placeholder_only');check(!await this.row('SELECT uid FROM profile_drafts WHERE uid=?',id),409,'profile_review_pending');check(!await this.row('SELECT uid FROM profiles WHERE username=? AND uid<>?',b.username,id)&&!await this.row('SELECT uid FROM profile_drafts WHERE username=?',b.username)&&!await this.row('SELECT uid FROM username_history WHERE username=? AND uid<>?',await this.c.digest(['username',b.username]),id),409,'username_taken');let [p,r]=triage(name+' '+bio),cid=await this.case('profile',id,r||'profile_review',p||'normal');this.add('INSERT INTO profile_drafts VALUES(?,?,?,?,?,?)',id,b.username,name,b.avatar,bio,cid);this.audit('u:'+id,'profile_review',cid);return {status:'review',profile:(await this.me(id)).profile}}
  async react(id,qid,b){keys(b,['reaction']);check(['heart','support','none'].includes(b.reaction),400,'invalid_reaction');check(await this.visible(qid,id),404,'question_not_found');let counts={heart:0,support:0};for(let r of await this.list('SELECT reaction,count(*) n FROM reactions WHERE qid=? GROUP BY reaction',qid))counts[r.reaction]=r.n;let prior=await this.row('SELECT reaction FROM reactions WHERE qid=? AND actor=?',qid,id);if(prior)counts[prior.reaction]--;if(b.reaction==='none')this.add('DELETE FROM reactions WHERE qid=? AND actor=?',qid,id);else{counts[b.reaction]++;this.add('INSERT INTO reactions VALUES(?,?,?) ON CONFLICT(qid,actor) DO UPDATE SET reaction=excluded.reaction',qid,id,b.reaction)}return {id:qid,reactionCounts:counts}}
  async deleteMessage(id,qid,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_MESSAGE',400,'explicit_delete_required');let q=await this.q(qid);check(q.recipient===id||q.sender==='u:'+id,404,'question_not_found');this.purge('id=?',[qid]);this.audit('u:'+id,'delete_message',qid);return {deleted:true}}
- async deleteAccount(id,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_ACCOUNT',400,'explicit_delete_required');let a=await this.row('SELECT role FROM accounts WHERE id=?',id);check(a?.role==='user',409,'admin_account_separate_deletion');check(await this.row('SELECT uid FROM profiles WHERE uid=?',id),401,'sign_in_required');let p='u:'+id,n=await this.count('SELECT count(*) FROM questions WHERE recipient=? OR sender=?',id,p);this.add('UPDATE accounts SET active=0 WHERE id=?',id);this.purge('recipient=? OR sender=?',[id,p]);this.add('DELETE FROM reactions WHERE actor=?',id);this.add('DELETE FROM follows WHERE src=? OR dst=?',id,id);this.add('DELETE FROM blocks WHERE src=? OR dst=?',p,p);this.add('DELETE FROM report_keys WHERE actor=?',id);this.add('DELETE FROM blocked_principals WHERE principal=?',p);this.add("UPDATE cases SET status='closed',decision='target_removed',target_id='deleted_account' WHERE kind='profile' AND target_id=?",id);this.add('DELETE FROM profile_drafts WHERE uid=?',id);this.add('DELETE FROM recipient_safety WHERE uid=?',id);this.add('DELETE FROM profiles WHERE uid=?',id);this.add("UPDATE username_history SET uid='deleted_account' WHERE uid=?",id);if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='polls'")){this.add('DELETE FROM poll_votes WHERE voter=? OR poll_id IN (SELECT id FROM polls WHERE owner=?)',id,id);this.add('DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE owner=?)',id);this.add('DELETE FROM polls WHERE owner=?',id)}this.add('DELETE FROM events WHERE owner=?',id);this.add('DELETE FROM idem WHERE actor=?',p);this.add('DELETE FROM usage WHERE actor=?',p);this.add("UPDATE audit SET actor='deleted_account' WHERE actor=?",p);this.add("UPDATE audit SET target='deleted_account' WHERE target=?",id);this.add('DELETE FROM synthetic_tokens WHERE uid=?',id);this.add(`DELETE FROM ${this.identityTable} WHERE uid=?`,id);if(this.mode==='production')this.add('DELETE FROM firebase_fixture_identities WHERE uid=?',id);this.audit('deleted_account','account_deleted','deleted_account');return {deleted:true,messagesDeleted:n}}
+ async deleteAccount(id,b){keys(b,['confirmation']);check(b.confirmation==='DELETE_ACCOUNT',400,'explicit_delete_required');let a=await this.row('SELECT role FROM accounts WHERE id=?',id);check(a?.role==='user',409,'admin_account_separate_deletion');check(await this.row('SELECT uid FROM profiles WHERE uid=?',id),401,'sign_in_required');let p='u:'+id,n=await this.count('SELECT count(*) FROM questions WHERE recipient=? OR sender=?',id,p);this.add('UPDATE accounts SET active=0 WHERE id=?',id);if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='private_replies'")){this.add('DELETE FROM private_replies WHERE sender_uid=? OR question_id IN (SELECT id FROM questions WHERE recipient=? OR sender=?)',id,id,p);this.add('DELETE FROM random_chat_queue WHERE uid=?',id);this.add('DELETE FROM random_chat_messages WHERE sender_uid=? OR session_id IN (SELECT id FROM random_chat_sessions WHERE user_a=? OR user_b=?)',id,id,id);this.add("UPDATE random_chat_sessions SET status='ended',ended_at=? WHERE status='active' AND (user_a=? OR user_b=?)",now(),id,id)}this.purge('recipient=? OR sender=?',[id,p]);this.add('DELETE FROM reactions WHERE actor=?',id);this.add('DELETE FROM follows WHERE src=? OR dst=?',id,id);this.add('DELETE FROM blocks WHERE src=? OR dst=?',p,p);this.add('DELETE FROM report_keys WHERE actor=?',id);this.add('DELETE FROM blocked_principals WHERE principal=?',p);this.add("UPDATE cases SET status='closed',decision='target_removed',target_id='deleted_account' WHERE kind='profile' AND target_id=?",id);this.add('DELETE FROM profile_drafts WHERE uid=?',id);this.add('DELETE FROM recipient_safety WHERE uid=?',id);this.add('DELETE FROM profiles WHERE uid=?',id);this.add("UPDATE username_history SET uid='deleted_account' WHERE uid=?",id);if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='polls'")){this.add('DELETE FROM poll_votes WHERE voter=? OR poll_id IN (SELECT id FROM polls WHERE owner=?)',id,id);this.add('DELETE FROM poll_options WHERE poll_id IN (SELECT id FROM polls WHERE owner=?)',id);this.add('DELETE FROM polls WHERE owner=?',id)}this.add('DELETE FROM events WHERE owner=?',id);this.add('DELETE FROM idem WHERE actor=?',p);this.add('DELETE FROM usage WHERE actor=?',p);this.add("UPDATE audit SET actor='deleted_account' WHERE actor=?",p);this.add("UPDATE audit SET target='deleted_account' WHERE target=?",id);this.add('DELETE FROM synthetic_tokens WHERE uid=?',id);this.add(`DELETE FROM ${this.identityTable} WHERE uid=?`,id);if(this.mode==='production')this.add('DELETE FROM firebase_fixture_identities WHERE uid=?',id);this.audit('deleted_account','account_deleted','deleted_account');return {deleted:true,messagesDeleted:n}}
  async guestPrincipal(proof){// No trusted age-proof issuer exists yet, and the
   // master QNA_KEY must never be shared with one to mint caps. Guest proof
   // therefore fails closed in production until a dedicated issuer lane lands;
@@ -398,11 +412,145 @@ class Store{
   const n=v=>Number(v||0);
   return {events:{total:n(ev.total),active:n(ev.active)},polls:{total:n(po.total),open:n(po.open),closed:n(po.closed),visibleVotes},questions:{received:n(q.received),pending:n(q.pending),published:n(q.published)},followers,messagesWithYou:n(q.received),publishableQuestions:n(q.pending),publishedAnswers:n(q.published),heartsReceived:await this.count("SELECT count(*) FROM reactions r JOIN questions qq ON qq.id=r.qid WHERE qq.recipient=? AND qq.recipient_filtered=0 AND qq.status='published' AND r.reaction='heart'",id),sessionsCreated:n(ev.total),pollsCreated:n(po.total),openPolls:n(po.open),pollVotes:visibleVotes};
  }
+ // --- Private Replies (anonymous-safe 1:1 thread, never published) ---
+ async listPrivateReplies(id,qid){
+  let q=await this.q(qid),isRecipient=q.recipient===id,isSender=q.sender==='u:'+id;
+  check(isRecipient||isSender,404,'question_not_found');
+  if(q.sender.startsWith('u:'))check(!await this.blocked(q.sender,'u:'+q.recipient),404,'question_not_found');
+  let rows=await this.list("SELECT * FROM private_replies WHERE question_id=? AND status='delivered' ORDER BY created ASC LIMIT 50",q.id);
+  let items=await Promise.all(rows.map(async r=>({id:r.id,fromMe:r.sender_uid===id,authorRole:r.author_role,text:await this.c.unbox(r.body,'private_reply:'+r.id),createdAt:r.created})));
+  return {questionId:q.id,items};
+ }
+ async sendPrivateReply(id,qid,b){
+  keys(b,['text']);
+  let q=await this.q(qid),isRecipient=q.recipient===id,isSender=q.sender==='u:'+id;
+  check(isRecipient||isSender,404,'question_not_found');
+  check(!['hidden','rejected'].includes(q.status),403,'reply_unavailable');
+  if(q.sender.startsWith('u:'))check(!await this.blocked(q.sender,'u:'+q.recipient),403,'reply_unavailable');
+  if(isSender){
+   let opened=await this.count("SELECT count(*) FROM private_replies WHERE question_id=? AND author_role='recipient' AND status='delivered'",q.id);
+   check(opened>0,403,'recipient_reply_first');
+  }
+  let body=plain(b.text,500),cls=classifyContent(body),rid=uuid(),t=now(),role=isRecipient?'recipient':'sender';
+  let blocked=cls.blocked===true,status=blocked?'held':'delivered';
+  this.add('INSERT INTO private_replies(id,question_id,sender_uid,author_role,body,status,created) VALUES(?,?,?,?,?,?,?)',rid,q.id,id,role,await this.c.box(body,'private_reply:'+rid),status,t);
+  if(cls.priority){await this.case('screen',q.id,cls.reason||'safety_indicator',cls.priority,cls.priority==='high')}
+  if(!blocked){
+   if(isRecipient&&q.sender.startsWith('u:'))await this.notify(q.sender.slice(2),'private_reply',q.id);
+   else if(isSender)await this.notify(q.recipient,'private_reply',q.id);
+  }
+  this.audit('u:'+id,blocked?'private_reply_blocked':'private_reply',q.id);
+  return {id:rid,questionId:q.id,fromMe:true,authorRole:role,status,blocked,reason:blocked?cls.reason:null,text:blocked?null:body,createdAt:t};
+ }
+ // --- Anonymous Random Chat (mutual anonymity + strict zero-tolerance safety) ---
+ async activeRandomSession(id){
+  return await this.row("SELECT * FROM random_chat_sessions WHERE status='active' AND (user_a=? OR user_b=?) ORDER BY created DESC LIMIT 1",id,id);
+ }
+ async randomChatSession(id){
+  let sess=await this.activeRandomSession(id);
+  if(!sess){
+   let waiting=!!await this.row('SELECT 1 FROM random_chat_queue WHERE uid=?',id);
+   return {status:waiting?'waiting':'idle',sessionId:null,messages:[]};
+  }
+  let rows=await this.list('SELECT * FROM random_chat_messages WHERE session_id=? ORDER BY created ASC LIMIT 80',sess.id);
+  let messages=await Promise.all(rows.map(async r=>({id:r.id,fromMe:r.sender_uid===id,text:await this.c.unbox(r.body,'random_chat:'+r.id),createdAt:r.created})));
+  return {status:'active',sessionId:sess.id,messages};
+ }
+ async randomChatJoin(id,b){
+  keys(b,[]);
+  let existing=await this.activeRandomSession(id);
+  if(existing)return this.randomChatSession(id);
+  let p='u:'+id;
+  let partner=await this.row(`SELECT q.uid FROM random_chat_queue q JOIN accounts a ON a.id=q.uid WHERE q.uid<>? AND a.active=1 AND a.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocked_principals bp WHERE bp.principal='u:'||q.uid) AND NOT EXISTS(SELECT 1 FROM blocks bl WHERE (bl.src=? AND bl.dst='u:'||q.uid) OR (bl.dst=? AND bl.src='u:'||q.uid)) ORDER BY q.joined_at ASC LIMIT 1`,id,p,p);
+  let t=now();
+  if(partner){
+   let sid=uuid();
+   this.add('DELETE FROM random_chat_queue WHERE uid IN (?,?)',id,partner.uid);
+   this.add("INSERT INTO random_chat_sessions(id,user_a,user_b,status,created) VALUES(?,?,?,'active',?)",sid,partner.uid,id,t);
+   await this.notify(partner.uid,'chat_match',sid);
+   this.audit(p,'random_chat_matched',sid);
+   return {status:'active',sessionId:sid,messages:[]};
+  }
+  this.add('INSERT OR REPLACE INTO random_chat_queue(uid,joined_at) VALUES(?,?)',id,t);
+  return {status:'waiting',sessionId:null,messages:[]};
+ }
+ async randomChatSend(id,b){
+  keys(b,['text']);
+  let sess=await this.activeRandomSession(id);
+  check(sess,404,'chat_session_not_found');
+  let body=plain(b.text,500),cls=classifyContent(body),t=now();
+  if(cls.blocked){
+   await this.case('report',sess.id,cls.reason||'safety_indicator','high',true);
+   this.audit('u:'+id,'random_chat_blocked_content',sess.id);
+   return {blocked:true,reason:cls.reason,flaggedForReview:true,item:null};
+  }
+  let mid=uuid();
+  this.add('INSERT INTO random_chat_messages(id,session_id,sender_uid,body,created) VALUES(?,?,?,?,?)',mid,sess.id,id,await this.c.box(body,'random_chat:'+mid),t);
+  if(cls.priority){await this.case('screen',sess.id,cls.reason||'abuse_indicator',cls.priority,false)}
+  return {blocked:false,reason:null,flaggedForReview:!!cls.priority,item:{id:mid,fromMe:true,text:body,createdAt:t}};
+ }
+ async randomChatLeave(id,b){
+  keys(b,[]);
+  let t=now();
+  this.add('DELETE FROM random_chat_queue WHERE uid=?',id);
+  let sess=await this.activeRandomSession(id);
+  if(sess){
+   this.add("UPDATE random_chat_sessions SET status='ended',ended_at=? WHERE id=?",t,sess.id);
+   this.audit('u:'+id,'random_chat_left',sess.id);
+  }
+  return {status:'idle',sessionId:null};
+ }
+ async randomChatReport(id,b){
+  keys(b,['reason']);
+  check(['sexual','harassment','child_safety','threat','spam','other'].includes(b.reason),400,'invalid_reason');
+  let sess=await this.activeRandomSession(id);
+  check(sess,404,'chat_session_not_found');
+  let partnerUid=sess.user_a===id?sess.user_b:sess.user_a,t=now();
+  this.add("UPDATE random_chat_sessions SET status='reported',ended_at=? WHERE id=?",t,sess.id);
+  let handle=await this.c.digest(['block-handle','u:'+id,'u:'+partnerUid]);
+  this.add('INSERT OR IGNORE INTO blocks(src,dst,handle) VALUES(?,?,?)','u:'+id,'u:'+partnerUid,handle);
+  let cid=await this.case('report',sess.id,b.reason,'high',true);
+  if(b.reason==='child_safety')this.add('INSERT OR IGNORE INTO preservation_holds(case_id,target_id,reason,created) VALUES(?,?,?,?)',cid,sess.id,b.reason,t);
+  this.audit('u:'+id,'random_chat_reported',sess.id);
+  return {ok:true,ended:true,caseId:cid};
+ }
+ // --- Privacy-safe Notifications & Inbox Favorites (migration 0011) ---
+ async notify(uid,kind,targetId=null){
+  if(!uid)return;
+  if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='notifications'")){
+   this.add('INSERT INTO notifications(id,uid,kind,target_id,read,created) VALUES(?,?,?,?,0,?)',uuid(),uid,kind,targetId,now());
+   this.add('DELETE FROM notifications WHERE uid=? AND id NOT IN (SELECT id FROM notifications WHERE uid=? ORDER BY created DESC, rowid DESC LIMIT 200)',uid,uid);
+  }
+ }
+ async listNotifications(id){
+  if(!await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='notifications'"))return {items:[],unreadCount:0};
+  let rows=await this.list('SELECT id,kind,target_id,read,created FROM notifications WHERE uid=? ORDER BY created DESC LIMIT 40',id);
+  let unread=await this.count('SELECT count(*) FROM notifications WHERE uid=? AND read=0',id);
+  return {items:rows.map(r=>({id:r.id,kind:r.kind,targetId:r.target_id,read:!!r.read,createdAt:r.created})),unreadCount:unread};
+ }
+ async markNotificationsRead(id,b){
+  keys(b,[],['id']);
+  if(!await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='notifications'"))return {ok:true,unreadCount:0};
+  if(b.id){check(stringId(b.id),400,'invalid_id');this.add('UPDATE notifications SET read=1 WHERE uid=? AND id=?',id,b.id)}
+  else this.add('UPDATE notifications SET read=1 WHERE uid=? AND read=0',id);
+  return {ok:true,unreadCount:0};
+ }
+ async toggleFavorite(id,qid,b){
+  keys(b,['favorited']);check(bool(b.favorited),400,'invalid_body');
+  let q=await this.q(qid);check(q.recipient===id,404,'question_not_found');
+  if(await this.row("SELECT 1 FROM sqlite_master WHERE type='table' AND name='inbox_favorites'")){
+   if(b.favorited)this.add('INSERT OR REPLACE INTO inbox_favorites(uid,question_id,created) VALUES(?,?,?)',id,q.id,now());
+   else this.add('DELETE FROM inbox_favorites WHERE uid=? AND question_id=?',id,q.id);
+  }
+  return {id:q.id,favorited:b.favorited};
+ }
 }
 async function route(s,a,req,url,b){
  let id=a.id,path=url.pathname,m=req.method,p='u:'+id,x;
  if(path.startsWith('/v1/admin/'))check(a.role==='admin',403,'admin_required');
  if(m==='GET'&&path==='/v1/me')return s.me(id);
+ if(m==='GET'&&path==='/v1/notifications')return s.listNotifications(id);
+ if(m==='POST'&&path==='/v1/notifications/read')return s.markNotificationsRead(id,b);
  if(m==='GET'&&path==='/v1/me/social-counts')return s.socialCounts(id);
  if(m==='GET'&&(x=path.match(/^\/v1\/profiles\/([^/]+)\/social-counts$/)))return s.socialCounts(id,x[1]);
  if(m==='GET'&&(x=path.match(/^\/v1\/profiles\/([^/]+)$/))){let q=await s.prof(x[1]);check(!await s.blocked(p,'u:'+q.uid),404,'profile_not_found');return {profile:s.opd(q),...s.settings(q),allowGuest:!!q.allow_guest&&!(await s.cfg()).guests_paused,following:!!await s.row('SELECT 1 FROM follows WHERE src=? AND dst=?',id,q.uid)}}
@@ -411,12 +559,27 @@ async function route(s,a,req,url,b){
  if(m==='GET'&&path==='/v1/me/blocks')return s.page(url,id,'blocks','SELECT rowid AS seq,handle FROM blocks WHERE src=? AND rowid<? ORDER BY rowid DESC LIMIT ?',[p],r=>({blockToken:r.handle,labelKey:'blocked_sender'}));
  if(m==='POST'&&(x=path.match(/^\/v1\/me\/blocks\/([^/]+)\/unblock$/)))return s.unblockToken(id,x[1],b);
  if(m==='PATCH'&&path==='/v1/me/settings'){keys(b,[],['allowAnonymous','allowGuest','acceptQuestions']);check(Object.keys(b).length&&Object.values(b).every(bool),400,'invalid_settings');let q=await s.me(id),map={allowAnonymous:'allow_anonymous',acceptQuestions:'accept_questions',allowGuest:'allow_guest'};for(let k of Object.keys(b))s.add('UPDATE profiles SET '+map[k]+'=? WHERE uid=?',+b[k],id);s.audit(p,'settings',id);return {...q.settings,...b}}
- if(m==='POST'&&(x=path.match(/^\/v1\/profiles\/([^/]+)\/follow$/))){keys(b,['follow']);check(bool(b.follow),400,'invalid_follow');let dst=(await s.prof(x[1])).uid;check(id!==dst&&!await s.blocked(p,'u:'+dst),403,'follow_unavailable');s.add(b.follow?'INSERT OR IGNORE INTO follows VALUES(?,?)':'DELETE FROM follows WHERE src=? AND dst=?',id,dst);return {following:b.follow}}
+ if(m==='POST'&&(x=path.match(/^\/v1\/profiles\/([^/]+)\/follow$/))){keys(b,['follow']);check(bool(b.follow),400,'invalid_follow');let dst=(await s.prof(x[1])).uid;check(id!==dst&&!await s.blocked(p,'u:'+dst),403,'follow_unavailable');s.add(b.follow?'INSERT OR IGNORE INTO follows VALUES(?,?)':'DELETE FROM follows WHERE src=? AND dst=?',id,dst);if(b.follow)await s.notify(dst,'follow',null);return {following:b.follow}}
  if(m==='GET'&&path==='/v1/discover'){let prefix=url.searchParams.get('prefix')||'';check(!prefix||/^[a-z0-9_]{2,24}$/.test(prefix),400,'invalid_prefix');return s.page(url,id,'discover:'+prefix,`SELECT p.rowid AS seq,p.* FROM profiles p JOIN accounts a ON a.id=p.uid WHERE p.username LIKE ? ESCAPE '!' AND p.uid<>? AND a.role='user' AND a.active=1 AND a.adult_verified=1 AND a.terms_accepted=1 AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.src=? AND b.dst='u:'||p.uid) OR (b.dst=? AND b.src='u:'||p.uid)) AND NOT EXISTS(SELECT 1 FROM blocked_principals b WHERE b.principal='u:'||p.uid) AND p.rowid<? ORDER BY p.rowid DESC LIMIT ?`,[prefix.replace(/_/g,'!_')+'%',id,p,p],q=>s.opd(q))}
  if(m==='POST'&&path==='/v1/questions')return s.submit(id,b);
+ // Sender's own submitted copy only. Never reveal recipient state, identity,
+ // current profile, filtering, moderation, replies, reads or delivery.
+ if(m==='GET'&&path==='/v1/me/sent'){
+  check(a.role==='user',403,'member_required');
+  check([...url.searchParams.keys()].every(k=>['limit','cursor'].includes(k))&&url.searchParams.getAll('limit').length<=1&&url.searchParams.getAll('cursor').length<=1,400,'invalid_query');
+  return s.page(url,id,'sent-history','SELECT q.seq,q.id,q.kind,q.visibility,q.anonymous,q.created,q.body FROM questions q WHERE q.sender=? AND q.seq<? ORDER BY q.seq DESC LIMIT ?',[p],async q=>({id:q.id,kind:q.kind,visibility:q.visibility,anonymous:!!q.anonymous,createdAt:q.created,text:await s.c.unbox(q.body,'question:'+q.id),status:'submitted'}));
+ }
  if(m==='GET'&&path==='/v1/inbox')return s.page(url,id,'inbox',`SELECT q.* FROM questions q WHERE q.recipient=? AND q.recipient_filtered=0 AND q.status NOT IN('hidden','rejected') AND ${eligibleSQL} AND NOT EXISTS(SELECT 1 FROM report_keys r WHERE r.actor=? AND r.target_id=q.id) AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[id,id],q=>s.dto(q));
  if(m==='GET'&&path==='/v1/feed')return s.page(url,id,'feed',`SELECT q.* FROM questions q JOIN follows f ON f.dst=q.recipient AND f.src=? WHERE ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[id,id,p,p],q=>s.dto(q));
  if(m==='GET'&&(x=path.match(/^\/v1\/profiles\/([^/]+)\/answers$/))){let q=await s.prof(x[1]);check(!await s.blocked(p,'u:'+q.uid),404,'profile_not_found');return s.page(url,id,'answers:'+q.uid,`SELECT q.* FROM questions q WHERE q.recipient=? AND ${visibleSQL} AND ${eligibleSQL} AND ${viewerSQL} AND q.seq<? ORDER BY q.seq DESC LIMIT ?`,[q.uid,id,p,p],q=>s.dto(q))}
+ if(m==='GET'&&(x=path.match(/^\/v1\/questions\/([^/]+)\/private-replies$/)))return s.listPrivateReplies(id,x[1]);
+ if(m==='POST'&&(x=path.match(/^\/v1\/questions\/([^/]+)\/private-reply$/)))return s.sendPrivateReply(id,x[1],b);
+ if(m==='POST'&&(x=path.match(/^\/v1\/questions\/([^/]+)\/favorite$/)))return s.toggleFavorite(id,x[1],b);
+ if(m==='GET'&&path==='/v1/random-chat/session')return s.randomChatSession(id);
+ if(m==='POST'&&path==='/v1/random-chat/join')return s.randomChatJoin(id,b);
+ if(m==='POST'&&path==='/v1/random-chat/messages')return s.randomChatSend(id,b);
+ if(m==='POST'&&path==='/v1/random-chat/leave')return s.randomChatLeave(id,b);
+ if(m==='POST'&&path==='/v1/random-chat/report')return s.randomChatReport(id,b);
  if(m==='POST'&&(x=path.match(/^\/v1\/questions\/([^/]+)\/publish$/)))return s.publish(id,x[1],b);
  if(m==='POST'&&(x=path.match(/^\/v1\/questions\/([^/]+)\/reject$/))){keys(b,[]);let q=await s.q(x[1]);check(q.recipient===id,404,'question_not_found');s.hide(q.id,'rejected');s.audit(p,'reject',q.id);return {id:q.id,status:'rejected'}}
  if(m==='POST'&&(x=path.match(/^\/v1\/questions\/([^/]+)\/block-sender$/))){keys(b,[]);let q=await s.q(x[1]);check(q.recipient===id,404,'question_not_found');return s.block(id,q.sender,true)}
@@ -602,6 +765,8 @@ const SPAM_PHRASES=['اربح','ربح مضمون','عرض خاص','خصم كب�
 export function ruleTriage(text){
  let s=normalizeForRules(text),[priority,reason]=triage(String(text)),labels=new Set();
  if(reason==='contact_or_link')labels.add('contact_or_link');
+ else if(reason==='sexual')labels.add('sexual');
+ else if(reason==='child_safety')labels.add('child_safety');
  else if(reason==='safety_indicator')labels.add('other');
  else if(reason==='abuse_indicator')labels.add('abuse');
  else if(reason==='markup_indicator')labels.add('markup');

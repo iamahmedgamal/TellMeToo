@@ -1,0 +1,17 @@
+# TellMeToo private staging Web sign-in
+
+This review adds an actual Google sign-in UI using the pinned official Firebase Web SDK (app + auth modules). It is **not deployed**. The existing local synthetic demo is unchanged for non-staging hosts. A named staging Pages host fails closed if configuration is absent, even if the build mode was accidentally set to lab. Query strings cannot activate staging, set a Firebase project or override the token destination.
+
+Build variables (operator supplies actual public SDK configuration privately; never put a credential, account ID, token or service key in source):
+- VITE_TELLMETOO_MODE=firebase-staging
+- VITE_TELLMETOO_FIREBASE_PROJECT_ID=<approved isolated tellmetoo-staging or qna-social-staging name>
+- VITE_TELLMETOO_FIREBASE_API_KEY=<Firebase Web public config>
+- VITE_TELLMETOO_FIREBASE_APP_ID=<Firebase Web public app id>
+- VITE_TELLMETOO_FIREBASE_AUTH_DOMAIN=<exact project>.firebaseapp.com
+- VITE_TELLMETOO_STAGING_API_ORIGIN=https://<exact project>.<approved account>.workers.dev
+
+The deployed Web origin must be the exact isolated corresponding <project>.pages.dev; local loopback is accepted in Vite DEV only, and the API must remain HTTPS and exact named staging Worker. Real staging requires matching Firebase Authorized Domains, restricted Google OAuth redirect, actual isolated Worker route/CORS allowlist with exact Pages origin, approved D1 migrations and protected identity provisioning, all with separate owner go. Do not use production config, arbitrary host, paid services, real public launch, or dynamic user-supplied origin. Use a clean dedicated staging origin with no old service worker installed; staging does not register the lab service worker.
+
+Google popup performs only provider sign-in; only successful authenticated GET /v1/me from server mapping and local adult/terms eligibility unlocks app. Missing/unapproved identity signs out, does not ask user to self-certify age, grant role, register automatically, or switch to fixtures. App role comes from server. Credentials stay in Firebase's in-memory persistence; refresh through getIdToken and scoped Authorization, no URL/localStorage/token field, no redirects, no cookies/referrer. A changed identity or sign-out invalidates old API; product UI remounts, no previous account private inbox. Sensitive operations require explicit reauthentication (Settings > Session > Confirm sign-in), then user retries; no destructive auto replay. Account deletion is the existing service account deletion, not deletion of one's Google identity/provider account. Guest and external OBS links remain deliberately disabled in private staging; actual eligible users can use core Q&A and in-app preview. No real sign-in, age-proof service, public registration, D1 migration or production deployment in this change.
+
+Tests: npm ci; npm test; npm run build, and staging build with synthetic config only; browser test staging-gate-browser.mjs against loopback Vite (QA_EXPECT_READY=yes for configured DEV or absent for explicitly unconfigured build), blocks all external requests. No popup is clicked against real Google. Fake SDK tests verify sign-in and reauth logic; worker-d1/staging-auth-lab/controlled-provision.test.mjs runs actual local signed-fixture Web transport → production Worker/D1 and private inbox. See controlled provisioning README for remaining real identity and retention gates.

@@ -26,6 +26,7 @@ test('env contract: good env passes; problems are names only, never values', () 
   for (const name of ['DB', 'QNA_ENVIRONMENT', 'QNA_KEY', 'FIREBASE_PROJECT_ID', 'QNA_LOCAL_KEY',
     'AI_TRIAGE_URL', 'AI_TRIAGE_MODEL', 'AI_TRIAGE_API_KEY']) assert.ok(bad.includes(name), name);
   assert.ok(!JSON.stringify(bad).includes(key));
+  assert.deepEqual(validateProductionEnv({ ...goodEnv(), QNA_LOCAL_MEDIA_LAB: 'explicit-local-media-test' }), ['QNA_LOCAL_MEDIA_LAB']);
   assert.deepEqual(validateProductionEnv({ ...goodEnv(), QNA_CORS_ORIGINS: '*' }), ['QNA_CORS_ORIGINS']);
   assert.deepEqual(validateProductionEnv({ ...goodEnv(), QNA_CORS_ORIGINS: 'http://app.example.test' }), ['QNA_CORS_ORIGINS']);
   assert.deepEqual(validateProductionEnv({ ...goodEnv(), QNA_CORS_ORIGINS: 'http://localhost:5173' }), []);
@@ -201,6 +202,10 @@ try {
     await assert.rejects(db.prepare("INSERT INTO firebase_identities(firebase_uid,uid) VALUES('fb-y','prod-user')").run());
   });
 
+  await test('production media lab path is unavailable with no binary route or binding', async () => {
+    const r=await call('/local-media/v1/me/profile-photo');assert.equal(r.status,404);
+  });
+
   await test('prod health + CORS preflight/actual/disallowed through workerd', async () => {
     const health = await call('/healthz');
     assert.deepEqual([health.status, health.body.ok, health.body.environment], [200, true, 'production']);
@@ -264,6 +269,47 @@ try {
     assert.equal(answers.body.items.length, 0);
     const overview = await call('/v1/admin/overview', { bearer: await token('fb-admin') });
     assert.deepEqual([overview.status, overview.body.dataMode], [200, 'production']);
+  });
+
+  await test('production-shaped local JWT sent history: only signed original author, no receipt or anonymous identity', async () => {
+    const path='/v1/me/sent';
+    assert.equal((await call(path,{bearer:syntheticRaw})).status,401);
+    assert.equal((await call(path,{bearer:await token('fb-unknown')})).status,401);
+    assert.equal((await call(path,{bearer:await token('fb-minor')})).status,403);
+    assert.equal((await call(path,{bearer:await token('fb-admin')})).status,403);
+    assert.deepEqual((await call(path,{bearer:await token('fb-user-1')})).body,{items:[],nextCursor:null});
+    const sender=await call(path,{bearer:await token('fb-user-2')});
+    assert.equal(sender.status,200);assert.equal(sender.headers.get('Cache-Control'),'no-store');
+    assert.equal(sender.body.items.length,1);const row=sender.body.items[0];
+    assert.deepEqual(Object.keys(row).sort(),['anonymous','createdAt','id','kind','status','text','visibility']);
+    assert.equal(row.text,'اعتراف خاص');assert.equal(row.status,'submitted');assert.equal(row.anonymous,true);
+  });
+
+  await test('production profile review: owner-only pending flag, old public profile, duplicate draft denied and rejection releases editing', async () => {
+    const bearer = await token(), other = await token('fb-user-2'), admin = await token('fb-admin');
+    const before = await call('/v1/me', { bearer });
+    assert.equal(before.body.profilePending, false);
+    const draft = { username: 'produser_edited', displayName: 'Synthetic Review Candidate', bio: 'Synthetic draft details', avatar: 'teal' };
+    const submitted = await call('/v1/me/profile', { bearer, method: 'PATCH', body: draft });
+    assert.equal(submitted.status, 200);
+    assert.deepEqual(submitted.body, { status: 'review', profile: before.body.profile });
+    assert.equal((await call('/v1/me', { bearer })).body.profilePending, true);
+    const publicView = await call('/v1/profiles/produser', { bearer: other });
+    assert.equal(publicView.status, 200);
+    assert.equal(publicView.body.profile.username, 'produser');
+    assert.ok(!Object.hasOwn(publicView.body, 'profilePending'));
+    assert.ok(!JSON.stringify(publicView.body).includes(draft.bio));
+    assert.equal((await call('/v1/profiles/produser_edited', { bearer: other })).status, 404);
+    const duplicate = await call('/v1/me/profile', { bearer, method: 'PATCH', body: { ...draft, bio: 'Other synthetic draft' } });
+    assert.deepEqual([duplicate.status, duplicate.body.error], [409, 'profile_review_pending']);
+    assert.equal((await call('/v1/me', { bearer: other })).body.profilePending, false);
+    const cases = (await call('/v1/admin/reports', { bearer: admin })).body.items.filter(c => c.kind === 'profile' && c.targetId === 'prod-user' && c.status === 'open');
+    assert.equal(cases.length, 1);
+    const rejected = await call('/v1/admin/reports/' + cases[0].id + '/decision', { bearer: admin, method: 'POST', body: { decision: 'reject', note: 'Synthetic contract fixture' } });
+    assert.equal(rejected.status, 200);
+    const restored = await call('/v1/me', { bearer });
+    assert.equal(restored.body.profilePending, false);
+    assert.deepEqual(restored.body.profile, before.body.profile);
   });
 
   await test('core gates: production without verifier down; lab vars in production down', async () => {
