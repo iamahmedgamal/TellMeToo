@@ -47,6 +47,12 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
         try { setMe(Api.update(*p)); saved = t("اتحفظ", "Saved") } catch (e: Fail) { error = why(e) }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> Checker.set(context, ok); notify = ok }
+    val pickFace = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            error = ""; saved = t("بنرفع الصورة…", "Uploading…")
+            try { setMe(Me.of(Api.upload("avatar", Pics.shrink(context, uri, "avatar")))); saved = t("اتحفظ", "Saved") } catch (e: Fail) { saved = ""; error = why(e) }
+        }
+    }
     fun toggleNotify(on: Boolean) {
         if (on && Build.VERSION.SDK_INT >= 33 && !Checker.allowed(context)) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
         else { Checker.set(context, on); notify = on }
@@ -71,6 +77,16 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
             Toggle(t("استقبال رسايل جديدة", "Accept new messages"), !me.paused) { save("paused" to !it) }
             Toggle(t("إشعار لما توصل رسالة", "Notify me about new messages"), notify) { toggleNotify(it) }
             if (notify) Text(t("التطبيق بيبص على رسايلك كل ربع ساعة تقريبًا.", "The app checks for messages about every 15 minutes."), style = fine, color = l.soft)
+        }
+        Section {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Face(me.who, 88.dp)
+                Column {
+                    Link(if (me.avatar == null) t("حط صورة ليك", "Add your picture") else t("غيّر صورتك", "Change your picture"),
+                        { pickFace.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                    if (me.avatar != null) Link(t("شيل الصورة", "Remove picture"), { save("avatar" to JSONObject.NULL) })
+                }
+            }
         }
         Section {
             Field(name, { name = it.take(40) }, label = t("اسمك", "Your name"))

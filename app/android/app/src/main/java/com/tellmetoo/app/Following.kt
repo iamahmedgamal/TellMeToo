@@ -41,12 +41,14 @@ fun Following(onBack: () -> Unit) {
         items(feed.orEmpty(), key = { "a" + it.id }) { a ->
             HorizontalDivider(color = l.ink, thickness = 1.dp)
             Column(Modifier.padding(horizontal = 22.dp, vertical = 14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Link(a.name, { openSite(context, "/${a.handle}") })
-                    Text("  " + ago(a.at), style = fine, color = l.soft)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Face(a.who, 40.dp)
+                    Who(a.who, onClick = { openSite(context, "/${a.handle}") })
+                    Text(ago(a.at), style = fine, color = l.soft)
                 }
                 Text(a.text, modifier = Modifier.padding(top = 4.dp))
-                Text(a.reply, style = strong, modifier = Modifier.padding(top = 6.dp))
+                if (a.reply.isNotEmpty()) Text(a.reply, style = strong, modifier = Modifier.padding(top = 6.dp))
+                a.pic?.let { ReplyPic(it, t("صورة رد بيها ${a.who.name}", "A picture ${a.who.name} replied with"), Modifier.padding(top = 8.dp)) }
             }
         }
         item {
@@ -56,8 +58,10 @@ fun Following(onBack: () -> Unit) {
         items(pages.orEmpty(), key = { "p" + it.handle }) { p ->
             HorizontalDivider(color = l.ink, thickness = 1.dp)
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Face(p.who, 40.dp)
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Link(p.name, { openSite(context, "/${p.handle}") })
+                    Who(p.who, onClick = { openSite(context, "/${p.handle}") })
                     Text("\u2066/${p.handle}\u2069", style = fine, color = l.soft)
                 }
                 Link(t("إلغاء المتابعة", "Unfollow"), {

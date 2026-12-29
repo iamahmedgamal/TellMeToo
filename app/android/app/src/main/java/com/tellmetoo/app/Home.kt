@@ -131,7 +131,12 @@ private fun MyLink(me: Me, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (
                 Logo(28.dp, l.posterText, if (l.dark) l.c else Color.White)
                 Link(t("الإعدادات", "Settings"), onSettings)
             }
-            Text(me.ask, style = big, color = l.posterInk, modifier = Modifier.padding(top = 26.dp))
+            Row(Modifier.padding(top = 20.dp).clickable(role = Role.Button, onClick = onSettings), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Face(me.who, 56.dp)
+                Who(me.who)
+                if (me.plus) Text("Plus", style = fine)
+            }
+            Text(me.ask, style = big, color = l.posterInk, modifier = Modifier.padding(top = 14.dp))
             Link(t("غيّر السؤال", "Change the question"), onEdit)
             Text("\u2066${me.link}\u2069", style = strong, modifier = Modifier.padding(top = 4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -178,10 +183,27 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(m.reply.orEmpty()) }
-    var writing by remember { mutableStateOf(m.reply == null) }
+    var writing by remember { mutableStateOf(m.reply == null && m.pic == null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var more by remember { mutableStateOf("") }
+    // A reply picture: the one already on the reply, or a new one uploaded here and attached when the reply is sent.
+    var pic by remember { mutableStateOf(m.pic) }
+    var newPic by remember { mutableStateOf<String?>(null) }
+    val pickPic = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true; error = ""
+            try {
+                val jpeg = Pics.shrink(context, uri, "reply")
+                val r = Api.upload("reply", jpeg)
+                Pics.keep(r.getString("url"), jpeg); newPic = r.getString("pic"); pic = r.getString("url")
+            } catch (e: Fail) { error = why(e) } finally { busy = false }
+        }
+    }
+    fun reply(public: Boolean) = JSONObject().put("text", text).put("public", public).apply {
+        if (newPic != null && pic != null) put("pic", newPic) else if (pic == null && m.pic != null) put("pic", JSONObject.NULL)
+    }
+    val ready = text.isNotBlank() || pic != null
 
     fun act(name: String, body: JSONObject = JSONObject()) = scope.launch {
         busy = true; error = ""
@@ -193,14 +215,20 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
             color = if (l.dark) l.c else l.ink, modifier = Modifier.padding(vertical = 12.dp))
         if (writing) {
             Field(text, { text = it.take(500) }, hint = t("اكتب ردك…", "Write your reply…"), lines = 3)
+            val shown = pic
+            if (shown != null) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.width(110.dp)) { ReplyPic(shown, t("الصورة اللي هترد بيها", "The picture you’re replying with")) }
+                Link(t("شيل الصورة", "Remove picture"), { pic = null; newPic = null })
+            } else Link(t("رد بصورة", "Reply with a picture"), { pickPic.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn(t("انشر الرد", "Publish reply"), { act("reply", JSONObject().put("text", text).put("public", true)) }, enabled = !busy && text.isNotBlank())
-                Btn(t("رد خاص", "Reply privately"), { act("reply", JSONObject().put("text", text).put("public", false)) }, enabled = !busy && text.isNotBlank(), line = true)
+                Btn(t("انشر الرد", "Publish reply"), { act("reply", reply(true)) }, enabled = !busy && ready)
+                Btn(t("رد خاص", "Reply privately"), { act("reply", reply(false)) }, enabled = !busy && ready, line = true)
             }
             Text(t("المنشور بيظهر على صفحتك مع الرسالة. الخاص بيشوفه اللي بعت بس.", "Published replies appear on your page with the message. Private ones are seen only by whoever sent it."),
                 style = fine, color = l.soft, modifier = Modifier.padding(top = 10.dp))
         } else {
-            Text(m.reply.orEmpty(), style = strong)
+            if (!m.reply.isNullOrEmpty()) Text(m.reply, style = strong)
+            m.pic?.let { ReplyPic(it, t("الصورة اللي رديت بيها", "The picture you replied with"), Modifier.padding(vertical = 8.dp)) }
             Text(if (m.public) t("منشور على صفحتك", "Published on your page") else t("رد خاص", "Private reply"), style = fine, color = l.soft)
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(t("صورة للستوري", "Picture for your story"), { scope.launch { shareStory(context, drawStory(context, me.theme, m.text, note = m.reply), "https://${me.link}") } })

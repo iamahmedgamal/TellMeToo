@@ -16,35 +16,43 @@ import java.util.concurrent.TimeUnit
 data class Me(
     val handle: String, val name: String, val prompt: String, val theme: String,
     val paused: Boolean, val hiddenWords: List<String>, val unread: Int, val admin: Boolean, val followers: Int = 0,
+    val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
+    val who get() = Person(handle, name, avatar, verified, plus)
     val ask get() = prompt.ifBlank { t("قولّي اللي في بالك بصراحة", "Tell me what you really think") }
 
     companion object {
         fun of(j: JSONObject) = Me(
             j.getString("handle"), j.getString("name"), j.optString("prompt"), j.optString("theme", "yellow"),
             j.optBoolean("paused"), j.optJSONArray("hiddenWords").strings(), j.optInt("unread"), j.optBoolean("admin"), j.optInt("followers"),
+            j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus"),
         )
     }
 }
 
 data class Message(
     val id: Long, val text: String, val read: Boolean, val at: Long,
-    val reply: String?, val public: Boolean, val filtered: Boolean,
+    val reply: String?, val public: Boolean, val filtered: Boolean, val pic: String? = null,
 ) {
     companion object {
         fun of(j: JSONObject) = Message(
             j.getLong("id"), j.getString("text"), j.optBoolean("read"), j.getLong("at"),
-            j.optString("reply").takeIf { !j.isNull("reply") && it.isNotEmpty() }, j.optBoolean("public"), j.optBoolean("filtered"),
+            j.str("reply"), j.optBoolean("public"), j.optBoolean("filtered"), j.str("pic"),
         )
     }
 }
 
-data class Answer(val id: Long, val handle: String, val name: String, val text: String, val reply: String, val at: Long)
-data class Followed(val handle: String, val name: String, val prompt: String)
+/** Someone shown by name: their picture and marks go wherever the name goes. */
+data class Person(val handle: String, val name: String, val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false) {
+    companion object { fun of(j: JSONObject) = Person(j.getString("handle"), j.getString("name"), j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus")) }
+}
+data class Answer(val id: Long, val who: Person, val text: String, val reply: String, val pic: String?, val at: Long) { val handle get() = who.handle }
+data class Followed(val who: Person, val prompt: String) { val handle get() = who.handle }
 
 data class Page(val items: List<Message>, val next: Long?, val filtered: Int)
 
+fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotEmpty() }
 fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { getString(it) }
 
 /** Talks to the TellMeToo server. The session is a bearer token kept in the app's private storage. */
@@ -67,9 +75,9 @@ object Api {
 
     val store: SharedPreferences get() = prefs
 
-    suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun call(method: String, path: String, body: JSONObject? = null, raw: okhttp3.RequestBody? = null): JSONObject = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("$base/api$path")
-            .method(method, if (method == "GET") null else (body ?: JSONObject()).toString().toRequestBody(JSON))
+            .method(method, if (method == "GET") null else raw ?: (body ?: JSONObject()).toString().toRequestBody(JSON))
             .header("Accept", "application/json")
             .apply { token?.let { header("Authorization", "Bearer $it") } }
             .build()
@@ -98,14 +106,20 @@ object Api {
     suspend fun feed(before: Long? = null): Pair<List<Answer>, Long?> {
         val j = call("GET", "/feed" + (before?.let { "?before=$it" } ?: ""))
         val a = j.getJSONArray("items")
-        return List(a.length()) { a.getJSONObject(it).let { x -> Answer(x.getLong("id"), x.getString("handle"), x.getString("name"), x.getString("text"), x.getString("reply"), x.getLong("at")) } } to
+        return List(a.length()) { a.getJSONObject(it).let { x -> Answer(x.getLong("id"), Person.of(x), x.getString("text"), x.optString("reply"), x.str("pic"), x.getLong("at")) } } to
             (if (j.isNull("next")) null else j.getLong("next"))
     }
     suspend fun following(): List<Followed> {
         val a = call("GET", "/following").getJSONArray("items")
-        return List(a.length()) { a.getJSONObject(it).let { x -> Followed(x.getString("handle"), x.getString("name"), x.optString("prompt")) } }
+        return List(a.length()) { a.getJSONObject(it).let { x -> Followed(Person.of(x), x.optString("prompt")) } }
     }
     suspend fun unfollow(handle: String) { call("DELETE", "/follow/$handle") }
+    /** Sends a picture already shrunk by [Pics.shrink]. A profile picture returns the new [Me]; a reply picture returns its id. */
+    suspend fun upload(kind: String, jpeg: ByteArray) = call("POST", "/pics/$kind", raw = jpeg.toRequestBody("image/jpeg".toMediaType()))
+    /** Picture bytes; the server's own paths start with /api/pic/. */
+    suspend fun bytes(path: String): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching { http.newCall(Request.Builder().url(base + path).build()).execute().use { if (it.isSuccessful) it.body?.bytes() else null } }.getOrNull()
+    }
     suspend fun free(handle: String) = call("GET", "/handle/$handle").optBoolean("free")
     suspend fun logout() { runCatching { call("POST", "/logout") }; token = null }
 }

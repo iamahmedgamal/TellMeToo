@@ -74,8 +74,8 @@ val big = TextStyle(fontFamily = Display, fontSize = 42.sp, lineHeight = 47.sp, 
 val fine = bodyStyle.copy(fontSize = 14.sp, lineHeight = 21.sp)
 val strong = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
 
-private val sheet = PathParser().parsePathString(SHEET).toPath()
-private val fold = PathParser().parsePathString(FOLD).toPath()
+internal val sheet = PathParser().parsePathString(SHEET).toPath()
+internal val fold = PathParser().parsePathString(FOLD).toPath()
 private val word = PathParser().parsePathString(WORD).toPath()
 
 @Composable

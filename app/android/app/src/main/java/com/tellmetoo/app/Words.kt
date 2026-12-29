@@ -32,6 +32,8 @@ private val ERRORS = mapOf(
     "sign_in" to ("سجّل دخولك تاني عشان تكمّل." to "Sign in again to continue."),
     "confirm_handle" to ("اكتب اسم اللينك بتاعك بالظبط." to "Type your link name exactly."),
     "has_account" to ("حساب جوجل ده عنده لينك بالفعل. ارجع ودوس كمّل بحساب جوجل." to "This Google account already has a link. Go back and continue with Google."),
+    "bad_picture" to ("الصورة دي مش هينفع تترفع. جرّب صورة تانية." to "That picture can’t be used. Try another one."),
+    "too_large" to ("الصورة كبيرة قوي حتى بعد ما صغّرناها. جرّب صورة تانية." to "That picture is too big even after shrinking. Try another one."),
     "cancelled" to ("شباك جوجل اتقفل قبل ما تخلّص. دوس تاني." to "The Google window closed before you finished. Try again."),
     "no_google" to ("مفيش حساب جوجل على الموبايل. ضيف واحد من إعدادات الموبايل وجرّب تاني." to "There’s no Google account on this phone. Add one in your phone’s settings and try again."),
     "not_ready" to ("الدخول بجوجل لسه مش متظبط في النسخة دي من التطبيق." to "Google sign-in isn’t set up in this build of the app yet."),
