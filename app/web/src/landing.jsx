@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, google, warmGoogle, copy, link, inAppBrowser } from './lib.mjs';
+import { api, T, why, google, warmGoogle, copy, link, inAppBrowser, useConfig } from './lib.mjs';
 import { A, Err, LangSwitch, Logo } from './parts.jsx';
 import { SentLinks } from './send.jsx';
 
 export function Landing({ onIn }) {
   const [handle, setHandle] = useState(''), [free, setFree] = useState(), [step, setStep] = useState(), [busy, setBusy] = useState(false), [error, setError] = useState(''), [copied, setCopied] = useState(false);
+  const head = useConfig()?.headline;
   const [name, setName] = useState(''), [year, setYear] = useState(''), [terms, setTerms] = useState(false);
   // Safari only opens the popup if nothing slow happens between the tap and it.
   useEffect(() => { if (!inAppBrowser) warmGoogle().catch(() => {}); }, []);
@@ -29,7 +30,7 @@ export function Landing({ onIn }) {
       {error && <Err>{error}</Err>}<button className="btn wide" disabled={busy || free !== 'yes' || !name.trim() || year.length !== 4 || !terms}>{T('اعمل اللينك', 'Create my link')}</button></form></main></div>;
   return <div className="landing-page"><div className="poster t-yellow landing" id="top">
     <header className="top"><Logo height={34} /><LangSwitch /></header>
-    <div className="ask"><h1 className="huge">{T('خلّي الناس تقولك اللي مش هتقوله في وشك', 'Let people tell you what they won’t say to your face')}</h1>
+    <div className="ask"><h1 className="huge" dir="auto">{head ? T(head.ar || head.en, head.en || head.ar) : T('خلّي الناس تقولك اللي مش هتقوله في وشك', 'Let people tell you what they won’t say to your face')}</h1>
       <p>{T('اعمل لينك وحطه في الستوري. اللي يفتحه يكتبلك من غير اسم ومن غير حساب، وإنت ترد عليه أو تنشر الرد.', 'Make a link and put it in your story. Anyone who opens it can write to you with no name and no account. Reply privately, or publish your answer.')}</p></div>
     <main className="paper">{field}{error && <Err>{error}</Err>}
       {inAppBrowser ? <><p>{T('جوجل مش بيسمح بالدخول من جوه التطبيق ده. انسخ العنوان وافتحه في كروم أو سفاري.', 'Google doesn’t allow sign-in inside this app. Copy the address and open it in Chrome or Safari.')}</p><button className="btn wide" onClick={() => copy(location.origin).then(() => setCopied(true))}>{copied ? T('العنوان اتنسخ', 'Address copied') : T('انسخ العنوان', 'Copy address')}</button></>

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, T, why, secret, rememberSent, forgetSent, sentList, ago, useLang } from './lib.mjs';
+import { api, T, why, secret, rememberSent, forgetSent, sentList, ago, useLang, useConfig } from './lib.mjs';
 import { A, Err, Face, LangSwitch, Logo, Mark, ReportForm, Sheet, Who } from './parts.jsx';
 import { Missing } from './legal.jsx';
+import { Answer } from './social.jsx';
 
 const STARTERS = [
   ['أول مرة شفتك قلت في بالي…', 'The first time I saw you I thought…'], ['حاجة نفسي أقولهالك من زمان:', 'Something I’ve wanted to tell you for ages:'],
@@ -19,10 +20,11 @@ export function SendPage({ handle }) {
   useLang();
   const [p, setP] = useState(), [failed, setFailed] = useState(), [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(), [report, setReport] = useState(false);
   const draft = useRef(secret()), start = useRef(0), box = useRef(null);
+  const cfg = useConfig();
   useEffect(() => { api('GET', '/p/' + encodeURIComponent(handle)).then(setP, setFailed); }, [handle]);
   if (failed) return <Missing error={failed} />;
   if (!p) return null;
-  const left = 500 - [...text].length;
+  const left = (cfg?.maxMessage || 500) - [...text].length;
   async function send(e) {
     e.preventDefault(); if (busy) return; setBusy(true); setError('');
     try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care }); draft.current = secret(); setText(''); scrollTo(0, 0); }
@@ -38,7 +40,7 @@ export function SendPage({ handle }) {
     <div className="actions"><A to="/" className="btn">{T('اعمل لينك ليك', 'Make your own link')}</A><button className="btn line" onClick={() => setSent(null)}>{T('ابعت رسالة تانية', 'Send another')}</button></div>
   </main>;
   return <div className={'poster t-' + p.theme}>
-    <header className="ask"><div className="byline"><Face p={p} size={64} /><p>{T('رسالة لـ ', 'A message to ')}<Who p={p} />{p.plus && <span className="plus-pill">Plus</span>}</p></div><h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1>
+    <header className="ask"><div className="byline"><Face p={p} size={64} /><p>{T('رسالة لـ ', 'A message to ')}<Who p={p} />{p.plus && <span className="plus-pill">Plus</span>}</p></div>{p.bio && <p dir="auto" className="bio">{p.bio}</p>}<h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1>
       {p.following !== undefined && <Follow handle={p.handle} on={p.following} onChange={on => setP({ ...p, following: on })} />}</header>
     {p.paused ? <main className="paper"><p className="strong">{T('الصفحة دي مش بتستقبل رسايل دلوقتي.', 'This page isn’t taking messages right now.')}</p></main> :
     <main className="paper"><form onSubmit={send}>
@@ -49,7 +51,9 @@ export function SendPage({ handle }) {
       <button className="btn wide" disabled={busy || !text.trim() || left < 0}>{busy ? T('بتتبعت…', 'Sending…') : T('ابعت', 'Send')}</button>
       <p className="fine">{T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
     </form></main>}
-    {p.answers.length > 0 && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')}</h2>{p.answers.map(a => <article key={a.id}><p dir="auto">{a.text}</p>{a.reply && <p dir="auto" className="reply">{a.reply}</p>}{a.pic && <img src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} loading="lazy" />}</article>)}</section>}
+    {p.answers.length > 0 && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</span></h2>
+      <div className="cards">{p.answers.map(a => <Answer key={a.id} a={a} who={p} theme={p.theme} onChange={x => setP(y => ({ ...y, answers: y.answers.map(z => z.id === x.id ? x : z) }))} />)}</div>
+      {p.next && <button className="btn line wide" onClick={() => api('GET', `/p/${p.handle}?before=${p.next}`).then(r => setP(y => ({ ...y, next: r.next, answers: [...y.answers, ...r.answers] })), () => {})}>{T('ردود أقدم', 'Older replies')}</button>}</section>}
     <footer className="foot"><A to="/" aria-label="TellMeToo"><Logo height={26} /></A><button className="text" onClick={() => setReport(true)}>{T('بلّغ عن الصفحة', 'Report this page')}</button><LangSwitch /></footer>
     {report && <Sheet title={T('إيه المشكلة؟', 'What’s wrong?')} onClose={() => setReport(false)}>{report === 'done' ? <p>{T('وصلنا بلاغك وهنراجعه.', 'We got your report and will review it.')}</p> : <ReportForm onSend={reason => api('POST', `/p/${p.handle}/report`, { reason }).then(() => setReport('done'), x => { setReport(false); setError(why(x)); })} />}</Sheet>}
   </div>;

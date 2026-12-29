@@ -14,6 +14,7 @@ import { SendPage, SentNote } from './send.jsx';
 import { Settings, Reports } from './settings.jsx';
 import { Privacy, Terms, Missing } from './legal.jsx';
 import { Following } from './follow.jsx';
+import { Nav, Feed, Explore, Profile, Warning } from './social.jsx';
 
 // A message from the team to everyone, set from the dashboard.
 function Notice() {
@@ -24,7 +25,7 @@ function App() {
   useLang();
   const [path, setPath] = useState(location.pathname), [me, setMe] = useState();
   useEffect(() => { const f = () => setPath(location.pathname); addEventListener('popstate', f); return () => removeEventListener('popstate', f); }, []);
-  const needsMe = ['/', '/settings', '/admin', '/following'].includes(path);
+  const needsMe = ['/', '/settings', '/admin', '/following', '/feed', '/explore', '/profile'].includes(path);
   useEffect(() => { if (needsMe && me === undefined) api('GET', '/me').then(setMe, e => setMe(e.code === 'sign_in' || e.code === 'suspended' ? null : { failed: e })); }, [needsMe, me]);
   if (path === '/privacy') return <Privacy />;
   if (path === '/terms') return <Terms />;
@@ -35,8 +36,8 @@ function App() {
     if (me.failed) return <Missing error={me.failed} retry={() => setMe(undefined)} />;
     if (path === '/settings') return <Settings me={me} setMe={setMe} />;
     if (path === '/admin' && me.admin) return <Reports />;
-    if (path === '/following') return <Following />;
-    return <Home me={me} setMe={setMe} />;
+    const page = path === '/following' ? <Following /> : path === '/feed' ? <Feed /> : path === '/explore' ? <Explore me={me} /> : path === '/profile' ? <Profile me={me} setMe={setMe} /> : <Home me={me} setMe={setMe} />;
+    return <div className="signed-in">{page}<Nav path={path} me={me} /><Warning me={me} setMe={setMe} /></div>;
   }
   return <SendPage key={path} handle={path.slice(1).replace(/\/$/, '')} />;
 }

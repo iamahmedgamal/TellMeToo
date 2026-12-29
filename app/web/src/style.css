@@ -222,3 +222,66 @@ legend { font-weight: 600; padding-bottom: .5rem; float: inline-start; width: 10
 /* Plus: a small black tag with the gold of the Plus fold, next to the name. */
 .plus-pill { display: inline-block; margin-inline-start: .5em; padding: 0 .55em; background: #000; color: #E8A900; font-size: .78rem; font-weight: 600; line-height: 1.7; border-radius: 3px; vertical-align: .15em; }
 [data-mode=dark] .plus-pill { background: #E8A900; color: #000; }
+
+/* --- the signed-in app: four places along the bottom --- */
+.signed-in { padding-bottom: calc(68px + env(safe-area-inset-bottom)); }
+.tabs { position: fixed; inset-inline: 0; bottom: 0; z-index: 5; display: flex; background: var(--page); border-top: 1px solid var(--ink); padding-bottom: env(safe-area-inset-bottom); }
+.tabs a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 64px; text-decoration: none; font-size: .78rem; color: var(--soft); }
+.tabs a[aria-current] { color: var(--ink); font-weight: 600; }
+.tab-icon { position: relative; display: block; line-height: 0; }
+.glyph { display: block; }
+.badge { position: absolute; top: -7px; inset-inline-end: -14px; background: #FFC815; color: #000; font-size: .7rem; line-height: 1.5; padding: 0 .4em; border-radius: 8px; border: 1.5px solid var(--page); font-weight: 600; }
+@media (min-width: 900px) { .tabs { inset-inline: 0; justify-content: center; } .tabs a { flex: 0 0 140px; } }
+
+.social { max-width: 680px; margin: auto; padding: 0 1.4rem 2rem; }
+.social-top { display: flex; justify-content: space-between; align-items: center; padding: 1.1rem 0 .6rem; }
+.social-top .big { font-size: clamp(2rem, 8vw, 2.6rem); }
+[data-mode=dark] .social-top .big { color: var(--c); }
+.social .big.sub { font-size: 1.7rem; margin: 1.6rem 0 .4rem; }
+.empty { padding: .6rem 0 1rem; } .empty .btn { margin-top: 1rem; }
+.cards { display: grid; }
+.card { border-top: 1px solid var(--ink); padding: 1.1rem 0 .4rem; }
+.card:last-child { border-bottom: 1px solid var(--ink); }
+.card-who { display: flex; align-items: center; gap: .7rem; text-decoration: none; margin-bottom: .7rem; }
+.card-who > span { display: flex; flex-direction: column; line-height: 1.35; }
+.slip { position: relative; background: var(--c); color: #000; font-weight: 600; padding: .65rem .9rem 1.2rem; clip-path: polygon(0 0, 100% 0, 100% 100%, 18px 100%, 0 calc(100% - 18px)); overflow-wrap: anywhere; white-space: pre-wrap; }
+.card .reply { margin-top: .7rem; font-weight: 400; font-size: 1.12rem; }
+.card img { display: block; max-width: 100%; max-height: 70vh; margin-top: .7rem; border: 2px solid var(--ink); border-radius: 4px; }
+.card-foot { display: flex; align-items: center; justify-content: space-between; min-height: 44px; }
+.like { display: inline-flex; align-items: center; gap: .4rem; background: none; border: 0; min-height: 44px; padding: 0 .3rem; color: var(--ink); font-size: .9rem; }
+.like.on { color: var(--red); }
+.like > span:first-child { display: inline-block; line-height: 0; }
+@media (prefers-reduced-motion: no-preference) { .like .pop { animation: pop .35s cubic-bezier(.3, 1.6, .5, 1); } @keyframes pop { 50% { transform: scale(1.35); } } }
+
+.people { margin: .6rem 0 1.2rem; }
+.people .big { font-size: 1.5rem; margin-bottom: .6rem; }
+.people ul { display: flex; gap: .7rem; overflow-x: auto; padding-bottom: .5rem; scroll-snap-type: x mandatory; }
+.person-card { flex: 0 0 160px; scroll-snap-align: start; border: 2px solid var(--ink); border-radius: 6px; padding: .9rem; display: flex; flex-direction: column; gap: .5rem; text-align: center; }
+.person-card a { display: flex; flex-direction: column; align-items: center; gap: .2rem; text-decoration: none; }
+.person-card .bio { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.8em; }
+.person-card .btn { min-height: 42px; padding-inline: .8rem; }
+
+.search { margin: .4rem 0 .8rem; }
+.chips { display: flex; gap: .5rem; overflow-x: auto; padding: .2rem 0 .8rem; }
+.chip { flex: none; background: none; border: 2px solid var(--ink); border-radius: 20px; padding: .3rem .95rem; font-weight: 600; color: var(--ink); }
+.chip.on { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); }
+.found li { display: flex; align-items: center; justify-content: space-between; gap: .8rem; border-top: 1px solid var(--ink); padding: .7rem 0; }
+.found .card-who { margin: 0; min-width: 0; }
+.found .btn { min-height: 42px; flex: none; }
+.bio { overflow-wrap: anywhere; }
+
+.profile-head { background: var(--c); color: #000; margin: 0 -1.4rem; padding: 1rem 1.4rem 1.6rem; --fold: #fff; }
+.profile-head .top { margin-bottom: 1.2rem; }
+.profile-head .name { font-size: clamp(2rem, 8vw, 2.6rem); margin-top: .8rem; display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; }
+.profile-head .bio { margin-top: .5rem; max-width: 34em; }
+.stats { display: flex; flex-wrap: wrap; gap: 1.6rem; margin: 1rem 0 0; }
+.stats div { display: flex; flex-direction: column-reverse; }
+.stats dd { margin: 0; font-family: Lalezar, sans-serif; font-size: 1.7rem; line-height: 1.1; }
+.stats dt { font-size: .85rem; }
+.stats .text { padding: 0; }
+[data-mode=dark] .profile-head { background: #161616; color: var(--ink); border-bottom: 2px solid var(--c); --fold: var(--c); }
+[data-mode=dark] .profile-head .name { color: var(--c); }
+.warning-text { margin-block: 1rem 1.4rem; white-space: pre-wrap; }
+.sheet .big { font-size: 1.9rem; }
+.poster .bio { margin-top: .6rem; max-width: 34em; }
+.answers .cards .card:first-child { border-top: 2px solid var(--ink); }
