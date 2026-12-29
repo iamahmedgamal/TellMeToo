@@ -1,5 +1,5 @@
 // Draws the picture people post to a story. Same poster as the page itself.
-import { SHEET, FOLD, WORD } from './brand.mjs';
+import { WORD, BUBBLE, CORNER, QMARK, QDOT, QW } from './brand.mjs';
 import { T } from './lib.mjs';
 export const COLORS = { yellow: '#FFC815', red: '#FF6B4A', green: '#2DBE7E', blue: '#7DB2FF', pink: '#FF9DC5' };
 const W = 1080, H = 1920;
@@ -56,7 +56,8 @@ export async function drawCard({ theme, title, note, url, pic }) {
   // Where to reply, next to the logo, so the picture still leads back to the page.
   if (url && reply) { c.fillStyle = ink; c.direction = 'ltr'; c.textAlign = 'right'; let s = 44; do c.font = `600 ${s -= 2}px "IBM Plex Sans Arabic"`; while (c.measureText(url).width > inner - 470); c.fillText(url, W - pad, H - 150); }
   c.fillStyle = ink;
-  c.save(); c.translate(pad - 12, H - 220); c.fill(new Path2D(SHEET)); c.fillStyle = '#fff'; c.fill(new Path2D(FOLD)); c.restore();
+  c.save(); c.translate(pad - 12, H - 220); c.fill(new Path2D(BUBBLE)); c.fillStyle = '#fff'; c.fill(new Path2D(CORNER));
+  c.strokeStyle = c.fillStyle = COLORS[theme]; c.lineWidth = QW; c.lineCap = c.lineJoin = 'round'; c.stroke(new Path2D(QMARK)); c.beginPath(); c.arc(QDOT.cx, QDOT.cy, QDOT.r, 0, 7); c.fill(); c.restore();
   c.save(); c.fillStyle = ink; c.translate(pad + 92, H - 206); c.scale(.76, .76); c.fill(new Path2D(WORD)); c.restore();
   // toBlob waits for the browser to be idle, which can outlast the tap that lets us open the share sheet.
   return new Blob([Uint8Array.from(atob(el.toDataURL('image/png').split(',')[1]), ch => ch.charCodeAt(0))], { type: 'image/png' });

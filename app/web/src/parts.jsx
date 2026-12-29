@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { SHEET, FOLD, WORD, WORD_WIDTH } from './brand.mjs';
+import { SHEET, FOLD, WORD, WORD_WIDTH, BUBBLE, CORNER, QMARK, QDOT, QW } from './brand.mjs';
 import { T, setLang, useLang, go, useToast } from './lib.mjs';
 
-export const Mark = ({ size = 32 }) => <svg className="mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true"><path d={SHEET} /><path d={FOLD} fill="var(--fold, #fff)" /></svg>;
-export const Logo = ({ height = 30 }) => <svg className="logo" height={height} width={height * (WORD_WIDTH + 104) / 100} viewBox={`0 0 ${WORD_WIDTH + 104} 100`} role="img" aria-label="TellMeToo"><path d={SHEET} /><path d={FOLD} fill="var(--fold, #fff)" /><path d={WORD} transform="translate(100 4)" /></svg>;
+const Q = () => <><path d={QMARK} fill="none" stroke="#FFC815" strokeWidth={QW} strokeLinecap="round" strokeLinejoin="round" /><circle cx={QDOT.cx} cy={QDOT.cy} r={QDOT.r} fill="#FFC815" /></>;
+export const Mark = ({ size = 32 }) => <svg className="mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true"><path d={BUBBLE} /><path d={CORNER} fill="#fff" /><Q /></svg>;
+export const Logo = ({ height = 30 }) => <svg className="logo" height={height} width={height * (WORD_WIDTH + 104) / 100} viewBox={`0 0 ${WORD_WIDTH + 104} 100`} role="img" aria-label="TellMeToo"><path d={BUBBLE} /><path d={CORNER} fill="#fff" /><Q /><path d={WORD} transform="translate(100 4)" /></svg>;
 export const A = ({ to, children, ...p }) => <a href={to} onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(to); }} {...p}>{children}</a>;
 export function LangSwitch() { const l = useLang(); return <button className="text" lang={l === 'ar' ? 'en' : 'ar'} onClick={() => setLang(l === 'ar' ? 'en' : 'ar')}>{l === 'ar' ? 'English' : 'عربي'}</button>; }
 export const Err = ({ children }) => <p className="err" role="alert">{children}</p>;

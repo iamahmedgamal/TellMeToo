@@ -87,8 +87,10 @@ fun drawStory(context: Context, theme: String, title: String, note: String? = nu
         c.drawText(url.orEmpty(), W / 2f + 20, top + 210, link)
     }
     c.save(); c.translate(pad - 12, H - 220f)
-    c.drawPath(PathParser.createPathFromPathData(SHEET), black)
-    c.drawPath(PathParser.createPathFromPathData(FOLD), white)
+    c.drawPath(PathParser.createPathFromPathData(BUBBLE), black)
+    c.drawPath(PathParser.createPathFromPathData(CORNER), white)
+    val q = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = (COLORS[theme] ?: Yellow).toArgb(); style = Paint.Style.STROKE; strokeWidth = QW; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    c.drawPath(PathParser.createPathFromPathData(QMARK), q); q.style = Paint.Style.FILL; c.drawCircle(50f, 58.5f, 4.6f, q)
     c.restore()
     c.save(); c.translate(pad + 92, H - 206f); c.scale(.76f, .76f); c.drawPath(PathParser.createPathFromPathData(WORD), black); c.restore()
     return bmp
