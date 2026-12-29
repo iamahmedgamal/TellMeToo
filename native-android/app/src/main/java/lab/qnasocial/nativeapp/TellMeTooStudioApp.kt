@@ -67,7 +67,7 @@ internal data class PrivateReplyItem(
     val text: String
 )
 
-internal data class InboxItem(
+internal data class StudioInboxItem(
     val id: String,
     val kind: String, // "question" | "confession"
     val isPrivate: Boolean,
@@ -170,17 +170,17 @@ internal fun TellMeTooStudioApp() {
     var inbox by remember {
         mutableStateOf(
             listOf(
-                InboxItem(
+                StudioInboxItem(
                     "in1", "confession", isPrivate = true, anonymous = true, senderName = null,
                     text = "بصراحة كلامك وطريقتك في المساعدة فرقت معايا جداً الأسبوع ده، شكراً ليك!",
                     favorited = true,
                     replies = listOf(PrivateReplyItem("pr0", true, "كلامك فرحني جداً، ربنا يسعدك!"))
                 ),
-                InboxItem(
+                StudioInboxItem(
                     "in2", "question", isPrivate = false, anonymous = true, senderName = null,
                     text = "إيه أكتر مشروع فخور إنك اشتغلت عليه الفترة الأخيرة؟"
                 ),
-                InboxItem(
+                StudioInboxItem(
                     "in3", "question", isPrivate = true, anonymous = false, senderName = "سلمى نبيل",
                     text = "ترشحلي كتاب خفيف أبدأ بيه الأسبوع ده؟"
                 )
@@ -217,7 +217,7 @@ internal fun TellMeTooStudioApp() {
 
     // Dialog states
     var composeTarget by remember { mutableStateOf<Pair<UserProfile, String>?>(null) } // profile + "question"|"confession"
-    var activeInboxItem by remember { mutableStateOf<InboxItem?>(null) }
+    var activeStudioInboxItem by remember { mutableStateOf<StudioInboxItem?>(null) }
 
     val unreadCount = notifications.count { !it.read }
 
@@ -470,7 +470,7 @@ internal fun TellMeTooStudioApp() {
                                         onToggleFav = { id ->
                                             inbox = inbox.map { if (it.id == id) it.copy(favorited = !it.favorited) else it }
                                         },
-                                        onOpenItem = { activeInboxItem = it },
+                                        onOpenItem = { activeStudioInboxItem = it },
                                         onCopyLink = {
                                             copyToClipboard(ctx, "https://tellmetoo.app/u/${myProfile.username}")
                                             toastMsg = t("تم نسخ رابطك الخاص!", "Your profile link is copied!")
@@ -533,11 +533,11 @@ internal fun TellMeTooStudioApp() {
                     }
 
                     // Inbox Message Detail + Private Reply + Public Answer Dialog
-                    activeInboxItem?.let { item ->
+                    activeStudioInboxItem?.let { item ->
                         val fresh = inbox.find { it.id == item.id } ?: item
                         InboxDetailDialog(
                             item = fresh,
-                            onDismiss = { activeInboxItem = null },
+                            onDismiss = { activeStudioInboxItem = null },
                             onSendPrivateReply = { replyText ->
                                 val verdict = ContentSafety.check(replyText)
                                 if (!verdict.safe && verdict.severity == "high") {
@@ -569,17 +569,17 @@ internal fun TellMeTooStudioApp() {
                                     )
                                 ) + feed
                                 toastMsg = t("تم نشر ردك في الصفحة الرئيسية!", "Your answer is now live on the feed!")
-                                activeInboxItem = null
+                                activeStudioInboxItem = null
                             },
                             onReport = {
                                 modCases = listOf(ModCase(UUID.randomUUID().toString(), "Inbox", "report", "high", fresh.text)) + modCases
                                 inbox = inbox.filterNot { it.id == fresh.id }
-                                activeInboxItem = null
+                                activeStudioInboxItem = null
                                 toastMsg = t("تم إخفاء الرسالة وإرسال البلاغ وحظر المرسل.", "Message hidden, reported, and sender blocked.")
                             },
                             onDelete = {
                                 inbox = inbox.filterNot { it.id == fresh.id }
-                                activeInboxItem = null
+                                activeStudioInboxItem = null
                                 toastMsg = t("تم حذف الرسالة نهائياً.", "Message deleted permanently.")
                             },
                             t = t
@@ -953,7 +953,7 @@ private fun RandomChatTabScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            notice?.let { LocalStatus(it, isError = it.contains("منع") || it.contains("blocked")) }
+            notice?.let { LocalStatus(it, problem = it.contains("منع") || it.contains("blocked")) }
 
             if (!active) {
                 Button(
