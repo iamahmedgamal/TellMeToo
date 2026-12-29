@@ -121,3 +121,9 @@ test('staff can set named-only, and a voice reply reaches them as a link', async
   await omar('POST', '/api/me/ask', { text: 'سؤال' }); const a = await answer(omar); await db.prepare("UPDATE messages SET voice='AAAAAAAAAAAAAAAAAAAAAA',voice_secs=7 WHERE id=?").bind(a).run();
   for (const path of ['/answers', `/users/${id.omar}/published`]) { const x = (await desk('GET', path)).data.items.find(i => i.id === a); assert.match(x.voice, /^http.*\/api\/voice\/A+$/); assert.equal(x.secs, 7); }
 });
+test('staff see polls with counts and no voters, and can close or remove one', async () => {
+  const made = await omar('POST', '/api/polls', { title: 'أنهي أحلى؟', options: ['شاي', 'قهوة'] }); assert.equal(made.status, 200); const sara = await join('sara2', '10.4.6.1'); await sara('POST', `/api/polls/${made.data.id}/vote`, { choice: 1 });
+  const [p] = (await desk('GET', '/polls?uid=' + id.omar)).data.items; assert.deepEqual([p.title, p.total, p.by.handle, p.options], ['أنهي أحلى؟', 1, 'omar', [{ text: 'شاي', n: 0 }, { text: 'قهوة', n: 1 }]]); assert.ok(!JSON.stringify(p).includes('sara'));
+  assert.equal((await desk('POST', `/polls/${p.id}/close`, {})).status, 200); assert.equal((await desk('POST', `/polls/${p.id}/close`, {})).data.error, 'poll_closed'); assert.equal((await sara('POST', `/api/polls/${p.id}/vote`, { choice: 0 })).data.error, 'poll_closed');
+  assert.equal((await desk('DELETE', '/polls/' + p.id)).status, 200); assert.equal((await desk('GET', '/polls')).data.items.length, 0); assert.equal(await db.prepare('SELECT count(*) AS n FROM poll_votes').first('n'), 0);
+});

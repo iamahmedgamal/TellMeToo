@@ -1,5 +1,6 @@
 import { cancel, send, sent, takeBack } from './notices.mjs';
 import * as held from './held.mjs';
+import * as polls from './polls-desk.mjs';
 import { usage } from './usage.mjs';
 import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
@@ -182,6 +183,7 @@ export async function desk(api, m, p, kit) {
     if (p === '/desk/questions') return questions.bank(api, need);
     if (p === '/desk/notices') return sent(api);
     if (p === '/desk/held') return held.list(api);
+    if (p === '/desk/polls') return polls.list(api);
     if (p === '/desk/usage') return usage(api);
     if (p === '/desk/settings') return settings(api.env, true);
     if (p === '/desk/daily') return daily(api, need);
@@ -196,6 +198,8 @@ export async function desk(api, m, p, kit) {
   if (x && m === 'DELETE') return questions.remove(api, Number(x[1]), need, log);
   if (m === 'POST' && (x = p.match(/^\/desk\/held\/(\d+)$/))) return held.decide(api, Number(x[1]), await api.body(), kit, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/planned\/(\d+)$/))) return cancel(api, Number(x[1]), need, log);
+  if (m === 'POST' && (x = p.match(/^\/desk\/polls\/(\d+)\/close$/))) return polls.close(api, Number(x[1]), need, log);
+  if (m === 'DELETE' && (x = p.match(/^\/desk\/polls\/(\d+)$/))) return polls.remove(api, Number(x[1]), need, log);
   if (m === 'POST' && p === '/desk/notices') return send(api, await api.body(), kit, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notices\/(\d+)$/))) return takeBack(api, Number(x[1]), need, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notes\/(\d+)$/))) { const gone = await api.q('DELETE FROM notes WHERE id=?', Number(x[1])).run(); need(gone.meta.changes, 404, 'not_found'); return { ok: true }; }
