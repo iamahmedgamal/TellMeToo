@@ -115,7 +115,7 @@ test('app switches, word lists, unban, daily numbers', async () => {
   assert.equal((await say('هاي')).data.error, 'sending_closed');
   const c = (await g('GET', '/api/config')).data; assert.deepEqual([c.sending, c.signups, c.notice.en], [false, true, 'Maintenance']); assert.equal(c.blockWords, undefined);
   assert.equal((await go('PATCH', '/settings', { notice: { ar: 'بس' } })).data.error, 'bad_notice');
-  await go('PATCH', '/settings', { sending: true, notice: null, blockWords: ['بطاطس'], filterWords: ['طماطم'] });
+  await go('PATCH', '/settings', { sending: true, notice: null, blockWords: ['بطاطس'], filterWords: ['طماطم'], holdFlagged: false });
   assert.equal((await say('عايز بطاطس')).data.error, 'not_allowed'); assert.equal((await say('عايز طماطم')).status, 200);
   assert.equal((await nour('GET', '/api/messages')).data.filtered, 1);
 

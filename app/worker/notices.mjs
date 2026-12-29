@@ -30,14 +30,15 @@ export async function opened(api, u, id, need) {
   if (first.meta.changes) await api.q('UPDATE notices SET opened=opened+1 WHERE id=?', id).run();
   return { ok: true };
 }
-export const forget = (api, uid) => ['notices', 'notice_opens'].map(t => api.q(`DELETE FROM ${t} WHERE uid=?`, uid));
+export const forget = (api, uid) => ['notices', 'notice_opens', 'planned'].map(t => api.q(`DELETE FROM ${t} WHERE uid=?`, uid));
 
 // --- the dashboard's side ---
 export async function sent(api) {
   const p = api.url.searchParams, uid = p.get('uid'), at = Number(p.get('cursor')) || Number.MAX_SAFE_INTEGER;
   const { results } = await api.q(`SELECT n.*,u.handle,u.name,u.avatar,u.verified,u.plus_until FROM notices n LEFT JOIN users u ON u.id=n.uid WHERE n.id<?1 ${uid ? 'AND n.uid=?3' : ''} ORDER BY n.id DESC LIMIT ?2`, at, PAGE + 1, ...(uid ? [uid] : [])).all();
   const rows = results.slice(0, PAGE);
-  return { next: results.length > PAGE ? rows.at(-1).id : null,
+  const plans = p.get('cursor') ? undefined : (await api.q(`SELECT n.*,u.handle,u.name,u.avatar,u.verified,u.plus_until FROM planned n LEFT JOIN users u ON u.id=n.uid ${uid ? 'WHERE n.uid=?' : ''} ORDER BY n.at,n.id LIMIT 200`, ...(uid ? [uid] : [])).all()).results;
+  return { next: results.length > PAGE ? rows.at(-1).id : null, planned: plans?.map(n => ({ id: n.id, at: n.at, staff: n.staff, title: n.title, text: n.text, link: n.link, to: n.uid ? face(api, n) : null })),
     items: rows.map(n => ({ id: n.id, at: n.at, staff: n.staff, title: n.title, text: n.text, link: n.link, reach: n.reach, seen: n.seen, opened: n.opened, gone: n.gone, to: n.uid ? face(api, n) : null })) };
 }
 export async function send(api, b, { need, line }, log) {
@@ -48,6 +49,12 @@ export async function send(api, b, { need, line }, log) {
   const u = b.uid === null ? null : await api.q("SELECT id,handle FROM users WHERE id=? AND status='active'", b.uid).first(); need(b.uid === null || u, 404, 'not_found');
   // A second press, or a retry after a lost answer, must not reach people twice.
   need(!await api.q('SELECT 1 FROM notices WHERE uid IS ? AND title=? AND text=? AND at>? AND gone IS NULL', b.uid, title, text, now() - 600).first(), 409, 'sent_already');
+  if (b.at !== undefined) {
+    need(Number.isInteger(b.at) && b.at > now() && b.at <= now() + 60 * DAY, 400, 'bad_time');
+    need(!await api.q('SELECT 1 FROM planned WHERE uid IS ? AND title=? AND text=? AND at=?', b.uid, title, text, b.at).first(), 409, 'sent_already');
+    const [made] = await api.env.DB.batch([api.q('INSERT INTO planned(uid,at,staff,title,text,link) VALUES(?,?,?,?,?,?) RETURNING id', b.uid, b.at, api.staffId, title, text, link), log(api, 'notice_plan', u?.handle ?? null, title, b.uid)]);
+    return { id: made.results[0].id, at: b.at };
+  }
   const reach = u ? 1 : (await api.q("SELECT count(*) AS n FROM users WHERE status='active'").first()).n;
   const [made] = await api.env.DB.batch([api.q('INSERT INTO notices(uid,at,staff,title,text,link,reach) VALUES(?,?,?,?,?,?,?) RETURNING id', b.uid, now(), api.staffId, title, text, link, reach), log(api, 'notice_send', u?.handle ?? null, title, b.uid)]);
   const id = made.results[0].id;
@@ -57,4 +64,16 @@ export async function send(api, b, { need, line }, log) {
 export async function takeBack(api, id, need, log) {
   const n = await api.q('UPDATE notices SET gone=? WHERE id=? AND gone IS NULL RETURNING title,uid', now(), id).first(); need(n, 404, 'not_found');
   await log(api, 'notice_remove', null, n.title, n.uid).run(); return { ok: true };
+}
+export async function cancel(api, id, need, log) {
+  const n = await api.q('DELETE FROM planned WHERE id=? RETURNING title,uid', id).first(); need(n, 404, 'not_found');
+  await log(api, 'notice_cancel', null, n.title, n.uid).run(); return { ok: true };
+}
+// Moved in one step, so two servers looking at the same moment cannot send one twice.
+export async function due(env, ctx, fetcher) {
+  const t = now(); if (!await env.DB.prepare('SELECT 1 FROM planned WHERE at<=? LIMIT 1').bind(t).first()) return;
+  const [made] = await env.DB.batch([
+    env.DB.prepare("INSERT INTO notices(uid,at,staff,title,text,link,reach) SELECT uid,at,staff,title,text,link,CASE WHEN uid IS NULL THEN (SELECT count(*) FROM users WHERE status='active') ELSE 1 END FROM planned WHERE at<=? ORDER BY at,id RETURNING id,uid,title,text,link").bind(t),
+    env.DB.prepare('DELETE FROM planned WHERE at<=?').bind(t)]);
+  for (const n of made.results) ctx?.waitUntil?.(announce(env, n, fetcher));
 }

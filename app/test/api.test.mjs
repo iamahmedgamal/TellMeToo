@@ -83,7 +83,7 @@ test('filter, hidden words, block, pause', async () => {
   assert.equal((await say(guest(), 'sara', 'نفسي أموت')).data.care, true);
   const g = guest(); await say(g, 'sara', 'رسالة مزعجة');
   let box = (await call('GET', '/api/messages')).data;
-  assert.equal(box.items.length, 2); assert.equal(box.filtered, 2);
+  assert.equal(box.items.length, 2); assert.equal(box.filtered, 1); // the insult waits for staff first
   await call('POST', `/api/messages/${box.items.find(m => m.text === 'رسالة مزعجة').id}/block`, {});
   assert.equal((await say(g, 'sara', 'أنا تاني')).status, 200); // the sender is not told
   box = (await call('GET', '/api/messages')).data; assert.equal(box.items.length, 1);
