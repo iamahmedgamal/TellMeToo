@@ -42,7 +42,9 @@ class Screens {
         Lang.ar = ar
         rule.setContent { Root() }
     }
-    private fun waitFor(text: String) = rule.waitUntil(15_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    /** Waits for [text]; on a timeout it saves what the screen showed, so CI logs carry the picture. */
+    private fun waitFor(text: String) = try { rule.waitUntil(15_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }
+        catch (e: Throwable) { runCatching { shot("x-waiting-for-" + text.hashCode().toUInt()) }; throw e }
     private fun shot(name: String) {
         rule.waitForIdle()
         shots.mkdirs()
