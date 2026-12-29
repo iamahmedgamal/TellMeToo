@@ -4,7 +4,7 @@ import { usage } from './usage.mjs';
 import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
 import { drop as dropPics, picUrl } from './pics.mjs';
-import { activity, answers, devices, face, overview, waiting } from './insight.mjs';
+import { activity, answers, devices, face, heard, overview, waiting } from './insight.mjs';
 // What the project dashboard can do beyond reports. Every route here has already passed Api.staff().
 // `api` is the request's Api object; `kit` holds app.mjs's own checks, so both sides refuse the same things.
 const DAY = 86400, PAGE = 50;
@@ -74,6 +74,7 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
   // 1 puts the page among the suggested ones in Explore, -1 keeps it and its answers out of it.
   if ('explore' in b) { need([-1, 0, 1].includes(b.explore), 400, 'bad_value'); next.explore = b.explore; }
   if ('paused' in b) { need(typeof b.paused === 'boolean', 400, 'bad_value'); next.paused = +b.paused; }
+  if ('namedOnly' in b) { need(typeof b.namedOnly === 'boolean', 400, 'bad_value'); next.named_only = +b.namedOnly; }
   if ('handle' in b) next.handle = cleanHandle(b.handle);
   if ('status' in b) { need(['active', 'suspended'].includes(b.status), 400, 'bad_value'); next.status = b.status; }
   if ('days' in b) need(b.status === 'suspended' && Number.isInteger(b.days) && b.days >= 1 && b.days <= 365, 400, 'bad_value');
@@ -86,7 +87,7 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
     need(await api.freeHandle(next.handle), 409, 'handle_taken');
     todo.push(api.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await api.keys.hash('handle', u.handle), now() + 180 * DAY));
   }
-  for (const k of ['name', 'prompt', 'bio', 'paused', 'handle', 'verified', 'plus_until']) if ((next[k] ?? null) !== (u[k] ?? null)) fields.push(k);
+  for (const k of ['name', 'prompt', 'bio', 'paused', 'handle', 'verified', 'plus_until', 'named_only']) if ((next[k] ?? null) !== (u[k] ?? null)) fields.push(k);
   if (fields.length) todo.push(log(api, 'user_edit', next.handle, fields.join(', '), u.id));
   if (next.explore !== u.explore) todo.push(log(api, 'explore', next.handle, String(next.explore), u.id));
   if (next.status !== u.status) {
@@ -97,7 +98,7 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
     else todo.push(api.q('DELETE FROM bans WHERE key=?', key), api.q("DELETE FROM bans WHERE kind='owner-device' AND note=?", u.id), log(api, 'user_restore', next.handle, null, u.id));
   }
   if (todo.length) {
-    todo.unshift(api.q('UPDATE users SET name=?,prompt=?,bio=?,explore=?,paused=?,handle=?,status=?,suspended_until=?,verified=?,plus_until=?,avatar=? WHERE id=?', next.name, next.prompt, next.bio, next.explore, next.paused, next.handle, next.status, next.suspended_until ?? null, next.verified ?? 0, next.plus_until ?? null, next.avatar ?? null, u.id));
+    todo.unshift(api.q('UPDATE users SET name=?,prompt=?,bio=?,explore=?,paused=?,named_only=?,handle=?,status=?,suspended_until=?,verified=?,plus_until=?,avatar=? WHERE id=?', next.name, next.prompt, next.bio, next.explore, next.paused, next.named_only ?? 0, next.handle, next.status, next.suspended_until ?? null, next.verified ?? 0, next.plus_until ?? null, next.avatar ?? null, u.id));
     try { await api.env.DB.batch(todo); } catch (e) { need(!/UNIQUE/.test(String(e?.message)), 409, 'handle_taken'); throw e; }
     if (u.avatar && !next.avatar) await dropPics(api.env, [u.avatar]);
   }
@@ -115,9 +116,9 @@ async function follows(api, u, side) {
 // What the person already shows on their own page. A private message is never returned by the dashboard:
 // the privacy page promises only its owner and its sender see it, unless someone reports it.
 async function published(api, u) {
-  const { results } = await api.q('SELECT id,body,reply,replied,pic,likes FROM messages WHERE uid=? AND reply_public=1 AND id<? ORDER BY id DESC LIMIT ?', u.id, before(api), PAGE + 1).all();
+  const { results } = await api.q('SELECT id,body,reply,replied,pic,voice,voice_secs,likes FROM messages WHERE uid=? AND reply_public=1 AND id<? ORDER BY id DESC LIMIT ?', u.id, before(api), PAGE + 1).all();
   const { rows, next } = cut(results, r => r.id);
-  return { next, items: await Promise.all(rows.map(async m => ({ id: m.id, at: m.replied, likes: m.likes, text: await api.keys.open(m.body, 'msg:' + u.id), reply: await api.keys.open(m.reply, 'reply:' + u.id), pic: m.pic ? api.url.origin + picUrl(m.pic) : null }))) };
+  return { next, items: await Promise.all(rows.map(async m => ({ id: m.id, at: m.replied, likes: m.likes, text: await api.keys.open(m.body, 'msg:' + u.id), reply: await api.keys.open(m.reply, 'reply:' + u.id), pic: m.pic ? api.url.origin + picUrl(m.pic) : null, ...heard(api, m) }))) };
 }
 
 async function bans(api) {

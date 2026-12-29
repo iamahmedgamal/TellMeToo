@@ -116,3 +116,8 @@ test('leaving takes all of it away', async () => {
   for (const table of ['held', 'reactions']) assert.equal(await db.prepare(`SELECT count(*) AS n FROM ${table}`).first('n'), 0);
   assert.equal(await db.prepare('SELECT count(*) AS n FROM invites WHERE by_uid=?').bind(id.mona).first('n'), 0);
 });
+test('staff can set named-only, and a voice reply reaches them as a link', async () => {
+  assert.equal((await desk('PATCH', '/users/' + id.omar, { namedOnly: true })).data.namedOnly, true); assert.equal((await omar('GET', '/api/me')).data.namedOnly, true);
+  await omar('POST', '/api/me/ask', { text: 'سؤال' }); const a = await answer(omar); await db.prepare("UPDATE messages SET voice='AAAAAAAAAAAAAAAAAAAAAA',voice_secs=7 WHERE id=?").bind(a).run();
+  for (const path of ['/answers', `/users/${id.omar}/published`]) { const x = (await desk('GET', path)).data.items.find(i => i.id === a); assert.match(x.voice, /^http.*\/api\/voice\/A+$/); assert.equal(x.secs, 7); }
+});

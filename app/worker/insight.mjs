@@ -1,5 +1,6 @@
 import { deviceName, trace } from './sender.mjs';
 import { picUrl } from './pics.mjs';
+import { voiceUrl } from './voices.mjs';
 // How the app is used: what is counted as people use it, and what the dashboard reads back.
 const HOUR = 3600, DAY = 86400;
 const now = () => Math.floor(Date.now() / 1000);
@@ -56,10 +57,11 @@ export const messageTotals = api => kept(api, 'totals', 600, async () =>
 export const face = (api, u) => ({ id: u.uid ?? u.id, handle: u.handle, name: u.name, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: !!u.verified, plus: u.plus_until > now() });
 const FACE = 'u.handle,u.name,u.avatar,u.verified,u.plus_until';
 // Only answers their owner has published. A private message never leaves through here.
-const answer = async (api, m) => ({ id: m.id, at: m.replied, likes: m.likes, text: await api.keys.open(m.body, 'msg:' + m.uid), reply: await api.keys.open(m.reply, 'reply:' + m.uid), pic: m.pic ? api.url.origin + picUrl(m.pic) : null, by: face(api, m) });
+export const heard = (api, m) => (m.voice ? { voice: api.url.origin + voiceUrl(m.voice), secs: m.voice_secs } : {});
+const answer = async (api, m) => ({ id: m.id, at: m.replied, likes: m.likes, text: await api.keys.open(m.body, 'msg:' + m.uid), reply: await api.keys.open(m.reply, 'reply:' + m.uid), pic: m.pic ? api.url.origin + picUrl(m.pic) : null, ...heard(api, m), by: face(api, m) });
 export async function answers(api, { sort, pics, cursor, size = 30 }) {
   const top = sort === 'top', at = Number(cursor) || (top ? 0 : Number.MAX_SAFE_INTEGER);
-  const { results } = await api.q(`SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.likes,${FACE} FROM messages m JOIN users u ON u.id=m.uid AND u.status='active'
+  const { results } = await api.q(`SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.voice,m.voice_secs,m.likes,${FACE} FROM messages m JOIN users u ON u.id=m.uid AND u.status='active'
     WHERE m.reply_public=1 AND m.replied${top ? '>?2' : '<?1'} ${pics ? 'AND m.pic IS NOT NULL' : ''} AND ?1=?1 AND ?2=?2 ORDER BY ${top ? 'm.likes DESC,' : ''}m.replied DESC LIMIT ?3 ${top ? 'OFFSET ?1' : ''}`, at, now() - 30 * DAY, size + 1).all();
   const rows = results.slice(0, size);
   return { items: await Promise.all(rows.map(m => answer(api, m))), next: results.length <= size ? null : top ? at + size : rows.at(-1).replied };
