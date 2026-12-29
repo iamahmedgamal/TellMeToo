@@ -1,4 +1,6 @@
-import { send, sent, takeBack } from './notices.mjs';
+import { cancel, send, sent, takeBack } from './notices.mjs';
+import * as held from './held.mjs';
+import { usage } from './usage.mjs';
 import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
 import { drop as dropPics, picUrl } from './pics.mjs';
@@ -13,6 +15,7 @@ const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, q
   explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500, voice: true, voiceSeconds: 30,
   // An ad can bring back a missed day only once the app has ads, so that starts closed.
   streak: true, streakAds: false, streakMaxDays: 3, plusFreezes: 2,
+  holdFlagged: true, badges: true, visitors: true, reactions: true, invites: true, inviteFreezes: 1, invitePlusDays: 0,
   // Limits only the server knows: refused messages in a day, and different reporters in a month, before a sender is paused.
   autoStrikes: 5, autoReporters: 3, sendsPerDay: 60 };
 const saved = new WeakMap();
@@ -127,8 +130,8 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
-  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
   if ('headline' in b) put.headline = b.headline === null ? null : { ar: line(b.headline?.ar, 60, 'bad_headline'), en: line(b.headline?.en, 60, 'bad_headline') };
   if ('notice' in b) put.notice = b.notice === null ? null : { ar: line(b.notice?.ar, 200, 'bad_notice'), en: line(b.notice?.en, 200, 'bad_notice') };
@@ -177,6 +180,8 @@ export async function desk(api, m, p, kit) {
     if (p === '/desk/bans') return bans(api);
     if (p === '/desk/questions') return questions.bank(api, need);
     if (p === '/desk/notices') return sent(api);
+    if (p === '/desk/held') return held.list(api);
+    if (p === '/desk/usage') return usage(api);
     if (p === '/desk/settings') return settings(api.env, true);
     if (p === '/desk/daily') return daily(api, need);
     if (p === '/desk/log') {
@@ -188,6 +193,8 @@ export async function desk(api, m, p, kit) {
   if (m === 'POST' && p === '/desk/questions') return questions.add(api, await api.body(), kit, log);
   if ((x = p.match(/^\/desk\/questions\/(\d+)$/)) && m === 'PATCH') return questions.change(api, Number(x[1]), await api.body(), kit, log);
   if (x && m === 'DELETE') return questions.remove(api, Number(x[1]), need, log);
+  if (m === 'POST' && (x = p.match(/^\/desk\/held\/(\d+)$/))) return held.decide(api, Number(x[1]), await api.body(), kit, log);
+  if (m === 'DELETE' && (x = p.match(/^\/desk\/planned\/(\d+)$/))) return cancel(api, Number(x[1]), need, log);
   if (m === 'POST' && p === '/desk/notices') return send(api, await api.body(), kit, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notices\/(\d+)$/))) return takeBack(api, Number(x[1]), need, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notes\/(\d+)$/))) { const gone = await api.q('DELETE FROM notes WHERE id=?', Number(x[1])).run(); need(gone.meta.changes, 404, 'not_found'); return { ok: true }; }

@@ -22,7 +22,7 @@ export function sawOwner(api, u, session, seenAt) {
 }
 export function sawVisit(api, uid) {
   if (/bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram/i.test(api.req.headers.get('User-Agent') || '')) return;
-  later(api, () => api.q('INSERT INTO visits VALUES(?,?,1) ON CONFLICT(day,uid) DO UPDATE SET n=n+1', dayOf(), uid).run());
+  later(api, () => api.q('INSERT INTO visits(day,uid,n) VALUES(?,?,1) ON CONFLICT(day,uid) DO UPDATE SET n=n+1', dayOf(), uid).run());
 }
 export function sawMessage(api) {
   const { device, country } = trace(api.req);
@@ -43,7 +43,7 @@ export const cleanup = (run, t) => [
   run('DELETE FROM owner_devices WHERE at<?', t - 180 * DAY), run('DELETE FROM desk_cache WHERE at<?', t - DAY),
 ];
 
-async function kept(api, key, seconds, work) {
+export async function kept(api, key, seconds, work) {
   const had = await api.q('SELECT at,value FROM desk_cache WHERE key=?', key).first();
   if (had && now() - had.at < seconds) return JSON.parse(had.value);
   const value = { ...await work(), at: now() };
