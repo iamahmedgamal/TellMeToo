@@ -18,7 +18,8 @@ async function whereabouts(api, uid) {
   return { box: await api.keys.seal(JSON.stringify({ ip, city, isp }), 'owner-trace:' + uid), country, app: said(api, 'X-App'), model: said(api, 'X-Phone') };
 }
 export function sawOwner(api, u, session, seenAt) {
-  if (seenAt > now() - HOUR) return;
+  // The Android app looks for news by itself every quarter of an hour. That is not a person opening it.
+  if (seenAt > now() - HOUR || api.req.headers.get('X-Background')) return;
   later(api, async () => { const w = await whereabouts(api, u.id); return api.env.DB.batch([api.q('UPDATE users SET seen=? WHERE id=?', now(), u.id), api.q('UPDATE sessions SET seen=?,trace=?,country=?,app=coalesce(?,app),model=coalesce(?,model) WHERE hash=?', now(), w.box, w.country, w.app, w.model, session), api.q('INSERT OR IGNORE INTO active VALUES(?,?)', dayOf(), u.id)]); });
 }
 export function sawVisit(api, uid) {

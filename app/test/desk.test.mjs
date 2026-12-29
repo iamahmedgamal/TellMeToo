@@ -262,6 +262,8 @@ test('the overview, a person’s activity, devices, notes and warnings', async (
 
 test('app settings: features, words, colours and limits', async () => {
   const token = await staff('staff-1'), save = b => desk('PATCH', '/api/desk/settings', token, b), g = browser(mf, '20.10.0.1');
+  // An app signed in with this version, so asking for it locks nobody out.
+  const app = browser(mf, '20.10.0.2'); assert.equal((await app('POST', '/api/signup', { idToken: await idToken('google-v3'), handle: 'version3', name: 'v', birthYear: 1990, terms: true, client: 'android' }, { 'X-App': '3 1.2' })).status, 200);
   await save({ likes: false, headline: { ar: 'اسأل', en: 'Ask' }, themes: ['blue', 'yellow'], minAndroid: 3, maxMessage: 200, autoStrikes: 7 });
   const c = (await g('GET', '/api/config')).data;
   assert.deepEqual([c.likes, c.headline.en, c.themes, c.minAndroid, c.maxMessage, c.autoStrikes], [false, 'Ask', ['yellow', 'blue'], 3, 200, undefined]);

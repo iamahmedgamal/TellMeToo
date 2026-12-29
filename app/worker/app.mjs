@@ -8,6 +8,8 @@ import * as streak from './streak.mjs';
 import * as notices from './notices.mjs';
 import * as held from './held.mjs';
 import * as support from './support.mjs';
+import * as crashes from './crashes.mjs';
+import * as team from './team.mjs';
 import * as polls from './polls.mjs';
 import * as extras from './extras.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
@@ -76,6 +78,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
   // The free plan's cron slots are taken, so the clean-up also runs at most once an hour from ordinary requests.
   let cleaned = now(), looked = 0;
 
+  const listed = v => (v || '').split(',').map(s => s.trim()).filter(Boolean);
   class Api {
     constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [], pushFetcher }); this.secure = this.url.protocol === 'https:'; }
     q(sql, ...p) { return this.env.DB.prepare(sql).bind(...p); }
@@ -484,18 +487,20 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const token = (this.req.headers.get('Authorization') || '').match(/^Bearer ([\w.-]+)$/)?.[1]; need(token, 401, 'sign_in');
       let who; try { who = await deskVerifier(this.env)(token); } catch (e) { throw new Fail(e.code === 'keys-unavailable' ? 503 : 401, e.code === 'keys-unavailable' ? 'try_later' : 'sign_in'); }
       // By account number, or by an address the sign-in provider has verified.
-      const listed = v => (v || '').split(',').map(s => s.trim()).filter(Boolean);
-      need(listed(this.env.DESK_UIDS).includes(who.uid) || (who.email && listed(this.env.DESK_EMAILS).includes(who.email.toLowerCase())), 403, 'not_staff'); this.staffId = who.uid;
+      this.staffId = who.uid; if (listed(this.env.DESK_UIDS).includes(who.uid) || (who.email && listed(this.env.DESK_EMAILS).includes(who.email.toLowerCase()))) return;
+      // Everyone else has only the parts an owner gave them. `can` is missing for owners.
+      const mod = await team.moderator(this, who); need(mod, 403, 'not_staff'); this.can = mod.can; this.staffName = mod.name;
     }
     async summary() {
       // The queue and the switches are always fresh. Counting every message reads the whole table, so that number is kept for a while.
-      const t = now(), [a, r, stops, wait, asks] = await this.env.DB.batch([
+      const t = now(), [a, r, stops, wait, asks, broken] = await this.env.DB.batch([
         this.q("SELECT count(*) AS total, coalesce(sum(status='suspended'),0) AS suspended, coalesce(sum(created>?),0) AS week FROM users", t - 7 * DAY),
         this.q("SELECT count(*) AS open, min(created) AS oldest, coalesce(sum(reason='minor'),0) AS minor FROM reports WHERE status='open'"),
-        this.q('SELECT count(*) AS n FROM bans WHERE until>? AND note IS NOT NULL', t), held.counts(this), support.counts(this),
+        this.q('SELECT count(*) AS n FROM bans WHERE until>? AND note IS NOT NULL', t), held.counts(this), support.counts(this), crashes.counts(this),
       ]);
+      if (this.can) return { me: { name: this.staffName, can: this.can }, at: t, ...(this.can.includes('safety') ? { reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, held: wait.results[0] } : {}), ...(this.can.includes('support') ? { support: asks.results[0] } : {}), ...(this.can.includes('app') ? { crashes: broken.results[0] } : {}) };
       const { at: counted, ...messages } = await messageTotals(this), { signups, sending, pictures } = await settings(this.env, true);
-      return { accounts: a.results[0], messages, reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, held: wait.results[0], support: asks.results[0], paused: stops.results[0].n, switches: { signups, sending, pictures },
+      return { accounts: a.results[0], messages, reports: { ...r.results[0], oldest: r.results[0].oldest ?? null }, held: wait.results[0], support: asks.results[0], crashes: broken.results[0], me: { can: null }, paused: stops.results[0].n, switches: { signups, sending, pictures },
         // The free plan holds 500 MB in each database, and a full one stops the app, so staff see how full they are.
         space: { limit: 500e6, data: r.meta.size_after, pictures: (await this.env.PICS.prepare('SELECT 1').all()).meta.size_after }, at: t };
     }
@@ -517,8 +522,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions , polls };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, updateText } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, updateText };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -534,15 +539,16 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (m === 'GET' && (x = p.match(/^\/polls\/(\d+)$/))) return polls.one(this, x[1], await this.viewer(), need);
       if (m === 'POST' && (x = p.match(/^\/answers\/(\d+)\/report$/))) return this.reportAnswer(x[1], await this.body());
       if (p.startsWith('/desk/')) {
-        await this.staff();
+        await this.staff(); need(team.allowed(this, m, p), 403, 'not_allowed');
         if (m === 'GET' && p === '/desk/summary') return this.summary();
         if (m === 'GET' && p === '/desk/reports') return this.deskReports();
         if (m === 'POST' && (x = p.match(/^\/desk\/reports\/(\d+)$/))) return this.close(x[1], await this.body());
-        return desk(this, m, p, { need, line, cleanHandle, ban, notify: uid => this.ctx?.waitUntil?.(notify(this.env, uid, 'https://' + (this.env.PUBLIC_HOST || this.url.host), pushFetcher)) });
+        return desk(this, m, p, { need, line, cleanHandle, ban, isOwner: email => listed(this.env.DESK_EMAILS).includes(email), notify: uid => this.ctx?.waitUntil?.(notify(this.env, uid, 'https://' + (this.env.PUBLIC_HOST || this.url.host), pushFetcher)) });
       }
       if (m === 'POST' && p === '/voices') { const u = await this.user(); return uploadVoice(this, u, await settings(this.env), { need, now, DAY, randomToken }); }
       if (m === 'POST' && (x = p.match(/^\/pics\/(avatar|reply)$/))) { const u = await this.user(); need((await settings(this.env)).pictures, 403, 'pictures_closed'); return upload(this, u, x[1], { need, now, DAY, randomToken }); }
       const b = m === 'GET' ? {} : await this.body();
+      if (m === 'POST' && p === '/crash') return crashes.report(this, b, need);
       if (m === 'POST' && p === '/login') return this.login(b);
       if (m === 'POST' && p === '/signup') return this.signup(b);
       if (m === 'POST' && (x = p.match(/^\/p\/([\w.]+)$/))) return this.send(x[1], b);
@@ -673,7 +679,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         run("DELETE FROM reports WHERE status='closed' AND closed<?", t - 90 * DAY),
         run('UPDATE messages SET trace=NULL WHERE trace IS NOT NULL AND created<?', t - 90 * DAY), run('DELETE FROM bans WHERE until<?', t),
         run('DELETE FROM desk_log WHERE at<?', t - 365 * DAY),
-        ...cleanup(run, t), ...extras.cleanup(run, t), ...held.overdue(run, t), ...support.cleanup(run, t),
+        ...cleanup(run, t), ...extras.cleanup(run, t), ...held.overdue(run, t), ...support.cleanup(run, t), ...crashes.cleanup(run, t),
         run("DELETE FROM messages WHERE box='filtered' AND created<?", t - 30 * DAY),
         // Likes left behind by messages removed in other ways (blocks, reports, unsend).
         run('DELETE FROM likes WHERE mid IN (SELECT l.mid FROM likes l LEFT JOIN messages m ON m.id=l.mid WHERE m.id IS NULL LIMIT 500)'),
