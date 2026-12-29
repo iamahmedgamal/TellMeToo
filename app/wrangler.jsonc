@@ -1,6 +1,6 @@
 {
-  // Free plan only. Fill the <...> values at deploy time; secrets go in with
-  // `wrangler secret put` (APP_KEY, VAPID_PRIVATE) and never in this file.
+  // Free plan only. The Firebase values are the staging project's public web config.
+  // Secrets go in with `wrangler secret put` (APP_KEY, VAPID_PRIVATE) and never in this file.
   "name": "tellmetoo",
   "main": "worker/index.mjs",
   "compatibility_date": "2026-12-01",
@@ -13,11 +13,11 @@
     "html_handling": "none",
     "run_worker_first": ["/*", "!/assets/*"]
   },
-  "d1_databases": [{ "binding": "DB", "database_name": "tellmetoo", "database_id": "<D1_ID>", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "tellmetoo", "database_id": "f76ed4d9-082f-4d29-a1f9-efa06c314acb", "migrations_dir": "migrations" }],
   "vars": {
-    "FIREBASE_PROJECT_ID": "<PROJECT>",
-    "FIREBASE_API_KEY": "<WEB_API_KEY>",
-    "FIREBASE_APP_ID": "<WEB_APP_ID>",
+    "FIREBASE_PROJECT_ID": "qna-social-staging",
+    "FIREBASE_API_KEY": "AIzaSyBnzKDYm68JJnGCXwO1GKeuFoESBfTh0Q8",
+    "FIREBASE_APP_ID": "1:366345330437:web:13ab61c30410ff5e04e16c",
     "VAPID_PUBLIC": "",
     "ADMIN_HANDLES": "",
     // The project dashboard at ijimmy.pages.dev/tellmetoo: its Firebase project, the staff UIDs it may use (empty = closed), and its address.
