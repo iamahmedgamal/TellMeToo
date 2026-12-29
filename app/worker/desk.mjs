@@ -5,6 +5,7 @@ import { activity, answers, devices, face, overview } from './insight.mjs';
 const DAY = 86400, PAGE = 50;
 const now = () => Math.floor(Date.now() / 1000);
 
+// Features staff can switch off, texts they can set, and limits. Every client reads these from /api/config.
 const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, question: null, blockWords: [], filterWords: [],
   explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500,
   // Limits only the server knows: refused messages in a day, and different reporters in a month, before a sender is paused.

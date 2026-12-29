@@ -52,7 +52,7 @@ const FACE = 'u.handle,u.name,u.avatar,u.verified,u.plus_until';
 const answer = async (api, m) => ({ id: m.id, at: m.replied, likes: m.likes, text: await api.keys.open(m.body, 'msg:' + m.uid), reply: await api.keys.open(m.reply, 'reply:' + m.uid), pic: m.pic ? api.url.origin + picUrl(m.pic) : null, by: face(api, m) });
 export async function answers(api, { sort, pics, cursor, size = 30 }) {
   const top = sort === 'top', at = Number(cursor) || (top ? 0 : Number.MAX_SAFE_INTEGER);
-  const { results } = await api.q(`SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.likes,${FACE} FROM messages m JOIN users u ON u.id=m.uid
+  const { results } = await api.q(`SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.likes,${FACE} FROM messages m JOIN users u ON u.id=m.uid AND u.status='active'
     WHERE m.reply_public=1 AND m.replied${top ? '>?2' : '<?1'} ${pics ? 'AND m.pic IS NOT NULL' : ''} AND ?1=?1 AND ?2=?2 ORDER BY ${top ? 'm.likes DESC,' : ''}m.replied DESC LIMIT ?3 ${top ? 'OFFSET ?1' : ''}`, at, now() - 30 * DAY, size + 1).all();
   const rows = results.slice(0, size);
   return { items: await Promise.all(rows.map(m => answer(api, m))), next: results.length <= size ? null : top ? at + size : rows.at(-1).replied };
