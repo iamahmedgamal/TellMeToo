@@ -208,6 +208,9 @@ export function Warning({ me, setMe }) {
 // --- Activity: what happened around your answers. Counts only: likes and follows stay as private as followers. ---
 export function Activity({ me, setMe }) {
   const [list, setList] = useState(), [error, setError] = useState('');
+  const [news, setNews] = useState([]);
+  // Notices from the TellMeToo team, newest first; opening Activity marks them read.
+  useEffect(() => { api('GET', '/notices').then(r => { setNews(r.items || []); if (r.items?.[0]) api('POST', '/notices/seen', { id: r.items[0].id }).catch(() => {}); }, () => {}); }, []);
   useEffect(() => { api('GET', '/activity').then(r => { setList(r.items); if (me.activity) api('POST', '/activity/seen', {}).then(() => setMe({ ...me, activity: 0 }), () => {}); }, e => setError(why(e))); }, []);
   const line = i => i.kind === 'follow'
     ? (i.n === 1 ? T('حد جديد بدأ يتابعك', 'Someone new followed you') : T(`${n(i.n)} ناس جداد بدأوا يتابعوك`, `${n(i.n)} new people followed you`))
@@ -215,6 +218,8 @@ export function Activity({ me, setMe }) {
   return <Page title={T('النشاط', 'Activity')}>
     {error && <Err>{error}</Err>}
     {!list && !error && <Loading n={2} />}
+    {news.length > 0 && <ul className="news">{news.slice(0, 5).map(x => <li key={x.id} className={x.seen ? '' : 'new'}><p className="when">{T('من فريق TellMeToo', 'From the TellMeToo team')} · {ago(x.at)}</p>
+      {x.title && <p className="strong" dir="auto">{x.title}</p>}<p dir="auto">{x.text}</p>{x.link && <A to={x.link} className="text" onClick={() => api('POST', '/notices/opened', { id: x.id }).catch(() => {})}>{T('افتح', 'Open')}</A>}</li>)}</ul>}
     {list && !list.length && <div className="empty"><Art kind="activity" /><p className="strong">{T('لسه مفيش جديد.', 'Nothing new yet.')}</p><p className="fine">{T('لما حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.', 'When someone likes your answers or follows you, it shows here. Nobody sees who liked or who follows.')}</p>
       <A to="/" className="btn line">{T('رد على رسايلك', 'Answer your messages')}</A></div>}
     {list?.length > 0 && <ul className="activity">{list.map(i => <li key={i.kind + i.at + (i.id || '')} className={i.new ? 'new' : ''}>

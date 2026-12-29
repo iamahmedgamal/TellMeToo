@@ -76,7 +76,13 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
         Section {
             Toggle(t("استقبال رسايل جديدة", "Accept new messages"), !me.paused) { save("paused" to !it) }
             Toggle(t("إشعار لما توصل رسالة", "Notify me about new messages"), notify) { toggleNotify(it) }
-            if (notify) Text(t("التطبيق بيبص على رسايلك كل ربع ساعة تقريبًا.", "The app checks for messages about every 15 minutes."), style = fine, color = l.soft)
+            if (notify) {
+                var act by remember { mutableStateOf(Checker.activityOn) }
+                var news by remember { mutableStateOf(Checker.newsOn) }
+                Toggle(t("لايكات ومتابعين جداد", "New likes and followers"), act) { Checker.setActivity(it); act = it }
+                Toggle(t("أخبار وإعلانات من TellMeToo", "News and announcements from TellMeToo"), news) { Checker.setNews(it); news = it }
+                Text(t("التطبيق بيبص على الجديد كل ربع ساعة تقريبًا. محتوى رسايلك عمره ما بيظهر في الإشعار.", "The app checks about every 15 minutes. What a message says never shows in the notification."), style = fine, color = l.soft)
+            }
         }
         Section {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

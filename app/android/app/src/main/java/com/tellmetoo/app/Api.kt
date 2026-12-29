@@ -19,7 +19,7 @@ data class Me(
     val handle: String, val name: String, val prompt: String, val theme: String,
     val paused: Boolean, val hiddenWords: List<String>, val unread: Int, val admin: Boolean, val followers: Int = 0,
     val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false,
-    val bio: String = "", val following: Int = 0, val answers: Int = 0, val likes: Int = 0, val warning: JSONObject? = null, val activity: Int = 0,
+    val bio: String = "", val following: Int = 0, val answers: Int = 0, val likes: Int = 0, val warning: JSONObject? = null, val activity: Int = 0, val notices: Int = 0,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val who get() = Person(handle, name, avatar, verified, plus)
@@ -30,7 +30,7 @@ data class Me(
             j.getString("handle"), j.getString("name"), j.optString("prompt"), j.optString("theme", "yellow"),
             j.optBoolean("paused"), j.optJSONArray("hiddenWords").strings(), j.optInt("unread"), j.optBoolean("admin"), j.optInt("followers"),
             j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus"),
-            j.optString("bio"), j.optInt("following"), j.optInt("answers"), j.optInt("likes"), j.optJSONObject("warning"), j.optInt("activity"),
+            j.optString("bio"), j.optInt("following"), j.optInt("answers"), j.optInt("likes"), j.optJSONObject("warning"), j.optInt("activity"), j.optInt("notices"),
         )
     }
 }

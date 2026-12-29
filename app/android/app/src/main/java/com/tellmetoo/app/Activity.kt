@@ -49,7 +49,7 @@ private val FOLLOWER = icon("M12 3.5a4 4 0 1 1 0 8a4 4 0 0 1 0-8zM4.5 20.5c0-4.2
 private val LOVE = icon("M12 20.3s-7.6-4.7-9.4-9.4C1.4 7.7 3.5 4.4 6.9 4.4c2.1 0 3.7 1.2 5.1 3.1 1.4-1.9 3-3.1 5.1-3.1 3.4 0 5.5 3.3 4.3 6.5-1.8 4.7-9.4 9.4-9.4 9.4z")
 
 /** Opened from a shared link: tellmetoo.pages.dev/a/123 lands on that answer. */
-object Links { var answer by mutableStateOf<Long?>(null) }
+object Links { var answer by mutableStateOf<Long?>(null); var place by mutableStateOf<String?>(null) }
 
 /** A little vibration where something is confirmed, such as a like. */
 @Composable
@@ -198,6 +198,9 @@ fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onBack
     val l = look
     var list by remember { mutableStateOf<List<Happening>?>(null) }
     var error by remember { mutableStateOf("") }
+    var news by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+    // Notices from the TellMeToo team, newest first; opening Activity marks them read.
+    LaunchedEffect(Unit) { runCatching { news = Api.call("GET", "/notices").optJSONArray("items").objects().take(5); news.firstOrNull()?.let { Api.call("POST", "/notices/seen", org.json.JSONObject().put("id", it.getLong("id"))) } } }
     LaunchedEffect(Unit) {
         try { list = Api.activity(); if (me.activity > 0) { runCatching { Api.seen() }; setMe(me.copy(activity = 0)) } } catch (e: Fail) { error = why(e) }
     }
@@ -206,6 +209,13 @@ fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onBack
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(t("النشاط", "Activity"), style = big.copy(fontSize = 34.sp, lineHeight = 40.sp), color = if (l.dark) l.c else l.ink, modifier = Modifier.weight(1f))
                 Link(t("رجوع", "Back"), onBack)
+            }
+            news.forEach { n ->
+                Column(Modifier.padding(horizontal = 22.dp, vertical = 6.dp).fillMaxWidth().clip(PaperShape(18.dp)).background(l.c).border(2.dp, Color.Black, PaperShape(18.dp)).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 20.dp)) {
+                    Text(t("من فريق TellMeToo", "From the TellMeToo team") + " · " + ago(n.getLong("at")), style = fine, color = Color.Black)
+                    n.str("title")?.let { Text(it, style = strong, color = Color.Black) }
+                    Text(n.optString("text"), color = Color.Black)
+                }
             }
             if (error.isNotEmpty()) Column(Modifier.padding(horizontal = 22.dp)) { Err(error) }
             if (list == null && error.isEmpty()) Ghosts(2)

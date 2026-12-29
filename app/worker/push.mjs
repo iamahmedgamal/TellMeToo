@@ -24,3 +24,10 @@ export async function notify(env, uid, origin, fetcher = fetch) {
     } catch { /* the message is already in the inbox; a missed push is not an error */ }
   }));
 }
+
+// A notice from the team (sent from the dashboard). For one person it wakes their browsers the same way a message does;
+// for everyone nothing is sent from here, because a free Worker may make only 50 outside requests per call:
+// the Android app checks for notices on its own every 15 minutes, and the website shows them in Activity.
+export async function announce(env, notice, fetcher = fetch) {
+  try { if (notice?.uid) await notify(env, notice.uid, 'https://' + (env.PUBLIC_HOST || 'tellmetoo.pages.dev'), fetcher); } catch { /* never throws: the notice is already saved */ }
+}

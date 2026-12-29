@@ -36,7 +36,13 @@ class MainActivity : ComponentActivity() {
         setContent { Root() }
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); opened(intent) }
-    private fun opened(intent: Intent?) { intent?.data?.path?.let { Regex("^/a/(\\d+)/?$").find(it) }?.let { Links.answer = it.groupValues[1].toLong() } }
+    // Shared links and notifications open the right place: an answer, Activity, Explore or someone's page.
+    private fun opened(intent: Intent?) {
+        val path = intent?.data?.path ?: return
+        Regex("^/a/(\\d+)/?$").find(path)?.let { Links.answer = it.groupValues[1].toLong(); return }
+        when (path.trimEnd('/')) { "/activity" -> Links.place = "activity"; "/explore" -> Links.place = "explore"; "/feed" -> Links.place = "home"; "", "/" -> {}
+            else -> Regex("^/([a-z0-9][a-z0-9_.]{1,22}[a-z0-9])$").find(path.trimEnd('/').lowercase())?.let { Links.place = "@" + it.groupValues[1] } }
+    }
 }
 
 fun openSite(context: android.content.Context, path: String) =

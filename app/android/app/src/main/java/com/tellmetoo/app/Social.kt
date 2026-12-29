@@ -85,6 +85,10 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
     var activity by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf(Links.answer) }
     LaunchedEffect(Links.answer) { Links.answer?.let { answer = it; Links.answer = null } }
+    LaunchedEffect(Links.place) {
+        when (val x = Links.place) { null -> {}; "activity" -> activity = true; "explore" -> tab = Tab.Explore; "home" -> tab = Tab.Home; else -> if (x.startsWith("@")) people = people + x.drop(1) }
+        Links.place = null
+    }
     val open: (String) -> Unit = { h -> answer = null; activity = false; if (h == me.handle) { people = emptyList(); tab = Tab.Profile } else people = people + h }
     val bell: () -> Unit = { activity = true }
     val tabs = Tab.entries.filter { (it != Tab.Explore || Api.on("explore")) && (it != Tab.Home || Api.on("follows")) }
