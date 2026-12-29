@@ -1,7 +1,8 @@
 package com.tellmetoo.app
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
@@ -45,16 +46,26 @@ class Screens {
     private fun shot(name: String) {
         rule.waitForIdle()
         shots.mkdirs()
-        rule.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, File(shots, "$name.png").outputStream())
+        // Draws every window (the app, and a bottom sheet above it) in place, as the screen shows them.
+        val g = Class.forName("android.view.WindowManagerGlobal")
+        @Suppress("UNCHECKED_CAST")
+        val views = g.getDeclaredField("mViews").apply { isAccessible = true }.get(g.getMethod("getInstance").invoke(null)) as List<View>
+        val first = views.first()
+        val bmp = Bitmap.createBitmap(first.width, first.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        rule.runOnIdle {
+            views.forEach { v -> val at = IntArray(2); v.getLocationOnScreen(at); canvas.save(); canvas.translate(at[0].toFloat(), at[1].toFloat()); v.draw(canvas); canvas.restore() }
+        }
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, File(shots, "$name.png").outputStream())
     }
 
     @Test fun start() { open(false); waitFor("كمّل بحساب جوجل"); shot("1-start") }
-    @Test fun inbox() { open(true); waitFor("يا حمار"); shot("2-inbox") }
+    @Test fun inbox() { open(true); waitFor("المدرج"); shot("2-inbox") }
     @Test fun message() { open(true); waitFor("المدرج"); rule.onNodeWithText("المدرج", substring = true).performClick(); waitFor("انشر الرد"); shot("3-message") }
     @Test fun replied() { open(true); waitFor("شعر"); rule.onNodeWithText("شعر", substring = true).performClick(); waitFor("عدّل الرد"); shot("4-replied") }
     @Test fun settings() { open(true); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
-    @Test fun dark() { open(true, "dark"); waitFor("يا حمار"); shot("6-inbox-dark") }
-    @Test fun english() { open(true, ar = false); waitFor("Your messages"); shot("7-inbox-english") }
+    @Test fun dark() { open(true, "dark"); waitFor("المدرج"); shot("6-inbox-dark") }
+    @Test fun english() { open(true, ar = false); waitFor("المدرج"); shot("7-inbox-english") }
     @Test fun story() {
         val c = ApplicationProvider.getApplicationContext<android.content.Context>()
         shots.mkdirs()
