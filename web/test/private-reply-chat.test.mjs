@@ -59,3 +59,22 @@ test('client content safety pre-screen catches sexual/harmful AR+EN and passes c
   assert.equal(checkMessageSafety('عايز نودز').severity, 'high');
   assert.equal(checkMessageSafety('send nudes').safe, false);
 });
+
+test('lab Notifications Center and Inbox Favorites preserve privacy and toggle cleanly', async () => {
+  const lab = createLab();
+  lab.signIn({ eighteen: true, role: 'member' });
+
+  const n1 = await lab.request('GET', '/v1/notifications');
+  assert.ok(n1.unreadCount >= 1);
+  assert.ok(n1.items.every(item => !item.sender && !item.followerUsername));
+
+  const read = await lab.request('POST', '/v1/notifications/read', {}, 'k-notif-read');
+  assert.equal(read.ok, true);
+  assert.equal(read.unreadCount, 0);
+
+  const fav = await lab.request('POST', '/v1/questions/in-1/favorite', { favorited: true }, 'k-fav-1');
+  assert.equal(fav.favorited, true);
+  const inbox = await lab.request('GET', '/v1/inbox');
+  assert.equal(inbox.items.find(q => q.id === 'in-1').favorited, true);
+});
+

@@ -222,6 +222,24 @@ export default function RandomChat({ phrase, req, online }) {
             )}
           </div>
 
+          <div className="icebreaker-row" aria-label={phrase('اقتراحات لفتح الكلام', 'Icebreakers')}>
+            {[
+              ['أحلى حاجة حصلتلك الأسبوع ده؟', 'Best thing that happened this week?'],
+              ['ترشحلي فيلم أو كتاب حلو؟', 'Any movie or book recommendation?'],
+              ['لو تسافر أي بلد بكرة تروح فين؟', 'If you could travel anywhere tomorrow?'],
+            ].map(([a, b]) => (
+              <button
+                key={b}
+                type="button"
+                className="icebreaker-chip"
+                disabled={busy || !online}
+                onClick={() => setDraft(phrase(a, b))}
+              >
+                {phrase(a, b)}
+              </button>
+            ))}
+          </div>
+
           <form className="chat-composer" onSubmit={send}>
             <input
               dir="auto"
