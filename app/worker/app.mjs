@@ -3,6 +3,7 @@ import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
 import { notify, validEndpoint } from './push.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
+import * as notices from './notices.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
 import { cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
 import { about, ban, manyReports, pauseNetwork, stopped, strike, trace } from './sender.mjs';
@@ -68,7 +69,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
   let cleaned = now();
 
   class Api {
-    constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [] }); this.secure = this.url.protocol === 'https:'; }
+    constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [], pushFetcher }); this.secure = this.url.protocol === 'https:'; }
     q(sql, ...p) { return this.env.DB.prepare(sql).bind(...p); }
     async body() {
       need((this.req.headers.get('Content-Type') || '').startsWith('application/json'), 415, 'json_only');
@@ -111,7 +112,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const [followers, following] = await Promise.all(['followee', 'follower'].map(c => this.q(`SELECT count(*) AS n FROM follows WHERE ${c}=?`, u.id).first('n')));
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
-        answers: s.answers, likes: s.likes, activity: await this.fresh(u), admin: u.admin || undefined };
+        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), admin: u.admin || undefined };
     }
     // How much happened since the owner last looked: likes from others and new followers, up to 99.
     async fresh(u) {
@@ -181,7 +182,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q('DELETE FROM follows WHERE follower=?1 OR followee=?1', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
         this.q('DELETE FROM likes WHERE uid=?1 OR mid IN (SELECT id FROM messages WHERE uid=?1)', u.id),
-        ...forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
+        ...forget(this, u.id), ...notices.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
       await dropAll(this.env, u.id);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
@@ -516,6 +517,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if ((x = p.match(/^\/answers\/(\d+)\/like$/)) && (m === 'POST' || m === 'DELETE')) return this.like(u, x[1], m === 'POST');
       if (m === 'GET' && p === '/feed') return this.feed(u);
       if (m === 'GET' && p === '/activity') return this.activity(u);
+      if (m === 'GET' && p === '/notices') return notices.list(this, u);
+      if (m === 'POST' && p === '/notices/seen') return notices.saw(this, u, b.id, need);
+      if (m === 'POST' && p === '/notices/opened') return notices.opened(this, u, b.id, need);
       if (m === 'POST' && p === '/activity/seen') { await this.q('UPDATE users SET activity_seen=? WHERE id=?', now(), u.id).run(); return { ok: true }; }
       if ((x = p.match(/^\/answers\/(\d+)\/pin$/)) && (m === 'POST' || m === 'DELETE')) return this.pin(u, x[1], m === 'POST');
       if (m === 'GET' && p === '/messages') return this.inbox(u);

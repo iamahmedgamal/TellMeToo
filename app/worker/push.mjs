@@ -24,3 +24,6 @@ export async function notify(env, uid, origin, fetcher = fetch) {
     } catch { /* the message is already in the inbox; a missed push is not an error */ }
   }));
 }
+
+// The phone push for a notification written in the dashboard. Not sent yet: until it is, people find it inside the app.
+export async function announce() {}

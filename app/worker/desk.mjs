@@ -1,3 +1,4 @@
+import { send, sent, takeBack } from './notices.mjs';
 import { drop as dropPics, picUrl } from './pics.mjs';
 import { activity, answers, devices, face, overview } from './insight.mjs';
 // What the project dashboard can do beyond reports. Every route here has already passed Api.staff().
@@ -166,6 +167,7 @@ export async function desk(api, m, p, kit) {
     if (p === '/desk/overview') { const span = Number(api.url.searchParams.get('days') || 30); need([7, 30, 90].includes(span), 400, 'bad_value'); return overview(api, span); }
     if (p === '/desk/answers') { const f = api.url.searchParams; return answers(api, { sort: f.get('sort'), pics: f.get('pics') === '1', cursor: f.get('cursor') }); }
     if (p === '/desk/bans') return bans(api);
+    if (p === '/desk/notices') return sent(api);
     if (p === '/desk/settings') return settings(api.env, true);
     if (p === '/desk/daily') return daily(api, need);
     if (p === '/desk/log') {
@@ -174,6 +176,8 @@ export async function desk(api, m, p, kit) {
       const { rows, next } = cut(results, r => r.id); return { items: rows, next };
     }
   }
+  if (m === 'POST' && p === '/desk/notices') return send(api, await api.body(), kit, log);
+  if (m === 'DELETE' && (x = p.match(/^\/desk\/notices\/(\d+)$/))) return takeBack(api, Number(x[1]), need, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notes\/(\d+)$/))) { const gone = await api.q('DELETE FROM notes WHERE id=?', Number(x[1])).run(); need(gone.meta.changes, 404, 'not_found'); return { ok: true }; }
   if (m === 'DELETE' && (x = p.match(/^\/desk\/users\/([\w-]{1,64})\/devices\/(\d+)$/))) {
     const u = await person(api, x[1], need), gone = await api.q('DELETE FROM sessions WHERE rowid=? AND uid=?', Number(x[2]), u.id).run(); need(gone.meta.changes, 404, 'not_found');
