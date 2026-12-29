@@ -1047,9 +1047,9 @@ private fun RandomChatTabScreen(
 
 @Composable
 private fun InboxTabScreen(
-    items: List<InboxItem>,
+    items: List<StudioInboxItem>,
     onToggleFav: (String) -> Unit,
-    onOpenItem: (InboxItem) -> Unit,
+    onOpenItem: (StudioInboxItem) -> Unit,
     onCopyLink: () -> Unit,
     t: (String, String) -> String
 ) {
@@ -1261,7 +1261,7 @@ private fun CreatorObsScreen(
     obsLive: Boolean,
     obsTitle: String,
     obsShownQuestion: String?,
-    questions: List<InboxItem>,
+    questions: List<StudioInboxItem>,
     onTitleChange: (String) -> Unit,
     onToggleLive: () -> Unit,
     onShowQuestion: (String) -> Unit,
@@ -1423,7 +1423,7 @@ private fun ComposeDialog(
 
 @Composable
 private fun InboxDetailDialog(
-    item: InboxItem,
+    item: StudioInboxItem,
     onDismiss: () -> Unit,
     onSendPrivateReply: (String) -> Boolean,
     onPublishAnswer: (String) -> Unit,
