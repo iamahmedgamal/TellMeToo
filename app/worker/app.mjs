@@ -391,7 +391,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       await this.limit('desk', this.net(), 600, HOUR);
       const token = (this.req.headers.get('Authorization') || '').match(/^Bearer ([\w.-]+)$/)?.[1]; need(token, 401, 'sign_in');
       let who; try { who = await deskVerifier(this.env)(token); } catch (e) { throw new Fail(e.code === 'keys-unavailable' ? 503 : 401, e.code === 'keys-unavailable' ? 'try_later' : 'sign_in'); }
-      need((this.env.DESK_UIDS || '').split(',').map(s => s.trim()).filter(Boolean).includes(who.uid), 403, 'not_staff'); this.staffId = who.uid;
+      // By account number, or by an address the sign-in provider has verified.
+      const listed = v => (v || '').split(',').map(s => s.trim()).filter(Boolean);
+      need(listed(this.env.DESK_UIDS).includes(who.uid) || (who.email && listed(this.env.DESK_EMAILS).includes(who.email.toLowerCase())), 403, 'not_staff'); this.staffId = who.uid;
     }
     async summary() {
       // The queue and the switches are always fresh. Counting every message reads the whole table, so that number is kept for a while.
