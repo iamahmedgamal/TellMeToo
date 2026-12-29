@@ -5,7 +5,7 @@ const port = Number(process.env.PORT || 8787), { idToken, mf, db } = await start
 await mf.ready;
 const base = `http://127.0.0.1:${port}`, post = (path, body, headers = {}) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
 const res = await post('/api/signup', { idToken: await idToken('local'), handle: 'boss', name: 'منى', birthYear: 1997, terms: true });
-const session = res.headers.getSetCookie()[0].split(';')[0];
+const session = res.headers.getSetCookie().find(c => c.startsWith('tmt_s=')).split(';')[0];
 const say = ['هو إنت لسه بتكتب شعر ولا بطلت؟', 'كنت بقعد في المدرج ورا مخصوص عشان أشوفك بتضحك', 'بصراحة ردودك في الجروب بتبقى ناشفة شوية، بس إنت أحن واحد لما حد يقع', 'يا حمار رد على التليفون'];
 for (const text of say) await post('/api/p/boss', { text, receipt: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url') });
 await post('/api/messages/1/reply', { text: 'بطلت من ساعة ما اشتغلت، بس عندي كشكول كامل لو عايز تقرا', public: true }, { Cookie: session });
@@ -23,11 +23,11 @@ const others = [
 const cookies = {};
 for (const [handle, name, bio, qa] of others) {
   const r = await post('/api/signup', { idToken: await idToken('local-' + handle), handle, name, birthYear: 1999, terms: true });
-  const c = cookies[handle] = r.headers.getSetCookie()[0].split(';')[0];
+  const c = cookies[handle] = r.headers.getSetCookie().find(c => c.startsWith('tmt_s=')).split(';')[0];
   await fetch(base + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: c }, body: JSON.stringify({ bio, theme: { sara: 'pink', 'omar.k': 'blue', nour: 'green' }[handle] }) });
   for (const [q, a] of qa) {
     await post('/api/p/' + handle, { text: q, receipt: rid() });
-    const id = (await (await fetch(base + '/api/messages', { headers: { Cookie: c } })).json()).items[0].id;
+    const got = await (await fetch(base + '/api/messages', { headers: { Cookie: c } })).json(); if (!got.items) { console.error(handle, got); process.exit(1); } const id = got.items[0].id;
     await post(`/api/messages/${id}/reply`, { text: a, public: true }, { Cookie: c });
   }
 }
