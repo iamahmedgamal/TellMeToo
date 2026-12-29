@@ -1,5 +1,6 @@
-import { cancel, send, sent, takeBack } from './notices.mjs';
+import { cancel, inside, send, sent, takeBack } from './notices.mjs';
 import * as held from './held.mjs';
+import * as support from './support.mjs';
 import * as polls from './polls-desk.mjs';
 import { usage } from './usage.mjs';
 import * as questions from './questions.mjs';
@@ -13,7 +14,7 @@ const now = () => Math.floor(Date.now() / 1000);
 
 // Features staff can switch off, texts they can set, and limits. Every client reads these from /api/config.
 const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, question: null, blockWords: [], filterWords: [],
-  explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500, voice: true, voiceSeconds: 30, polls: true,
+  explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500, voice: true, voiceSeconds: 30, polls: true, support: true,
   // An ad can bring back a missed day only once the app has ads, so that starts closed.
   streak: true, streakAds: false, streakMaxDays: 3, plusFreezes: 2,
   holdFlagged: true, badges: true, visitors: true, reactions: true, invites: true, inviteFreezes: 1, invitePlusDays: 0,
@@ -132,11 +133,15 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls', 'support']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
   for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
   if ('headline' in b) put.headline = b.headline === null ? null : { ar: line(b.headline?.ar, 60, 'bad_headline'), en: line(b.headline?.en, 60, 'bad_headline') };
-  if ('notice' in b) put.notice = b.notice === null ? null : { ar: line(b.notice?.ar, 200, 'bad_notice'), en: line(b.notice?.en, 200, 'bad_notice') };
+  if ('notice' in b) {
+    const n = b.notice, link = n?.link ?? null, until = n?.until ?? null;
+    if (n !== null) { need(link === null || inside(link), 400, 'bad_link'); need(until === null || (Number.isInteger(until) && until > now()), 400, 'bad_time'); }
+    put.notice = n === null ? null : { ar: line(n?.ar, 200, 'bad_notice'), en: line(n?.en, 200, 'bad_notice'), link, until };
+  }
   // Stands in for the app's own question of the day until it is cleared. 100 is the most a page's question can hold.
   if ('question' in b) put.question = b.question === null ? null : { ar: line(b.question?.ar, 100, 'bad_question'), en: line(b.question?.en, 100, 'bad_question') };
   for (const k of ['blockWords', 'filterWords']) if (k in b) {
@@ -184,6 +189,7 @@ export async function desk(api, m, p, kit) {
     if (p === '/desk/notices') return sent(api);
     if (p === '/desk/held') return held.list(api);
     if (p === '/desk/polls') return polls.list(api);
+    if (p === '/desk/support') return support.talks(api, need);
     if (p === '/desk/usage') return usage(api);
     if (p === '/desk/settings') return settings(api.env, true);
     if (p === '/desk/daily') return daily(api, need);
@@ -207,15 +213,16 @@ export async function desk(api, m, p, kit) {
     const u = await person(api, x[1], need), gone = await api.q('DELETE FROM sessions WHERE rowid=? AND uid=?', Number(x[2]), u.id).run(); need(gone.meta.changes, 404, 'not_found');
     await log(api, 'device_signout', u.handle, null, u.id).run(); return devices(api, u);
   }
-  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published|followers|following|activity|devices|notes|waiting|streak))?$/))) {
+  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published|followers|following|activity|devices|notes|waiting|streak|support))?$/))) {
     const u = await person(api, x[1], need);
     if (m === 'GET') { 
-      const more = { published, activity: () => activity(api, u, 30), devices, notes, waiting }[x[2]]; need(!['signout', 'streak'].includes(x[2]), 404, 'not_found');
+      const more = { published, activity: () => activity(api, u, 30), devices, notes, waiting, support: support.read }[x[2]]; need(!['signout', 'streak'].includes(x[2]), 404, 'not_found');
       return !x[2] ? detail(api, u) : more ? more(api, u) : follows(api, u, x[2]);
     }
     const b = await api.body();
     if (m === 'PATCH' && !x[2]) return edit(api, u, b, kit);
     if (m === 'POST' && x[2] === 'notes') return addNote(api, u, b, kit);
+    if (m === 'POST' && x[2] === 'support') return support.answer(api, u, b, kit, log);
     if (m === 'POST' && x[2] === 'streak') { await streak.setByStaff(api, u, b, need, log); return detail(api, u); }
     if (m === 'POST' && x[2] === 'signout') { await api.env.DB.batch([api.q('DELETE FROM sessions WHERE uid=?', u.id), log(api, 'user_signout', u.handle, null, u.id)]); return { ok: true }; }
     if (m === 'DELETE' && !x[2]) { const done = await api.deleteMe(u, b); api.setCookies = []; await log(api, 'user_delete', u.handle).run(); return done; }

@@ -127,3 +127,25 @@ test('staff see polls with counts and no voters, and can close or remove one', a
   assert.equal((await desk('POST', `/polls/${p.id}/close`, {})).status, 200); assert.equal((await desk('POST', `/polls/${p.id}/close`, {})).data.error, 'poll_closed'); assert.equal((await sara('POST', `/api/polls/${p.id}/vote`, { choice: 0 })).data.error, 'poll_closed');
   assert.equal((await desk('DELETE', '/polls/' + p.id)).status, 200); assert.equal((await desk('GET', '/polls')).data.items.length, 0); assert.equal(await db.prepare('SELECT count(*) AS n FROM poll_votes').first('n'), 0);
 });
+test('support: a person writes, staff answer, and only the two of them see it', async () => {
+  const lina = await join('lina', '10.4.7.1'), omarId = id.omar, uid = await db.prepare("SELECT id FROM users WHERE handle='lina'").first('id');
+  assert.equal((await lina('POST', '/api/support', { text: ' ' })).data.error, 'bad_support'); assert.deepEqual((await lina('GET', '/api/support')).data, { items: [], open: false });
+  await lina('POST', '/api/support', { text: 'مش عارفة أغير الصورة' }); assert.equal((await desk('GET', '/summary')).data.support.open, 1);
+  const [t] = (await desk('GET', '/support')).data.items; assert.deepEqual([t.id, t.last, t.waiting, t.by.handle], [uid, 'مش عارفة أغير الصورة', true, 'lina']);
+  assert.equal(typeof (await db.prepare('SELECT text FROM support').first('text')), 'object');
+  const after = await desk('POST', `/users/${uid}/support`, { text: 'من الإعدادات، دوسي على الصورة' }); assert.equal(after.data.items.length, 2);
+  assert.equal((await desk('GET', '/support')).data.items.length, 0); assert.equal((await desk('GET', '/support?state=answered')).data.items.length, 1);
+  const me = (await lina('GET', '/api/me')).data; assert.equal(me.support, 1); const [n] = (await lina('GET', '/api/notices')).data.items; assert.equal(n.link, '/support'); assert.ok(!n.text.includes('الإعدادات'));
+  assert.ok(!(await desk('GET', '/notices')).data.items.some(x => x.link === '/support'));
+  const seen = (await lina('GET', '/api/support')).data; assert.deepEqual(seen.items.map(m => m.mine), [true, false]); assert.ok(!JSON.stringify(seen).includes('staff-1')); assert.equal((await lina('GET', '/api/me')).data.support, undefined);
+  assert.deepEqual((await omar('GET', '/api/support')).data.items, []); assert.equal((await desk('GET', `/users/${omarId}/support`)).data.items.length, 0);
+  assert.equal((await desk('POST', `/users/${uid}/support`, { close: true })).data.open, false); assert.equal((await desk('POST', `/users/${uid}/support`, { close: true })).status, 409);
+  await lina('POST', '/api/support', { text: 'لسه مش عارفة' }); assert.equal((await desk('GET', '/support')).data.items.length, 1);
+  await lina('DELETE', '/api/me', { confirm: 'lina' }); for (const table of ['support', 'support_talks']) assert.equal(await db.prepare(`SELECT count(*) AS n FROM ${table}`).first('n'), 0);
+});
+test('the banner can lead somewhere in the app and ends by itself', async () => {
+  const put = notice => desk('PATCH', '/settings', { notice }), now = async () => (await omar('GET', '/api/config')).data.notice, text = { ar: 'جديد', en: 'New' };
+  assert.equal((await put({ ...text, link: 'https://evil.example' })).data.error, 'bad_link'); assert.equal((await put({ ...text, until: 5 })).data.error, 'bad_time');
+  await put({ ...text, link: '/explore', until: t() + 1 }); assert.deepEqual(await now(), { ...text, link: '/explore' });
+  await new Promise(r => setTimeout(r, 1500)); assert.equal(await now(), null); await put(null); assert.equal(await now(), null);
+});

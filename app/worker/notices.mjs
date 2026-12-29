@@ -35,16 +35,17 @@ export const forget = (api, uid) => ['notices', 'notice_opens', 'planned'].map(t
 // --- the dashboard's side ---
 export async function sent(api) {
   const p = api.url.searchParams, uid = p.get('uid'), at = Number(p.get('cursor')) || Number.MAX_SAFE_INTEGER;
-  const { results } = await api.q(`SELECT n.*,u.handle,u.name,u.avatar,u.verified,u.plus_until FROM notices n LEFT JOIN users u ON u.id=n.uid WHERE n.id<?1 ${uid ? 'AND n.uid=?3' : ''} ORDER BY n.id DESC LIMIT ?2`, at, PAGE + 1, ...(uid ? [uid] : [])).all();
+  const { results } = await api.q(`SELECT n.*,u.handle,u.name,u.avatar,u.verified,u.plus_until FROM notices n LEFT JOIN users u ON u.id=n.uid WHERE n.id<?1 AND n.link IS NOT '/support' ${uid ? 'AND n.uid=?3' : ''} ORDER BY n.id DESC LIMIT ?2`, at, PAGE + 1, ...(uid ? [uid] : [])).all();
   const rows = results.slice(0, PAGE);
   const plans = p.get('cursor') ? undefined : (await api.q(`SELECT n.*,u.handle,u.name,u.avatar,u.verified,u.plus_until FROM planned n LEFT JOIN users u ON u.id=n.uid ${uid ? 'WHERE n.uid=?' : ''} ORDER BY n.at,n.id LIMIT 200`, ...(uid ? [uid] : [])).all()).results;
   return { next: results.length > PAGE ? rows.at(-1).id : null, planned: plans?.map(n => ({ id: n.id, at: n.at, staff: n.staff, title: n.title, text: n.text, link: n.link, to: n.uid ? face(api, n) : null })),
     items: rows.map(n => ({ id: n.id, at: n.at, staff: n.staff, title: n.title, text: n.text, link: n.link, reach: n.reach, seen: n.seen, opened: n.opened, gone: n.gone, to: n.uid ? face(api, n) : null })) };
 }
+// Only a place inside the app: nothing from us may ever lead anywhere else.
+export const inside = link => typeof link === 'string' && link.length <= 80 && /^\/(?:[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)*)?$/i.test(link);
 export async function send(api, b, { need, line }, log) {
   const title = line(b.title, 50, 'bad_title'), text = line(b.text, 200, 'bad_text', { multiline: true }), link = b.link ?? null;
-  // Only a place inside the app: a notification from us must never lead anywhere else.
-  need(link === null || (typeof link === 'string' && link.length <= 80 && /^\/(?:[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)*)?$/i.test(link)), 400, 'bad_link');
+  need(link === null || inside(link), 400, 'bad_link');
   need(b.uid === null || typeof b.uid === 'string', 400, 'bad_value');
   const u = b.uid === null ? null : await api.q("SELECT id,handle FROM users WHERE id=? AND status='active'", b.uid).first(); need(b.uid === null || u, 404, 'not_found');
   // A second press, or a retry after a lost answer, must not reach people twice.
