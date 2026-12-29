@@ -127,7 +127,7 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'polls']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
   for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
   if ('headline' in b) put.headline = b.headline === null ? null : { ar: line(b.headline?.ar, 60, 'bad_headline'), en: line(b.headline?.en, 60, 'bad_headline') };

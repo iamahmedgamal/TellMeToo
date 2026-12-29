@@ -9,12 +9,15 @@ export const T = (ar, en) => (lang === 'ar' ? ar : en);
 export const setLang = l => { lang = l; try { localStorage.setItem('lang', l); } catch {} applyLang(); watchers.forEach(f => f()); };
 export const useLang = () => useSyncExternalStore(f => { watchers.add(f); return () => watchers.delete(f); }, () => lang);
 
-// --- light or dark: follows the device unless the person picks one ---
+// --- light or dark, and text size: light until the person picks (they see both in the welcome steps) ---
 const night = matchMedia('(prefers-color-scheme: dark)');
-export const mode = () => { try { return localStorage.getItem('mode') || 'auto'; } catch { return 'auto'; } };
-const applyMode = () => { const m = mode(), dark = m === 'dark' || (m === 'auto' && night.matches); document.documentElement.dataset.mode = dark ? 'dark' : 'light'; document.querySelector('meta[name=theme-color]').content = dark ? '#161616' : '#FFC815'; };
+export const mode = () => { try { return localStorage.getItem('mode') || 'light'; } catch { return 'light'; } };
+export const textSize = () => { try { return localStorage.getItem('size') || 'normal'; } catch { return 'normal'; } };
+const SIZES = { small: '15px', normal: '17px', large: '19.5px' };
+const applyMode = () => { const m = mode(), dark = m === 'dark' || (m === 'auto' && night.matches); document.documentElement.dataset.mode = dark ? 'dark' : 'light'; document.documentElement.style.fontSize = SIZES[textSize()] || ''; document.querySelector('meta[name=theme-color]').content = dark ? '#161616' : '#FFC815'; };
 applyMode(); night.addEventListener('change', applyMode);
-export const setMode = m => { try { m === 'auto' ? localStorage.removeItem('mode') : localStorage.setItem('mode', m); } catch {} applyMode(); };
+export const setMode = m => { try { localStorage.setItem('mode', m); } catch {} applyMode(); };
+export const setTextSize = z => { try { localStorage.setItem('size', z); } catch {} applyMode(); };
 
 // --- api ---
 export async function api(method, path, body) {

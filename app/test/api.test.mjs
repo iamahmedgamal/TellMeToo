@@ -385,3 +385,23 @@ test('inbox filters: anonymous or named, oldest first', async () => {
   assert.deepEqual(await get('?from=named'), ['اتنين']);
   assert.deepEqual(await get('?from=anon&order=old'), ['واحد', 'تلاتة']);
 });
+
+test('polls: words or pictures, one anonymous vote each, counts only', async () => {
+  const owner = await member('poller'), a = await member('voter1'), b2 = await member('voter2'), g = guest();
+  assert.equal((await owner.call('POST', '/api/polls', { title: 'أنهي أحلى؟', options: ['الأحمر'] })).data.error, 'bad_options');
+  const p = (await owner.call('POST', '/api/polls', { title: 'أنهي أحلى؟', options: ['الأحمر', 'الأزرق'] })).data;
+  assert.equal(p.options[0].n, 0);
+  assert.equal((await g('POST', `/api/polls/${p.id}/vote`, { choice: 0 })).status, 401);
+  const seen = (await g('GET', '/api/p/poller')).data.polls[0];
+  assert.equal(seen.title, 'أنهي أحلى؟'); assert.equal(seen.options[0].n, undefined);
+  const v1 = (await a.call('POST', `/api/polls/${p.id}/vote`, { choice: 1 })).data;
+  assert.equal(v1.voted, 1); assert.equal(v1.options[1].n, 1); assert.equal(v1.options[1].pct, 100);
+  await a.call('POST', `/api/polls/${p.id}/vote`, { choice: 0 });
+  await b2.call('POST', `/api/polls/${p.id}/vote`, { choice: 0 });
+  const mine = (await owner.call('GET', `/api/polls/${p.id}`)).data;
+  assert.equal(mine.total, 2); assert.deepEqual(mine.options.map(o => o.n), [1, 1]); assert.equal(JSON.stringify(mine).includes('voter'), false);
+  await owner.call('POST', `/api/polls/${p.id}/close`, {});
+  assert.equal((await b2.call('POST', `/api/polls/${p.id}/vote`, { choice: 1 })).data.error, 'poll_closed');
+  assert.equal((await g('GET', `/api/polls/${p.id}`)).data.options[0].pct, 50);
+  assert.equal((await owner.call('DELETE', `/api/polls/${p.id}`, {})).data.ok, true);
+});

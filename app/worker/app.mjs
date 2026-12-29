@@ -6,6 +6,7 @@ import { desk, logDecision, settings } from './desk.mjs';
 import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
 import * as notices from './notices.mjs';
+import * as polls from './polls.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
 import { uploadVoice, claimVoice, dropVoices, dropAllVoices, dropUnusedVoices, serveVoice, voiceUrl } from './voices.mjs';
 import { bannedPhone, cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
@@ -190,7 +191,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q('UPDATE messages SET from_uid=NULL WHERE from_uid=?', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
         this.q('DELETE FROM likes WHERE uid=?1 OR mid IN (SELECT id FROM messages WHERE uid=?1)', u.id),
-        ...forget(this, u.id), ...notices.forget(this, u.id), ...streak.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
+        ...forget(this, u.id), ...notices.forget(this, u.id), ...streak.forget(this, u.id), ...polls.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
       await dropAll(this.env, u.id); await dropAllVoices(this.env, u.id);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
@@ -217,7 +218,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       // Other people's follower counts stay private; a profile shows how much it has answered and how liked that is.
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, namedOnly: !!u.named_only || undefined, ...marks(u), following, mine: v?.id === u.id || undefined,
-        answerCount: s.answers, likes: s.likes, pinned: pin ? (await this.answers([pin], v, false))[0] : undefined, answers: await this.answers(rows, v, false), next: results.length > PAGE ? rows.at(-1).replied : null };
+        answerCount: s.answers, likes: s.likes, pinned: pin ? (await this.answers([pin], v, false))[0] : undefined, answers: await this.answers(rows, v, false), next: results.length > PAGE ? rows.at(-1).replied : null,
+        polls: !this.url.searchParams.get('before') && (await settings(this.env)).polls !== false ? await polls.ofPage(this, u.id, v) : undefined };
     }
     // One shape for a published answer wherever it shows: a profile, the home feed, Explore.
     // Askers who chose to show their name; everyone else stays anonymous.
@@ -506,8 +508,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
 
     async publicSettings() {
-      const { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds } = await settings(this.env);
-      return { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds } = await settings(this.env);
+      return { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, polls };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -520,6 +522,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (m === 'GET' && p === '/explore') return this.explore();
       if (m === 'GET' && p === '/search') return this.search();
       if (m === 'GET' && (x = p.match(/^\/a\/(\d+)$/))) return this.answer(x[1]);
+      if (m === 'GET' && (x = p.match(/^\/polls\/(\d+)$/))) return polls.one(this, x[1], await this.viewer(), need);
       if (m === 'POST' && (x = p.match(/^\/answers\/(\d+)\/report$/))) return this.reportAnswer(x[1], await this.body());
       if (p.startsWith('/desk/')) {
         await this.staff();
@@ -553,6 +556,12 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (m === 'GET' && p === '/feed') return this.feed(u);
       if (m === 'GET' && p === '/activity') return this.activity(u);
       if (m === 'GET' && p === '/streak') return streak.status(this, u);
+      if (p.startsWith('/polls')) {
+        await this.feature('polls');
+        if (m === 'POST' && p === '/polls') return polls.make(this, u, b, { need, line, ownText });
+        if (m === 'POST' && (x = p.match(/^\/polls\/(\d+)\/(vote|close)$/))) return x[2] === 'vote' ? polls.vote(this, u, x[1], b, need) : polls.close(this, u, x[1], need);
+        if (m === 'DELETE' && (x = p.match(/^\/polls\/(\d+)$/))) return polls.remove(this, u, x[1], need);
+      }
       if (m === 'GET' && p === '/questions') return questions.list(this, u);
       if (m === 'POST' && p === '/questions/more') return questions.more(this, u, need);
       if (m === 'POST' && (x = p.match(/^\/questions\/(\d+)\/(skip|answer)$/))) return x[2] === 'skip' ? questions.skip(this, u, x[1], need) : questions.answer(this, u, x[1], b, need);

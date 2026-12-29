@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, ago, copy, link, uploadPic, uploadVoice, useConfig, toast } from './lib.mjs';
+import { api, T, why, ago, copy, link, uploadPic, uploadVoice, useConfig, toast, mode, setMode } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Viewer, Voice, Recorder, canRecord } from './parts.jsx';
 import { Glyph } from './social.jsx';
 import { GAMES } from './games.mjs';
@@ -116,10 +116,14 @@ function AskSelf({ onClose, onDone }) {
 
 // Three steps the first time someone signs up: what the link is, how people write, and sharing it.
 function Welcome({ me, setMe, onStory }) {
-  const [step, setStep] = useState(0), url = 'https://' + link(me.handle);
+  const [step, setStep] = useState(0), [look, setLook] = useState(mode() === 'dark' ? 'dark' : 'light'), url = 'https://' + link(me.handle);
+  const pickLook = k => { setLook(k); setMode(k); };
   const done = () => api('PATCH', '/me', { welcomed: true }).then(setMe, () => setMe({ ...me, welcome: undefined }));
   const steps = [
-    [T(`أهلًا يا ${me.name}`, `Welcome, ${me.name}`), T('ده لينكك. أي حد يفتحه يقدر يكتبلك.', 'This is your link. Anyone who opens it can write to you.'), <p className="welcome-link" dir="ltr">{link(me.handle)}</p>],
+    [T(`أهلًا يا ${me.name}`, `Welcome, ${me.name}`), T('الأول، تحب التطبيق شكله إيه؟ تقدر تغيّره من الإعدادات في أي وقت.', 'First, how do you like it? You can change this in settings any time.'),
+      <div className="looks">{[['light', T('فاتح', 'Light')], ['dark', T('غامق', 'Dark')]].map(([k, l]) => <button key={k} className={'look-pick look-' + k + (look === k ? ' on' : '')} aria-pressed={look === k} onClick={() => pickLook(k)}>
+        <span className="look-shot" aria-hidden="true"><i className="ls-head" /><i className="ls-slip" /><i className="ls-line" /><i className="ls-line short" /><i className="ls-btn" /></span><span>{l}</span></button>)}</div>],
+    [T('ده لينكك', 'This is your link'), T('ده لينكك. أي حد يفتحه يقدر يكتبلك.', 'This is your link. Anyone who opens it can write to you.'), <p className="welcome-link" dir="ltr">{link(me.handle)}</p>],
     [T('من غير اسم، أو باسمه', 'Anonymous, or with a name'), T('اللي يكتبلك يختار يفضل مجهول أو يظهر باسمه. ولو عايز رسايل بأسماء بس، اقفل المجهول من الإعدادات.', 'People choose to stay anonymous or show their name. Want names only? Turn off anonymous messages in settings.'), <div className="welcome-slips" aria-hidden="true"><p className="slip t-yellow">{T('مين انت؟', 'Who are you?')}</p><p className="slip t-pink">{T('بحب ضحكتك', 'I love your laugh')}</p></div>],
     [T('حطه في الستوري', 'Put it in your story'), T('الصورة جاهزة بلونك وسؤالك. أول رسالة هتوصلك هنا.', 'The picture is ready with your colour and question. Your first message lands here.'), <div className="actions"><button className="btn" onClick={onStory}><Glyph d="story" size={20} />{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy(url).then(() => toast(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>],
   ];
@@ -129,7 +133,7 @@ function Welcome({ me, setMe, onStory }) {
       <div className="dots" aria-hidden="true">{steps.map((_, i) => <i key={i} className={i === step ? 'on' : ''} />)}</div>
       <Logo height={28} />
       <h2 className="big">{title}</h2><p>{body}</p>{extra}
-      <div className="welcome-foot">{step < 2 ? <><button className="text" onClick={done}>{T('تخطّي', 'Skip')}</button><button className="btn" onClick={() => setStep(step + 1)}>{T('التالي', 'Next')}</button></> : <button className="btn wide" onClick={done}>{T('يلا نبدأ', 'Let’s go')}</button>}</div>
+      <div className="welcome-foot">{step < steps.length - 1 ? <><button className="text" onClick={done}>{T('تخطّي', 'Skip')}</button><button className="btn" onClick={() => setStep(step + 1)}>{T('التالي', 'Next')}</button></> : <button className="btn wide" onClick={done}>{T('يلا نبدأ', 'Let’s go')}</button>}</div>
     </div></div>;
 }
 const Sure = ({ q, yes, go }) => <div className="sure"><p>{q}</p><button className="btn danger" onClick={go}>{yes}</button></div>;
