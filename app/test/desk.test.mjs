@@ -188,3 +188,25 @@ test('staff verify a page, give Plus, and take a picture down', async () => {
   const log = (await desk('GET', '/api/desk/log', token)).data.items.map(r => r.action);
   assert.ok(log.includes('avatar_remove'));
 });
+
+test('staff close picture uploads, set the question of the day, and see pictures, marks, top pages and space', async () => {
+  const token = await staff('staff-1'), go = (m, p, b) => desk(m, '/api/desk' + p, token, b), owner = browser(mf, '10.10.0.1'), g = browser(mf, '20.10.0.1');
+  await owner('POST', '/api/signup', { idToken: await idToken('google-pics'), handle: 'pics', name: 'Pics', birthYear: 1990, terms: true });
+  const jpeg = new Uint8Array(500); jpeg.set([0xff, 0xd8, 0xff]);
+  await go('PATCH', '/settings', { pictures: false, question: { ar: 'مين قدوتك؟', en: 'Who do you look up to?' } });
+  assert.equal((await owner('POST', '/api/pics/avatar', jpeg)).data.error, 'pictures_closed');
+  const c = (await g('GET', '/api/config')).data; assert.deepEqual([c.pictures, c.question.en], [false, 'Who do you look up to?']);
+  assert.equal((await go('PATCH', '/settings', { question: { ar: 'بس' } })).data.error, 'bad_question');
+  await go('PATCH', '/settings', { pictures: true, question: null });
+
+  await owner('POST', '/api/pics/avatar', jpeg); const { pic } = (await owner('POST', '/api/pics/reply', jpeg)).data;
+  await g('POST', '/api/p/pics', { text: 'صورة؟', receipt: secret() });
+  await owner('POST', `/api/messages/${(await owner('GET', '/api/messages')).data.items[0].id}/reply`, { text: '', public: true, pic });
+  const u = (await go('GET', '/users?q=pics')).data.items[0]; assert.match(u.avatar, /^http.*\/api\/pic\//); assert.deepEqual([u.verified, u.plus], [false, false]);
+  assert.match((await go('GET', `/users/${u.id}/published`)).data.items[0].pic, /^http.*\/api\/pic\//);
+  await go('PATCH', '/users/' + u.id, { verified: true, plusUntil: Math.floor(Date.now() / 1000) + 999 });
+  for (const s of ['verified', 'plus']) assert.ok((await go('GET', '/users?status=' + s)).data.items.some(x => x.handle === 'pics'));
+  assert.ok(!(await go('GET', '/users?status=plus')).data.items.some(x => x.handle === 'nour'));
+  const d = (await go('GET', '/daily?days=8')).data; assert.ok(d.top.some(x => x.handle === 'pics' && x.messages === 1)); assert.ok(d.days.at(-1).replies >= 1);
+  const { space } = (await go('GET', '/summary')).data; assert.ok(space.data > 0 && space.pictures > 0 && space.limit === 500e6);
+});

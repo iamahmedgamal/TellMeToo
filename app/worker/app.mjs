@@ -322,7 +322,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q("SELECT count(*) AS total, coalesce(sum(created>?),0) AS week, coalesce(sum(box='filtered'),0) AS filtered FROM messages", week),
         this.q("SELECT count(*) AS open, min(created) AS oldest FROM reports WHERE status='open'"),
       ]);
-      return summaryCache = { accounts: a.results[0], messages: m.results[0], reports: { open: r.results[0].open, oldest: r.results[0].oldest ?? null }, at: now() };
+      return summaryCache = { accounts: a.results[0], messages: m.results[0], reports: { open: r.results[0].open, oldest: r.results[0].oldest ?? null },
+        // The free plan holds 500 MB in each database, and a full one stops the app, so staff see how full they are.
+        space: { limit: 500e6, data: r.meta.size_after, pictures: (await this.env.PICS.prepare('SELECT 1').all()).meta.size_after }, at: now() };
     }
     async deskReports() {
       const open = this.url.searchParams.get('status') !== 'closed', p = this.url.searchParams;
@@ -340,7 +342,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       return { items, next: results.length > 50 ? rows.at(-1).id : null };
     }
 
-    async publicSettings() { const { notice, signups, sending } = await settings(this.env); return { notice, signups, sending }; }
+    async publicSettings() { const { notice, signups, sending, pictures, question } = await settings(this.env); return { notice, signups, sending, pictures, question }; }
 
     async route() {
       const m = this.req.method, p = this.url.pathname.slice(4); let x;
@@ -356,7 +358,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         if (m !== 'GET') summaryCache = null;
         return desk(this, m, p, { need, line, cleanHandle });
       }
-      if (m === 'POST' && (x = p.match(/^\/pics\/(avatar|reply)$/))) return upload(this, await this.user(), x[1], { need, now, DAY, randomToken });
+      if (m === 'POST' && (x = p.match(/^\/pics\/(avatar|reply)$/))) { const u = await this.user(); need((await settings(this.env)).pictures, 403, 'pictures_closed'); return upload(this, u, x[1], { need, now, DAY, randomToken }); }
       const b = m === 'GET' ? {} : await this.body();
       if (m === 'POST' && p === '/login') return this.login(b);
       if (m === 'POST' && p === '/signup') return this.signup(b);

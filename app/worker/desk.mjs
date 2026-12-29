@@ -4,7 +4,7 @@ import { drop as dropPics, picUrl } from './pics.mjs';
 const DAY = 86400, PAGE = 50;
 const now = () => Math.floor(Date.now() / 1000);
 
-const DEFAULTS = { signups: true, sending: true, notice: null, blockWords: [], filterWords: [] };
+const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, question: null, blockWords: [], filterWords: [] };
 const saved = new WeakMap();
 // Read on every send, so it is kept for a minute. A change reaches every server within that minute.
 export async function settings(env, fresh = false) {
@@ -25,12 +25,12 @@ async function person(api, id, need) { const u = await api.q('SELECT * FROM user
 
 async function people(api, need) {
   const p = api.url.searchParams, q = (p.get('q') || '').trim().slice(0, 40).replace(/[\\%_]/g, '\\$&'), status = p.get('status');
-  need(!status || ['active', 'suspended'].includes(status), 400, 'bad_value');
-  const { results } = await api.q(`SELECT u.rowid AS n,u.id,u.handle,u.name,u.status,u.paused,u.created,(SELECT count(*) FROM messages m WHERE m.uid=u.id) AS messages FROM users u
-    WHERE u.rowid<?1 AND (?2='' OR u.handle LIKE ?2||'%' ESCAPE '\\' OR u.name LIKE '%'||?2||'%' ESCAPE '\\' OR u.email LIKE ?2||'%' ESCAPE '\\') AND (?3='' OR u.status=?3) ORDER BY u.rowid DESC LIMIT ?4`,
-  before(api), q, status || '', PAGE + 1).all();
+  need(!status || ['active', 'suspended', 'verified', 'plus'].includes(status), 400, 'bad_value');
+  const { results } = await api.q(`SELECT u.rowid AS n,u.id,u.handle,u.name,u.status,u.paused,u.avatar,u.verified,u.plus_until,u.created,(SELECT count(*) FROM messages m WHERE m.uid=u.id) AS messages FROM users u
+    WHERE u.rowid<?1 AND (?2='' OR u.handle LIKE ?2||'%' ESCAPE '\\' OR u.name LIKE '%'||?2||'%' ESCAPE '\\' OR u.email LIKE ?2||'%' ESCAPE '\\') AND (?3='' OR u.status=?3 OR (?3='verified' AND u.verified=1) OR (?3='plus' AND u.plus_until>?5)) ORDER BY u.rowid DESC LIMIT ?4`,
+  before(api), q, status || '', PAGE + 1, now()).all();
   const { rows, next } = cut(results, r => r.n);
-  return { items: rows.map(({ n, ...u }) => ({ ...u, paused: !!u.paused })), next };
+  return { items: rows.map(({ n, plus_until, ...u }) => ({ ...u, paused: !!u.paused, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: !!u.verified, plus: plus_until > now() })), next };
 }
 
 async function detail(api, u) {
@@ -86,9 +86,9 @@ async function follows(api, u, side) {
 // What the person already shows on their own page. A private message is never returned by the dashboard:
 // the privacy page promises only its owner and its sender see it, unless someone reports it.
 async function published(api, u) {
-  const { results } = await api.q('SELECT id,body,reply,replied FROM messages WHERE uid=? AND reply_public=1 AND id<? ORDER BY id DESC LIMIT ?', u.id, before(api), PAGE + 1).all();
+  const { results } = await api.q('SELECT id,body,reply,replied,pic FROM messages WHERE uid=? AND reply_public=1 AND id<? ORDER BY id DESC LIMIT ?', u.id, before(api), PAGE + 1).all();
   const { rows, next } = cut(results, r => r.id);
-  return { next, items: await Promise.all(rows.map(async m => ({ id: m.id, at: m.replied, text: await api.keys.open(m.body, 'msg:' + u.id), reply: await api.keys.open(m.reply, 'reply:' + u.id) }))) };
+  return { next, items: await Promise.all(rows.map(async m => ({ id: m.id, at: m.replied, text: await api.keys.open(m.body, 'msg:' + u.id), reply: await api.keys.open(m.reply, 'reply:' + u.id), pic: m.pic ? api.url.origin + picUrl(m.pic) : null }))) };
 }
 
 async function bans(api) {
@@ -101,8 +101,10 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
   if ('notice' in b) put.notice = b.notice === null ? null : { ar: line(b.notice?.ar, 200, 'bad_notice'), en: line(b.notice?.en, 200, 'bad_notice') };
+  // Stands in for the app's own question of the day until it is cleared. 100 is the most a page's question can hold.
+  if ('question' in b) put.question = b.question === null ? null : { ar: line(b.question?.ar, 100, 'bad_question'), en: line(b.question?.en, 100, 'bad_question') };
   for (const k of ['blockWords', 'filterWords']) if (k in b) {
     need(Array.isArray(b[k]) && b[k].length <= 300, 400, 'bad_words'); put[k] = [...new Set(b[k].map(w => line(w, 40, 'bad_words')))];
   }
@@ -119,10 +121,13 @@ async function daily(api, need) {
   const had = kept.get(span); if (had && now() - had.at < 600) return had.value;
   // Counted by the hour and put into Cairo days here, because SQLite does not know Egypt's summer time.
   const from = now() - (span + 1) * DAY, today = cairo.format(new Date()), days = new Map();
-  for (let i = span - 1, noon = Date.parse(today + 'T12:00:00Z'); i >= 0; i--) days.set(new Date(noon - i * DAY * 1000).toISOString().slice(0, 10), { accounts: 0, messages: 0, reports: 0 });
-  const sets = await api.env.DB.batch(['users', 'messages', 'reports'].map(t => api.q(`SELECT created/3600 AS h,count(*) AS n FROM ${t} WHERE created>? GROUP BY h`, from)));
-  sets.forEach((set, i) => { for (const r of set.results) { const d = days.get(cairo.format(new Date(r.h * 3600000))); if (d) d[['accounts', 'messages', 'reports'][i]] += r.n; } });
-  const value = { days: [...days].map(([day, n]) => ({ day, ...n })) };
+  for (let i = span - 1, noon = Date.parse(today + 'T12:00:00Z'); i >= 0; i--) days.set(new Date(noon - i * DAY * 1000).toISOString().slice(0, 10), { accounts: 0, messages: 0, replies: 0, follows: 0, reports: 0 });
+  const kinds = [['accounts', 'users', 'created'], ['messages', 'messages', 'created'], ['replies', 'messages', 'replied'], ['follows', 'follows', 'created'], ['reports', 'reports', 'created']];
+  const [top, ...sets] = await api.env.DB.batch([
+    api.q('SELECT u.id,u.handle,u.name,count(*) AS messages FROM messages m JOIN users u ON u.id=m.uid WHERE m.created>? GROUP BY u.id ORDER BY messages DESC,u.handle LIMIT 10', now() - span * DAY),
+    ...kinds.map(([, t, at]) => api.q(`SELECT ${at}/3600 AS h,count(*) AS n FROM ${t} WHERE ${at}>? GROUP BY h`, from))]);
+  sets.forEach((set, i) => { for (const r of set.results) { const d = days.get(cairo.format(new Date(r.h * 3600000))); if (d) d[kinds[i][0]] += r.n; } });
+  const value = { days: [...days].map(([day, n]) => ({ day, ...n })), top: top.results };
   kept.set(span, { at: now(), value }); return value;
 }
 
