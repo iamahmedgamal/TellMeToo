@@ -35,11 +35,11 @@ test('only listed staff from the dashboard project get in', async () => {
 
 test('summary counts, reports list oldest first, and a decision closes the report', async () => {
   const owner = browser(mf, '10.1.0.1'), g = browser(mf, '20.1.0.1'), token = await staff('staff-2');
-  await owner('POST', '/api/signup', { idToken: await idToken('google-owner'), handle: 'owner', name: 'Owner', birthYear: 1990, terms: true });
-  for (const text of ['أول رسالة', 'تانية', 'كلام مؤذي']) await g('POST', '/api/p/owner', { text, receipt: secret() });
+  await owner('POST', '/api/signup', { idToken: await idToken('google-owner'), handle: 'shopper', name: 'Owner', birthYear: 1990, terms: true });
+  for (const text of ['أول رسالة', 'تانية', 'كلام مؤذي']) await g('POST', '/api/p/shopper', { text, receipt: secret() });
   const items = (await owner('GET', '/api/messages')).data.items;
   await owner('POST', `/api/messages/${items[0].id}/report`, { reason: 'harassment' });
-  await g('POST', '/api/p/owner/report', { reason: 'spam' });
+  await g('POST', '/api/p/shopper/report', { reason: 'spam' });
 
   const s = (await desk('GET', '/api/desk/summary', token)).data;
   assert.equal(s.accounts.total, 1); assert.equal(s.accounts.week, 1); assert.equal(s.accounts.suspended, 0);
@@ -47,7 +47,7 @@ test('summary counts, reports list oldest first, and a decision closes the repor
 
   const open = (await desk('GET', '/api/desk/reports?status=open', token)).data;
   assert.deepEqual(open.items.map(r => r.kind), ['message', 'page']); assert.equal(open.next, null);
-  assert.equal(open.items[0].text, 'كلام مؤذي'); assert.equal(open.items[0].handle, 'owner');
+  assert.equal(open.items[0].text, 'كلام مؤذي'); assert.equal(open.items[0].handle, 'shopper');
   assert.equal(open.items[1].name, 'Owner'); assert.equal(open.items[1].text, null);
   assert.deepEqual((await desk('GET', '/api/desk/reports?reason=spam', token)).data.items.map(r => r.kind), ['page']);
   assert.equal((await desk('GET', '/api/desk/reports?reason=nope', token)).data.error, 'bad_reason');
@@ -88,7 +88,7 @@ test('people: search, details, edit, suspend, restore, sign out, delete', async 
   assert.equal((await go('POST', `/messages/${pub.id}/unpublish`, {})).status, 200);
   assert.equal((await g('GET', '/api/p/mona')).data.answers.length, 0); assert.equal((await mona('GET', '/api/messages')).data.items.length, 2);
 
-  assert.equal((await go('PATCH', '/users/' + id, { handle: 'owner' })).data.error, 'handle_taken');
+  assert.equal((await go('PATCH', '/users/' + id, { handle: 'shopper' })).data.error, 'handle_taken');
   assert.equal((await go('PATCH', '/users/' + id, { handle: 'mona.new', prompt: 'سؤال', paused: true })).data.handle, 'mona.new');
   assert.equal((await g('GET', '/api/p/mona')).status, 404); assert.equal((await g('GET', '/api/p/mona.new')).data.paused, true);
 
@@ -250,7 +250,7 @@ test('the overview, a person’s activity, devices, notes and warnings', async (
   assert.deepEqual((await go('DELETE', '/notes/' + notes[1].id)).data, { ok: true });
 
   await go('PATCH', '/users/' + id, { explore: -1, bio: 'أهلا' }); await go('PATCH', '/users/' + id, { status: 'suspended', reason: 'انتحال شخصية' });
-  const log = (await go('GET', '/log?uid=' + id)).data.items; assert.deepEqual(log.map(l => l.action), ['user_suspend', 'explore', 'user_edit', 'warn']); assert.equal(log[0].detail, 'انتحال شخصية');
+  const log = (await go('GET', '/log?uid=' + id)).data.items; assert.deepEqual(log.map(l => l.action), ['user_suspend', 'explore', 'user_edit', 'note_remove', 'warn', 'note_add']); assert.equal(log[0].detail, 'انتحال شخصية');
   assert.equal((await go('GET', '/users?status=hidden')).data.items[0].handle, 'rana');
   for (const sort of ['seen', 'followers', 'reports']) assert.equal((await go('GET', '/users?sort=' + sort)).status, 200);
   await go('PATCH', '/users/' + id, { status: 'active' }); await rana('POST', '/api/login', { idToken: await idToken('google-rana') });
@@ -262,6 +262,8 @@ test('the overview, a person’s activity, devices, notes and warnings', async (
 
 test('app settings: features, words, colours and limits', async () => {
   const token = await staff('staff-1'), save = b => desk('PATCH', '/api/desk/settings', token, b), g = browser(mf, '20.10.0.1');
+  // An app signed in with this version, so asking for it locks nobody out.
+  const app = browser(mf, '20.10.0.2'); assert.equal((await app('POST', '/api/signup', { idToken: await idToken('google-v3'), handle: 'version3', name: 'v', birthYear: 1990, terms: true, client: 'android' }, { 'X-App': '3 1.2' })).status, 200);
   await save({ likes: false, headline: { ar: 'اسأل', en: 'Ask' }, themes: ['blue', 'yellow'], minAndroid: 3, maxMessage: 200, autoStrikes: 7 });
   const c = (await g('GET', '/api/config')).data;
   assert.deepEqual([c.likes, c.headline.en, c.themes, c.minAndroid, c.maxMessage, c.autoStrikes], [false, 'Ask', ['yellow', 'blue'], 3, 200, undefined]);

@@ -18,7 +18,8 @@ async function whereabouts(api, uid) {
   return { box: await api.keys.seal(JSON.stringify({ ip, city, isp }), 'owner-trace:' + uid), country, app: said(api, 'X-App'), model: said(api, 'X-Phone') };
 }
 export function sawOwner(api, u, session, seenAt) {
-  if (seenAt > now() - HOUR) return;
+  // The Android app looks for news by itself every quarter of an hour. That is not a person opening it.
+  if (seenAt > now() - HOUR || api.req.headers.get('X-Background')) return;
   later(api, async () => { const w = await whereabouts(api, u.id); return api.env.DB.batch([api.q('UPDATE users SET seen=? WHERE id=?', now(), u.id), api.q('UPDATE sessions SET seen=?,trace=?,country=?,app=coalesce(?,app),model=coalesce(?,model) WHERE hash=?', now(), w.box, w.country, w.app, w.model, session), api.q('INSERT OR IGNORE INTO active VALUES(?,?)', dayOf(), u.id)]); });
 }
 export function sawVisit(api, uid) {
@@ -54,7 +55,7 @@ export async function kept(api, key, seconds, work) {
 export const messageTotals = api => kept(api, 'totals', 600, async () =>
   (await api.q("SELECT count(*) AS total, coalesce(sum(created>?),0) AS week, coalesce(sum(box='filtered'),0) AS filtered FROM messages", now() - 7 * DAY).first()));
 
-export const face = (api, u) => ({ id: u.uid ?? u.id, handle: u.handle, name: u.name, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: !!u.verified, plus: u.plus_until > now() });
+export const face = (api, u) => ({ id: u.uid ?? u.id, handle: u.handle, name: u.name, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: u.verified === 1, official: u.verified === 2, staff: u.verified === 3, plus: u.plus_until > now() });
 const FACE = 'u.handle,u.name,u.avatar,u.verified,u.plus_until';
 // Only answers their owner has published. A private message never leaves through here.
 export const heard = (api, m) => (m.voice ? { voice: api.url.origin + voiceUrl(m.voice), secs: m.voice_secs } : {});

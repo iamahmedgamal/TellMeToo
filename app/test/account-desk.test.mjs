@@ -12,7 +12,7 @@ before(async () => {
     return { status: res.status, data: await res.json() };
   };
   owner = browser(mf, '41.40.7.7');
-  await owner('POST', '/api/signup', { idToken: await idToken('g-1'), handle: 'owner', name: 'Owner', birthYear: 1990, terms: true }, { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari/605' });
+  await owner('POST', '/api/signup', { idToken: await idToken('g-1'), handle: 'shopper', name: 'Owner', birthYear: 1990, terms: true }, { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari/605' });
   id = (await desk('GET', '/users')).data.items[0].id;
 });
 after(() => mf.dispose());
@@ -31,7 +31,7 @@ test('staff see the address, phone and app version of each sign-in; the database
 });
 
 test('waiting messages are listed without a word of what they say', async () => {
-  const g = browser(mf, '20.1.0.1'); for (const text of ['سؤال سري', 'سؤال تاني']) await g('POST', '/api/p/owner', { text, receipt: secret() });
+  const g = browser(mf, '20.1.0.1'); for (const text of ['سؤال سري', 'سؤال تاني']) await g('POST', '/api/p/shopper', { text, receipt: secret() });
   const first = (await owner('GET', '/api/messages')).data.items[0]; await owner('POST', `/api/messages/${first.id}/reply`, { text: 'رد', public: false });
   const { data } = await desk('GET', `/users/${id}/waiting`);
   assert.equal(data.items.length, 1); assert.deepEqual(Object.keys(data.items[0]).sort(), ['at', 'box', 'id', 'named', 'read']);
@@ -46,7 +46,7 @@ test('a suspension with an end lifts itself, and its phones are held for as long
   // Another Google account on the same phone is refused too; on any other phone it is not.
   assert.equal((await login(owner, 'g-2')).data.error, 'suspended'); assert.equal((await login(browser(mf, '41.40.7.7'), 'g-2')).data.isNew, true);
   await db.prepare('UPDATE users SET suspended_until=1').run(); await db.prepare('UPDATE bans SET until=1').run();
-  assert.equal((await login(owner, 'g-1')).data.me.handle, 'owner');
+  assert.equal((await login(owner, 'g-1')).data.me.handle, 'shopper');
   assert.deepEqual([(await desk('GET', '/users/' + id)).data].map(x => [x.status, x.suspendedUntil]), [['active', null]]);
 });
 
