@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go } from './lib.mjs';
-import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art } from './parts.jsx';
+import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer } from './parts.jsx';
 
 const n = x => (x || 0).toLocaleString('en');
 const on = (c, k) => c?.[k] !== false;
@@ -45,13 +45,15 @@ export function Like({ a, onChange }) {
 export const Loading = ({ n = 3 }) => <div className="cards" aria-busy="true" aria-label={T('بيحمّل', 'Loading')}>{Array.from({ length: n }, (_, i) => <div key={i} className="card ghost"><span className="g-who" /><span className="g-slip" /><span className="g-line" /><span className="g-line short" /></div>)}</div>;
 
 export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone }) {
-  const p = who || a, [menu, setMenu] = useState(false);
+  const p = who || a, [menu, setMenu] = useState(false), [big, setBig] = useState(false);
   return <article className={'card' + (pinned ? ' pinned' : '')}>
     {pinned && <p className="pin-note"><Glyph d="pin" size={16} />{T('رد مثبّت', 'Pinned answer')}</p>}
     {!who && <A to={'/' + a.handle} className="card-who"><Face p={a} size={40} /><span><Who p={a} /><span className="when"><bdi dir="ltr">@{a.handle}</bdi> · {ago(a.at)}</span></span></A>}
+    {a.from && <A to={'/' + a.from.handle} className="asked-by"><Face p={a.from} size={20} /><span>{T('سؤال من ', 'Asked by ')}<Who p={a.from} className="" /></span></A>}
     <p dir="auto" className={'slip t-' + (theme || a.theme || 'yellow')}>{a.text}</p>
     {a.reply && <p dir="auto" className="reply">{a.reply}</p>}
-    {a.pic && <img src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} loading="lazy" />}
+    {a.pic && <button className="pic" onClick={() => setBig(true)} aria-label={T('كبّر الصورة', 'Open the picture')}><img src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} loading="lazy" /></button>}
+    {big && <Viewer src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} onClose={() => setBig(false)} />}
     <div className="card-foot"><Like a={a} onChange={onChange} />{who && <span className="when">{ago(a.at)}</span>}<span className="grow" />
       <button className="icon" onClick={() => share(answerLink(a.id), T(`رد من ${p.name}`, `A reply from ${p.name}`))} aria-label={T('شارك الرد', 'Share this answer')}><Glyph d="share" size={21} /></button>
       <button className="icon" onClick={() => setMenu(true)} aria-label={T('اختيارات تانية', 'More options')}><Glyph d="more" size={21} /></button></div>
@@ -206,6 +208,9 @@ export function Warning({ me, setMe }) {
 // --- Activity: what happened around your answers. Counts only: likes and follows stay as private as followers. ---
 export function Activity({ me, setMe }) {
   const [list, setList] = useState(), [error, setError] = useState('');
+  const [news, setNews] = useState([]);
+  // Notices from the TellMeToo team, newest first; opening Activity marks them read.
+  useEffect(() => { api('GET', '/notices').then(r => { setNews(r.items || []); if (r.items?.[0]) api('POST', '/notices/seen', { id: r.items[0].id }).catch(() => {}); }, () => {}); }, []);
   useEffect(() => { api('GET', '/activity').then(r => { setList(r.items); if (me.activity) api('POST', '/activity/seen', {}).then(() => setMe({ ...me, activity: 0 }), () => {}); }, e => setError(why(e))); }, []);
   const line = i => i.kind === 'follow'
     ? (i.n === 1 ? T('حد جديد بدأ يتابعك', 'Someone new followed you') : T(`${n(i.n)} ناس جداد بدأوا يتابعوك`, `${n(i.n)} new people followed you`))
@@ -213,6 +218,8 @@ export function Activity({ me, setMe }) {
   return <Page title={T('النشاط', 'Activity')}>
     {error && <Err>{error}</Err>}
     {!list && !error && <Loading n={2} />}
+    {news.length > 0 && <ul className="news">{news.slice(0, 5).map(x => <li key={x.id} className={x.seen ? '' : 'new'}><p className="when">{T('من فريق TellMeToo', 'From the TellMeToo team')} · {ago(x.at)}</p>
+      {x.title && <p className="strong" dir="auto">{x.title}</p>}<p dir="auto">{x.text}</p>{x.link && <A to={x.link} className="text" onClick={() => api('POST', '/notices/opened', { id: x.id }).catch(() => {})}>{T('افتح', 'Open')}</A>}</li>)}</ul>}
     {list && !list.length && <div className="empty"><Art kind="activity" /><p className="strong">{T('لسه مفيش جديد.', 'Nothing new yet.')}</p><p className="fine">{T('لما حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.', 'When someone likes your answers or follows you, it shows here. Nobody sees who liked or who follows.')}</p>
       <A to="/" className="btn line">{T('رد على رسايلك', 'Answer your messages')}</A></div>}
     {list?.length > 0 && <ul className="activity">{list.map(i => <li key={i.kind + i.at + (i.id || '')} className={i.new ? 'new' : ''}>

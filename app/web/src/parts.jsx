@@ -49,3 +49,12 @@ export function Art({ kind = 'feed' }) {
     <path d={MARK[kind]} transform="translate(-6 -10)" fill={kind === 'feed' ? 'var(--ink)' : 'none'} stroke="var(--ink)" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
   </svg>;
 }
+
+// A picture on its own over the page: tap outside or Close to leave, Save keeps it on the phone.
+export function Viewer({ src, alt, onClose }) {
+  const ref = useRef(null);
+  useEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);
+  return <dialog ref={ref} className="viewer" aria-label={alt} onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => { if (e.target === ref.current || e.target.tagName === 'FIGURE') onClose(); }}>
+    <div className="viewer-bar"><button className="text" onClick={onClose}>{T('قفل', 'Close')}</button><a className="btn" href={src} download="TellMeToo.jpg">{T('احفظ الصورة', 'Save picture')}</a></div>
+    <figure><img src={src} alt={alt} /></figure></dialog>;
+}

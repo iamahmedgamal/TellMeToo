@@ -85,6 +85,10 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
     var activity by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf(Links.answer) }
     LaunchedEffect(Links.answer) { Links.answer?.let { answer = it; Links.answer = null } }
+    LaunchedEffect(Links.place) {
+        when (val x = Links.place) { null -> {}; "activity" -> activity = true; "explore" -> tab = Tab.Explore; "home" -> tab = Tab.Home; else -> if (x.startsWith("@")) people = people + x.drop(1) }
+        Links.place = null
+    }
     val open: (String) -> Unit = { h -> answer = null; activity = false; if (h == me.handle) { people = emptyList(); tab = Tab.Profile } else people = people + h }
     val bell: () -> Unit = { activity = true }
     val tabs = Tab.entries.filter { (it != Tab.Explore || Api.on("explore")) && (it != Tab.Home || Api.on("follows")) }
@@ -107,7 +111,7 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
             people.lastOrNull()?.let { h -> key(h, people.size) { Box(Modifier.fillMaxSize().background(l.page)) { PersonScreen(h, me, open, onBack = { people = people.dropLast(1) }) } } }
             answer?.let { id -> key(id) { AnswerScreen(id, open, onBack = { answer = null }) } }
         }
-        HorizontalDivider(color = l.ink, thickness = 1.dp)
+        HorizontalDivider(color = l.rule, thickness = 1.dp)
         Row(Modifier.fillMaxWidth().background(l.page).navigationBarsPadding().height(64.dp)) {
             for (t in tabs) {
                 val chosen = t == tab && people.isEmpty() && !activity && answer == null
@@ -167,6 +171,9 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
             Face(a.who, 40.dp)
             Column { Who(a.who); Text("\u2066@${a.handle}\u2069 · ${ago(a.at)}", style = fine, color = l.soft) }
         }
+        a.from?.let { f -> Row(Modifier.padding(bottom = 6.dp).clickable(role = Role.Button) { onOpen(f.handle) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Face(f, 20.dp); Text(t("سؤال من ", "Asked by "), style = fine, color = l.soft); Who(f, style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+        } }
         // The question sits on a slip in the page's own colour, as on the website.
         Text(a.text, style = strong, color = Color.Black, modifier = Modifier.fillMaxWidth().clip(PaperShape(18.dp)).background(COLORS[a.theme] ?: Yellow).padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 18.dp))
         if (a.reply.isNotEmpty()) Text(a.reply, style = bodyStyle.copy(fontSize = 18.sp, lineHeight = 28.sp), modifier = Modifier.padding(top = 10.dp))
@@ -210,7 +217,7 @@ fun PersonRow(s: Somebody, onOpen: (String) -> Unit, onChange: (Somebody) -> Uni
 @Composable
 private fun PersonCard(s: Somebody, onOpen: (String) -> Unit, onChange: (Somebody) -> Unit) {
     val l = look
-    Column(Modifier.width(156.dp).border(2.dp, l.ink, RoundedCornerShape(6.dp)).clickable(role = Role.Button) { onOpen(s.handle) }.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.width(156.dp).border(2.dp, l.edge, RoundedCornerShape(6.dp)).clickable(role = Role.Button) { onOpen(s.handle) }.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Face(s.who, 64.dp)
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) { Who(s.who) }
         Text("\u2066@${s.handle}\u2069", style = fine, color = l.soft, maxLines = 1)
@@ -267,7 +274,7 @@ fun FeedTab(me: Me, onOpen: (String) -> Unit, onExplore: () -> Unit, onBell: () 
             if (people.isNotEmpty()) item { PeopleStrip(t("ناس ممكن تعجبك", "People you might like"), people, onOpen) { s -> people = people.map { if (it.handle == s.handle) s else it } }; Spacer(Modifier.height(14.dp)) }
             items(feed.orEmpty(), key = { "f" + it.id }) { a ->
                 Column(Modifier.animateItem()) {
-                    HorizontalDivider(color = l.ink, thickness = 1.dp)
+                    HorizontalDivider(color = l.rule, thickness = 1.dp)
                     AnswerCard(a, true, onOpen, { x -> feed = feed?.map { if (it.id == x.id) x else it } })
                 }
             }
@@ -325,7 +332,7 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
                     for ((k, label) in listOf("today" to t("الأشهر النهارده", "Top today"), "week" to t("الأشهر الأسبوع ده", "Top this week"), "new" to t("الجديد", "Newest"), "random" to t("عشوائي", "Random"))) {
                         val on = view == k
                         Text(label, style = strong, color = if (on) l.btnInk else l.ink, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) l.btn else Color.Transparent)
-                            .border(2.dp, if (on) l.btn else l.ink, RoundedCornerShape(20.dp)).semantics { selected = on }.clickable(role = Role.Tab) { view = k }.padding(horizontal = 14.dp, vertical = 6.dp))
+                            .border(2.dp, if (on) l.btn else l.edge, RoundedCornerShape(20.dp)).semantics { selected = on }.clickable(role = Role.Tab) { view = k }.padding(horizontal = 14.dp, vertical = 6.dp))
                     }
                 }
                 PeopleStrip(t("ناس تتابعها", "People to follow"), people.filter { it.handle != me.handle }, onOpen) { s -> people = people.map { if (it.handle == s.handle) s else it } }
@@ -336,7 +343,7 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
             }
             items(items.orEmpty(), key = { "e" + it.id }) { a ->
                 Column(Modifier.animateItem()) {
-                    HorizontalDivider(color = l.ink, thickness = 1.dp)
+                    HorizontalDivider(color = l.rule, thickness = 1.dp)
                     AnswerCard(a, true, onOpen, { x -> items = items?.map { if (it.id == x.id) x else it } })
                 }
             }
@@ -366,7 +373,7 @@ private fun ProfileHead(who: Person, bio: String, theme: String, stats: @Composa
         Ink(l.posterText) {
             Column(Modifier.fillMaxWidth().background(l.poster).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 22.dp)) {
                 top()
-                Face(who, 96.dp)
+                BigFace(who, 96.dp)
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Who(who, style = big.copy(fontSize = 30.sp, lineHeight = 36.sp)); if (who.plus) PlusPill()
                 }
@@ -415,11 +422,11 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
                 t("لما ترد على رسالة وتنشر الرد، هيظهر هنا وعلى صفحتك.", "When you reply to a message and publish it, it shows here and on your page."))
         }
         p?.pinned?.let { pin -> item(key = "pin" + pin.id) {
-            HorizontalDivider(color = l.ink, thickness = 2.dp)
+            HorizontalDivider(color = l.rule, thickness = 2.dp)
             AnswerCard(pin, false, onOpen, { x -> p = p?.copy(pinned = x) }, mine = true, pinned = true, onPin = { scope.launch { load() } }, onGone = { scope.launch { load(); runCatching { setMe(Api.me()) } } })
         } }
         items(p?.answers.orEmpty(), key = { "m" + it.id }) { a ->
-            HorizontalDivider(color = l.ink, thickness = 1.dp)
+            HorizontalDivider(color = l.rule, thickness = 1.dp)
             AnswerCard(a, false, onOpen, { x -> p = p?.copy(answers = p!!.answers.map { if (it.id == x.id) x else it }) }, mine = true,
                 onPin = { scope.launch { load() } }, onGone = { scope.launch { load(); runCatching { setMe(Api.me()) } } })
         }
@@ -493,11 +500,11 @@ fun PersonScreen(handle: String, me: Me, onOpen: (String) -> Unit, onBack: () ->
             if (x.answers.isEmpty() && x.pinned == null) Empty("answers", t("لسه مانشرش ردود.", "No published answers yet."), t("ابعتله أول سؤال، يمكن يرد عليه وينشره.", "Send the first question. They might answer it here."))
         }
         x.pinned?.let { pin -> item(key = "pin" + pin.id) {
-            HorizontalDivider(color = l.ink, thickness = 2.dp)
+            HorizontalDivider(color = l.rule, thickness = 2.dp)
             AnswerCard(pin, false, onOpen, { y -> p = x.copy(pinned = y) }, pinned = true)
         } }
         items(x.answers, key = { "p" + it.id }) { a ->
-            HorizontalDivider(color = l.ink, thickness = 1.dp)
+            HorizontalDivider(color = l.rule, thickness = 1.dp)
             AnswerCard(a, false, onOpen, { y -> p = x.copy(answers = x.answers.map { if (it.id == y.id) y else it }) })
         }
         item {
@@ -518,12 +525,14 @@ fun AskSheet(p: Profile, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf<Boolean?>(null) }
+    var named by remember { mutableStateOf(false) }
     val max = Api.config?.optInt("maxMessage", 500)?.takeIf { it > 0 } ?: 500
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = l.paper, contentColor = l.ink, shape = RoundedCornerShape(0.dp)) {
         Column(Modifier.padding(horizontal = 22.dp).padding(bottom = 30.dp).imePadding()) {
             if (sent != null) {
                 Text(t("وصلت.", "Sent."), style = big)
-                Text(t("${p.who.name} مش هيعرف إنها منك. لو رد ونشر الرد، هيظهر على صفحته.", "${p.who.name} won’t know it’s from you. If they publish a reply, it shows on their page."), modifier = Modifier.padding(vertical = 10.dp))
+                Text(if (named) t("${p.who.name} هيشوف إنها منك. لو رد ونشر الرد، هيظهر على صفحته باسمك.", "${p.who.name} will see it’s from you. If they publish a reply, it shows on their page with your name.")
+                    else t("${p.who.name} مش هيعرف إنها منك. لو رد ونشر الرد، هيظهر على صفحته.", "${p.who.name} won’t know it’s from you. If they publish a reply, it shows on their page."), modifier = Modifier.padding(vertical = 10.dp))
                 if (sent == true) Text(t("لو إنت مضايق أو محتاج حد تكلمه، كلّم حد بتثق فيه.", "If you’re going through something, talk to someone you trust."), style = fine, color = l.soft)
                 Btn(t("اكتب واحدة تانية", "Write another"), { text = ""; sent = null }, line = true, wide = true, modifier = Modifier.padding(top = 14.dp))
                 return@Column
@@ -531,13 +540,18 @@ fun AskSheet(p: Profile, onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Face(p.who, 36.dp); Text(t("رسالة لـ ", "To ") + p.who.name, style = strong) }
             Text(p.ask, style = big.copy(fontSize = 28.sp, lineHeight = 34.sp), modifier = Modifier.padding(vertical = 12.dp))
             Field(text, { text = it.take(max) }, hint = t("اكتب هنا…", "Write here…"), lines = 5)
+            // Anonymous unless the asker chooses otherwise, one message at a time.
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp).clickable(role = Role.Switch) { named = !named }, verticalAlignment = Alignment.CenterVertically) {
+                Text(if (named) t("${p.who.name} هيشوف اسمك", "${p.who.name} will see your name") else t("ابعت باسمي بدل ما تبقى مجهول", "Send with my name instead"), style = strong, modifier = Modifier.weight(1f))
+                androidx.compose.material3.Switch(named, { named = it }, colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = l.btn, checkedThumbColor = l.btnInk))
+            }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Text(t("اسمك مش هيظهر.", "Your name won’t show."), style = fine, color = l.soft, modifier = Modifier.weight(1f))
+                Text(if (named) t("اسمك هيظهر مع الرسالة.", "Your name shows with it.") else t("اسمك مش هيظهر.", "Your name won’t show."), style = fine, color = l.soft, modifier = Modifier.weight(1f))
                 Text("${num(text.length.toLong())}/${num(max.toLong())}", style = fine, color = l.soft)
             }
             if (error.isNotEmpty()) Err(error)
             Btn(t("ابعت", "Send"), {
-                scope.launch { busy = true; error = ""; try { sent = Api.ask(p.handle, text.trim()) } catch (e: Fail) { error = why(e) } finally { busy = false } }
+                scope.launch { busy = true; error = ""; try { sent = Api.ask(p.handle, text.trim(), named) } catch (e: Fail) { error = why(e) } finally { busy = false } }
             }, enabled = !busy && text.isNotBlank(), wide = true, modifier = Modifier.padding(top = 12.dp))
         }
     }

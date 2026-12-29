@@ -24,8 +24,19 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         if (Api.token == null) return Result.success()
         val me = try { Api.me() } catch (e: Fail) { return if (e.code == "offline" || e.status >= 500) Result.retry() else Result.success() }
         val seen = Api.store.getInt("seen", 0)
-        Api.store.edit().putInt("seen", me.unread).apply()
+        val lastActivity = Api.store.getInt("seenActivity", 0)
+        Api.store.edit().putInt("seen", me.unread).putInt("seenActivity", me.activity).apply()
         if (me.unread > seen) notify(applicationContext, me.unread)
+        // Likes and new followers, as a count: who did it stays private, as in the app.
+        if (activityOn && me.activity > lastActivity) activity(applicationContext, me.activity)
+        // Announcements from the TellMeToo team, to everyone or to this person.
+        if (newsOn && me.notices > 0) runCatching {
+            val last = Api.store.getLong("lastNotice", 0)
+            Api.call("GET", "/notices").optJSONArray("items").objects().filter { !it.optBoolean("seen") && it.getLong("id") > last }.take(3).forEach { n ->
+                news(applicationContext, n.getLong("id"), n.optString("title").ifBlank { "TellMeToo" }, n.optString("text"), n.str("link"))
+                Api.store.edit().putLong("lastNotice", maxOf(Api.store.getLong("lastNotice", 0), n.getLong("id"))).apply()
+            }
+        }
         return Result.success()
     }
 
@@ -36,6 +47,10 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
         val on get() = Api.store.getBoolean("notify", false)
+        val activityOn get() = Api.store.getBoolean("notifyActivity", true)
+        val newsOn get() = Api.store.getBoolean("notifyNews", true)
+        fun setActivity(v: Boolean) = Api.store.edit().putBoolean("notifyActivity", v).apply()
+        fun setNews(v: Boolean) = Api.store.edit().putBoolean("notifyNews", v).apply()
 
         fun set(context: Context, enabled: Boolean) {
             Api.store.edit().putBoolean("notify", enabled).apply()
@@ -50,6 +65,25 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         fun seen(context: Context, unread: Int) {
             Api.store.edit().putInt("seen", unread).apply()
             NotificationManagerCompat.from(context).cancel(1)
+        }
+
+        private fun channel(context: Context, id: String, name: String) =
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_DEFAULT))
+        private fun show(context: Context, id: Int, channel: String, title: String, text: String, link: String? = null) {
+            if (!allowed(context)) return
+            val go = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).apply { link?.let { data = android.net.Uri.parse("https://${BuildConfig.API_HOST}$it") } }
+            val open = PendingIntent.getActivity(context, id, go, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val note = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.notification).setContentTitle(title)
+                .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).setColor(0xFFFFC815.toInt()).build()
+            try { NotificationManagerCompat.from(context).notify(id, note) } catch (_: SecurityException) {}
+        }
+        private fun activity(context: Context, n: Int) {
+            channel(context, "activity", t("لايكات ومتابعين", "Likes and followers"))
+            show(context, 2, "activity", "TellMeToo", if (n == 1) t("في حاجة جديدة على ردودك: لايك أو متابع جديد", "Something new: a like or a new follower") else t("${num(n.toLong())} حاجات جديدة: لايكات ومتابعين", "$n new likes and followers"), "/activity")
+        }
+        private fun news(context: Context, id: Long, title: String, text: String, link: String?) {
+            channel(context, "news", t("أخبار من TellMeToo", "News from TellMeToo"))
+            show(context, 1000 + (id % 100000).toInt(), "news", title, text, link)
         }
 
         private fun notify(context: Context, n: Int) {

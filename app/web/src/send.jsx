@@ -18,7 +18,7 @@ function Follow({ handle, on, onChange }) {
 
 export function SendPage({ handle }) {
   useLang();
-  const [p, setP] = useState(), [failed, setFailed] = useState(), [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(), [report, setReport] = useState(false);
+  const [p, setP] = useState(), [failed, setFailed] = useState(), [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(), [report, setReport] = useState(false), [named, setNamed] = useState(false);
   const draft = useRef(secret()), start = useRef(0), box = useRef(null);
   const cfg = useConfig();
   useEffect(() => { api('GET', '/p/' + encodeURIComponent(handle)).then(setP, setFailed); }, [handle]);
@@ -27,7 +27,7 @@ export function SendPage({ handle }) {
   const left = (cfg?.maxMessage || 500) - [...text].length;
   async function send(e) {
     e.preventDefault(); if (busy) return; setBusy(true); setError('');
-    try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care }); draft.current = secret(); setText(''); scrollTo(0, 0); }
+    try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current, ...(named ? { named: true } : {}) }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care }); draft.current = secret(); setText(''); scrollTo(0, 0); }
     catch (x) { setError(why(x)); } finally { setBusy(false); }
   }
   function idea() { setText(T(...STARTERS[start.current++ % STARTERS.length]) + ' '); box.current?.focus(); }
@@ -47,9 +47,10 @@ export function SendPage({ handle }) {
       <label className="sr" htmlFor="msg">{T('رسالتك', 'Your message')}</label>
       <textarea id="msg" ref={box} dir={text ? 'auto' : undefined} rows={6} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب هنا…', 'Write here…')} />
       <div className="under"><button type="button" className="text" onClick={idea}>{T('مش عارف تبدأ منين؟', 'Not sure how to start?')}</button>{left <= 100 && <span className={left < 0 ? 'over' : ''}>{left}</span>}</div>
+      {p.following !== undefined && <label className="named"><input type="checkbox" checked={named} onChange={e => setNamed(e.target.checked)} /><span>{named ? T(`${p.name} هيشوف اسمك`, `${p.name} will see your name`) : T('ابعت باسمي بدل ما تبقى مجهول', 'Send with my name instead of anonymously')}</span></label>}
       {error && <Err>{error}</Err>}
       <button className="btn wide" disabled={busy || !text.trim() || left < 0}>{busy ? T('بتتبعت…', 'Sending…') : T('ابعت', 'Send')}</button>
-      <p className="fine">{T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
+      <p className="fine">{named ? T('اسمك هيظهر مع الرسالة، وكمان مع الرد لو اتنشر.', 'Your name shows with the message, and with the reply if it is published.') : T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
     </form></main>}
     {(p.answers.length > 0 || p.pinned) && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</span></h2>
       {p.pinned && <div className="cards"><Answer a={p.pinned} who={p} theme={p.theme} pinned mine={p.mine} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}

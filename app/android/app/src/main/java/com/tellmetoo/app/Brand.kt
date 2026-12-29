@@ -53,11 +53,18 @@ val Body = FontFamily(Font(R.font.plex), Font(R.font.plex_semibold, FontWeight.S
 /** Colours for light and dark, like the site's CSS variables. [c] is the page colour the owner picked. */
 @Immutable
 data class Look(val dark: Boolean, val c: Color = Yellow) {
-    val ink = if (dark) Color(0xFFF4F4F4) else Color.Black
-    val soft = if (dark) Color(0xFFB3B3B3) else Color(0xFF595959)
-    val page = if (dark) Color(0xFF161616) else Color.White
-    val paper = if (dark) Color(0xFF262626) else Color.White
-    val off = if (dark) Color(0xFF3B3B3B) else Color(0xFFD9D9D9)
+    // Dark is soft grey on charcoal, not white on black: lines between things are faint, and only what you can press is bright.
+    val ink = if (dark) Color(0xFFE8E6E1) else Color.Black
+    val soft = if (dark) Color(0xFFA09D97) else Color(0xFF595959)
+    val page = if (dark) Color(0xFF17171A) else Color.White
+    val paper = if (dark) Color(0xFF222226) else Color.White
+    val off = if (dark) Color(0xFF34343A) else Color(0xFFD9D9D9)
+    /** Lines that separate things: quiet in dark mode, so they don't shine. */
+    val rule = if (dark) Color(0xFF34343A) else Color.Black
+    /** Edges of boxes you type into or cards: visible, not glaring. */
+    val edge = if (dark) Color(0xFF55555C) else Color.Black
+    /** Links are the page colour in dark mode, so it's clear what can be tapped. */
+    val link = if (dark) c else Color.Unspecified
     val offInk = if (dark) Color(0xFFA3A3A3) else Color(0xFF6B6B6B)
     val btn = if (dark) c else Color.Black
     val btnInk = if (dark) Color.Black else Color.White
@@ -120,7 +127,7 @@ fun Btn(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabl
 @Composable
 fun Link(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
     Text(
-        label, style = bodyStyle.copy(textDecoration = TextDecoration.Underline), color = color,
+        label, style = bodyStyle.copy(textDecoration = TextDecoration.Underline, fontWeight = if (look.dark) FontWeight.SemiBold else null), color = if (color == Color.Unspecified) look.link else color,
         modifier = modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onClick).wrapContentHeight(Alignment.CenterVertically),
     )
 }
@@ -140,7 +147,7 @@ fun Field(
             modifier = Modifier.fillMaxWidth().semantics { if (label != null) contentDescription = label },
             decorationBox = { inner ->
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).border(2.dp, l.ink, RoundedCornerShape(4.dp))
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).border(2.dp, l.edge, RoundedCornerShape(4.dp))
                         .background(l.paper, RoundedCornerShape(4.dp)).padding(horizontal = 13.dp, vertical = 12.dp),
                     verticalAlignment = if (lines == 1) Alignment.CenterVertically else Alignment.Top,
                 ) {

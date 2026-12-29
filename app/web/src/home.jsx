@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, T, why, ago, copy, link, uploadPic, useConfig } from './lib.mjs';
-import { A, Err, Face, Logo, ReportForm, Sheet, Who } from './parts.jsx';
+import { A, Err, Face, Logo, ReportForm, Sheet, Who, Viewer } from './parts.jsx';
+import { GAMES } from './games.mjs';
 import { drawCard, shareCard } from './card.mjs';
 import { today } from './daily.mjs';
 
@@ -31,26 +32,33 @@ export function Home({ me, setMe }) {
       <div className="actions"><button className="btn" onClick={story}>{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
     </header>
     <main className="inbox">
-      <div className="inbox-head"><h2>{box === 'inbox' ? T('رسايلك', 'Your messages') : T('المتفلتر', 'Filtered')}</h2>{(list?.filtered > 0 || box === 'filtered') && <button className="text" onClick={() => setBox(box === 'inbox' ? 'filtered' : 'inbox')}>{box === 'inbox' ? T(`المتفلتر (${list.filtered})`, `Filtered (${list.filtered})`) : T('رجوع لرسايلك', 'Back to your messages')}</button>}</div>
+      <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2></div>
+      <div className="chips" role="tablist">{[['inbox', T('الكل', 'All')], ['starred', T('بنجمة', 'Starred') + (list?.starred ? ` ${list.starred}` : '')], ['filtered', T('المتفلتر', 'Filtered') + (list?.filtered ? ` ${list.filtered}` : '')]].map(([k, l]) =>
+        <button key={k} role="tab" aria-selected={box === k} className={box === k ? 'chip on' : 'chip'} onClick={() => setBox(k)}>{l}</button>)}</div>
       {box === 'filtered' && <p className="fine">{T('شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد ٣٠ يوم.', 'Insults, links, numbers and words you chose to hide. Deleted after 30 days.')}</p>}
       {error && <Err>{error} <button className="text" onClick={() => load()}>{T('حمّل تاني', 'Reload')}</button></Err>}
+      {list && !list.items.length && box === 'starred' && <p className="none">{T('حط نجمة على الرسايل اللي عايز ترجعلها، هتلاقيها هنا.', 'Star the messages you want to come back to and they’ll be here.')}</p>}
       {list && !list.items.length && box === 'inbox' && <p className="none">{T('لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.', 'No messages yet. Put your link in your story or bio and the first one will show up here.')}</p>}
-      <ul className="msgs">{list?.items.map(m => <li key={m.id} className={m.read ? '' : 'new'}><button onClick={() => read(m)}><span dir="auto" className="words">{m.text}</span><span className="when">{!m.read && <b>{T('جديدة', 'New')}</b>} {ago(m.at)}{m.reply && (m.public ? T('، رديت ونشرت', ', published') : T('، رديت', ', replied'))}</span></button></li>)}</ul>
+      <ul className="msgs">{list?.items.map(m => <li key={m.id} className={m.read ? '' : 'new'}><button onClick={() => read(m)}>{m.from && <span className="from"><Face p={m.from} size={22} /><Who p={m.from} /></span>}<span dir="auto" className="words">{m.text}</span><span className="when">{m.star && <span className="star" aria-label={T('بنجمة', 'Starred')}>★</span>}{!m.read && <b>{T('جديدة', 'New')}</b>} {ago(m.at)}{m.reply && (m.public ? T('، رديت ونشرت', ', published') : T('، رديت', ', replied'))}</span></button></li>)}</ul>
       {list?.next && <button className="btn line wide" onClick={() => load(true)}>{T('رسايل أقدم', 'Older messages')}</button>}
       <Bell />
     </main>
-    {current && <Message key={current.id} m={current} me={me} onClose={() => setOpen(null)} onChange={x => { change(current.id, x); if (!x.id || x.filtered !== current.filtered) { setOpen(null); if (current.filtered) load(); } }} />}
+    {current && <Message key={current.id} m={current} me={me} onClose={() => setOpen(null)} onChange={x => { change(current.id, x); if (!x.id || x.filtered !== current.filtered || (box === 'starred' && !x.star)) { setOpen(null); load(); } }} />}
     {edit && <Question me={me} onClose={() => setEdit(false)} onSave={x => { setMe(x); setEdit(false); }} />}
     {note && <p className="toast" role="status">{note}</p>}
   </div>;
 }
 
+// The question on your page: write your own, or pick a ready card, which brings its own colour.
 function Question({ me, onClose, onSave }) {
-  const [text, setText] = useState(me.prompt), [error, setError] = useState('');
-  const ideas = [['إيه أول حاجة تيجي في بالك لما تسمع اسمي؟', 'What’s the first thing you think of when you hear my name?'], ['قولّي حاجة عمرك ما قلتهالي', 'Tell me something you’ve never told me'], ['اسألني أي حاجة وهرد', 'Ask me anything, I’ll answer'], ['إيه أكتر حاجة بتضايقك فيا؟', 'What annoys you most about me?']];
-  return <Sheet title={T('السؤال اللي الناس هتشوفه', 'The question people will see')} onClose={onClose}><form className="fields" onSubmit={e => { e.preventDefault(); api('PATCH', '/me', { prompt: text }).then(onSave, x => setError(why(x))); }}>
+  const c = useConfig(), [text, setText] = useState(me.prompt), [theme, setTheme] = useState(me.theme), [error, setError] = useState('');
+  const allowed = g => !c?.themes || c.themes.includes(g.theme);
+  return <Sheet title={T('السؤال اللي الناس هتشوفه', 'The question people will see')} onClose={onClose}><form className="fields" onSubmit={e => { e.preventDefault(); api('PATCH', '/me', { prompt: text, ...(theme !== me.theme ? { theme } : {}) }).then(onSave, x => setError(why(x))); }}>
     <textarea aria-label={T('السؤال', 'Question')} rows={2} maxLength={100} dir="auto" value={text} onChange={e => setText(e.target.value.replace(/\n/g, ' '))} />
-    <div className="choices">{ideas.map(i => <button type="button" key={i[1]} onClick={() => setText(T(...i))}>{T(...i)}</button>)}</div>
+    <h3 className="games-title">{T('أو اختار كارت جاهز', 'Or pick a ready card')}</h3>
+    <div className="games">{GAMES.filter(allowed).map(g => { const q = T(...g.ask); return <button type="button" key={g.id} className={'game t-' + g.theme + (text === q ? ' on' : '')} aria-pressed={text === q} onClick={() => { setText(q); setTheme(g.theme); }}>
+      <span className="game-name">{T(g.ar, g.en)}</span><span className="game-q" dir="auto">{q}</span></button>; })}</div>
+    {theme !== me.theme && <p className="fine">{T('الكارت ده هيغيّر لون صفحتك كمان.', 'This card changes your page colour too.')}</p>}
     {error && <Err>{error}</Err>}<button className="btn wide">{T('احفظ السؤال', 'Save question')}</button></form></Sheet>;
 }
 
@@ -64,17 +72,19 @@ function Message({ m, me, onClose, onChange }) {
   const ready = text.trim() || pic;
   async function act(name, body = {}) { setBusy(true); setError(''); try { const r = await api('POST', `/messages/${m.id}/${name}`, body); if (name === 'reply') setEditing(false); onChange(r); } catch (e) { setError(why(e)); } finally { setBusy(false); } }
   const picture = async () => { await shareCard(await drawCard({ theme: me.theme, title: m.text, note: m.reply, pic: m.pic, url: link(me.handle) }), 'https://' + link(me.handle)); };
+  const [big, setBig] = useState(false);
   return <Sheet title={T(`وصلتك ${ago(m.at)}`, `Received ${ago(m.at)}`)} onClose={onClose}>
+    {m.from ? <A to={'/' + m.from.handle} className="card-who from-line"><Face p={m.from} size={32} /><span>{T('من ', 'From ')}<Who p={m.from} /></span></A> : <p className="fine anon">{T('من حد مش معروف', 'From someone anonymous')}</p>}
     <p className="note" dir="auto">{m.text}</p>
     {editing ? <><label className="sr" htmlFor="rep">{T('ردك', 'Your reply')}</label><textarea id="rep" rows={3} dir={text ? 'auto' : undefined} maxLength={500} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب ردك…', 'Write your reply…')} />
       <div className="attach">{pic ? <><img src={pic.url} alt={T('الصورة اللي هترد بيها', 'The picture you’re replying with')} /><button className="text" onClick={() => setPic(null)}>{T('شيل الصورة', 'Remove picture')}</button></>
         : pictures === false ? null : <label className="text pic-pick">{T('رد بصورة', 'Reply with a picture')}<input type="file" accept="image/*" onChange={pick} disabled={busy} /></label>}</div>
       <div className="actions"><button className="btn" disabled={busy || !ready} onClick={() => send(true)}>{T('انشر الرد', 'Publish reply')}</button><button className="btn line" disabled={busy || !ready} onClick={() => send(false)}>{T('رد خاص', 'Reply privately')}</button></div>
       <p className="fine">{T('المنشور بيظهر على صفحتك مع الرسالة. الخاص بيشوفه اللي بعت بس.', 'Published replies appear on your page with the message. Private ones are seen only by whoever sent it.')}</p></>
-      : <>{m.reply && <p className="reply" dir="auto">{m.reply}</p>}{m.pic && <img className="note-pic" src={m.pic} alt={T('الصورة اللي رديت بيها', 'The picture you replied with')} />}<p className="fine">{m.public ? T('منشور على صفحتك', 'Published on your page') : T('رد خاص', 'Private reply')}</p>
+      : <>{m.reply && <p className="reply" dir="auto">{m.reply}</p>}{m.pic && <button className="pic" onClick={() => setBig(true)} aria-label={T('كبّر الصورة', 'Open the picture')}><img className="note-pic" src={m.pic} alt={T('الصورة اللي رديت بيها', 'The picture you replied with')} /></button>}{big && <Viewer src={m.pic} alt={T('الصورة اللي رديت بيها', 'The picture you replied with')} onClose={() => setBig(false)} />}<p className="fine">{m.public ? T('منشور على صفحتك', 'Published on your page') : T('رد خاص', 'Private reply')}</p>
       <div className="actions"><button className="btn" onClick={picture}>{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => setEditing(true)}>{T('عدّل الرد', 'Edit reply')}</button></div></>}
     {error && <Err>{error}</Err>}
-    <div className="row">{m.filtered && <button className="text" onClick={() => act('keep')}>{T('انقلها لرسايلك', 'Move to messages')}</button>}<button className="text" onClick={() => setMore('delete')}>{T('امسح', 'Delete')}</button><button className="text" onClick={() => setMore('block')}>{T('احظر اللي بعت', 'Block sender')}</button><button className="text" onClick={() => setMore('report')}>{T('بلّغ', 'Report')}</button></div>
+    <div className="row"><button className="text" disabled={busy} onClick={() => act(m.star ? 'unstar' : 'star')}>{m.star ? T('شيل النجمة', 'Unstar') : T('حط نجمة', 'Star')}</button>{m.filtered && <button className="text" onClick={() => act('keep')}>{T('انقلها لرسايلك', 'Move to messages')}</button>}<button className="text" onClick={() => setMore('delete')}>{T('امسح', 'Delete')}</button><button className="text" onClick={() => setMore('block')}>{T('احظر اللي بعت', 'Block sender')}</button><button className="text" onClick={() => setMore('report')}>{T('بلّغ', 'Report')}</button></div>
     {more === 'delete' && <Sure q={T('الرسالة هتتمسح نهائي.', 'The message will be gone for good.')} yes={T('امسح الرسالة', 'Delete message')} go={() => act('delete')} />}
     {more === 'block' && <Sure q={T('كل رسايله هتتمسح ومش هيعرف يبعتلك من جهازه تاني. مش هنقوله.', 'All their messages will be deleted and their device can’t write to you again. They won’t be told.')} yes={T('احظر', 'Block')} go={() => act('block')} />}
     {more === 'report' && <><p>{T('هنراجع الرسالة، وهتختفي من عندك واللي بعتها هيتحظر.', 'We’ll review it. It disappears from your inbox and the sender is blocked.')}</p><ReportForm busy={busy} onSend={reason => act('report', { reason })} /></>}

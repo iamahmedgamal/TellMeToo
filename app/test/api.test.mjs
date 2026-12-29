@@ -316,3 +316,23 @@ test('activity, one answer on its own page, reports on answers, pin and unpublis
   assert.equal(after.pinned, undefined); assert.equal(after.answerCount, 1);
   assert.equal((await g('GET', `/api/a/${a}`)).status, 404);
 });
+
+test('asking with your name, starring messages', async () => {
+  const owner = await member('namedpage'), asker = await member('namedasker'), g = guest();
+  const rid = secret;
+  assert.equal((await g('POST', '/api/p/namedpage', { text: 'مين؟', receipt: rid(), named: true })).status, 401);
+  await asker.call('POST', '/api/p/namedpage', { text: 'أنا عمر، إزيك؟', receipt: rid(), named: true });
+  await asker.call('POST', '/api/p/namedpage', { text: 'ومن غير اسم', receipt: rid() });
+  const items = (await owner.call('GET', '/api/messages')).data.items;
+  const named = items.find(m => m.text.startsWith('أنا')), plain = items.find(m => m.text.startsWith('ومن'));
+  assert.equal(named.from.handle, 'namedasker'); assert.equal(plain.from, undefined);
+  // a public answer shows who asked, when they asked with their name
+  await owner.call('POST', `/api/messages/${named.id}/reply`, { text: 'تمام', public: true });
+  assert.equal((await g('GET', '/api/p/namedpage')).data.answers[0].from.handle, 'namedasker');
+  // stars
+  await owner.call('POST', `/api/messages/${plain.id}/star`, {});
+  const starred = (await owner.call('GET', '/api/messages?box=starred')).data;
+  assert.deepEqual(starred.items.map(m => m.id), [plain.id]); assert.equal(starred.starred, 1);
+  await owner.call('POST', `/api/messages/${plain.id}/unstar`, {});
+  assert.equal((await owner.call('GET', '/api/messages?box=starred')).data.items.length, 0);
+});

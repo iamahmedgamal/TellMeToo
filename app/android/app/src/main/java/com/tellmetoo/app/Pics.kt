@@ -10,6 +10,11 @@ import android.util.LruCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -140,7 +145,73 @@ fun PlusPill() {
 /** A reply picture, as wide as it can be, never taller than most of the screen. */
 @Composable
 fun ReplyPic(path: String, description: String, modifier: Modifier = Modifier) {
+    var open by remember { mutableStateOf(false) }
     val img = picture(path) ?: return Spacer(modifier.fillMaxWidth().height(160.dp))
     Image(img, description, contentScale = ContentScale.Fit, modifier = modifier.fillMaxWidth().heightIn(max = 480.dp)
-        .aspectRatio(img.width.toFloat() / img.height, matchHeightConstraintsFirst = false).clip(RoundedCornerShape(4.dp)).border(2.dp, look.ink, RoundedCornerShape(4.dp)))
+        .aspectRatio(img.width.toFloat() / img.height, matchHeightConstraintsFirst = false).clip(RoundedCornerShape(4.dp)).border(2.dp, look.edge, RoundedCornerShape(4.dp))
+        .clickable(role = androidx.compose.ui.semantics.Role.Image, onClickLabel = t("كبّر الصورة", "Open the picture")) { open = true })
+    if (open) PicViewer(path, img, description, onClose = { open = false })
+}
+
+/** A picture on its own, over everything: pinch to zoom, double tap to zoom in or out, save it to the phone or share it. */
+@Composable
+fun PicViewer(path: String, img: ImageBitmap, description: String, onClose: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var shift by remember { mutableStateOf(Offset.Zero) }
+    var note by remember { mutableStateOf("") }
+    val shown by androidx.compose.animation.core.animateFloatAsState(1f, label = "in")
+    androidx.compose.ui.window.Dialog(onClose, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Image(img, description, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()
+                .pointerInput(Unit) { detectTransformGestures { _, pan, z, _ -> zoom = (zoom * z).coerceIn(1f, 5f); shift = if (zoom == 1f) Offset.Zero else shift + pan } }
+                .pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (zoom > 1f) { zoom = 1f; shift = Offset.Zero } else zoom = 2.5f }) }
+                .graphicsLayer { scaleX = zoom * shown; scaleY = zoom * shown; translationX = shift.x; translationY = shift.y })
+            Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .7f), Color.Transparent))).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Link(t("قفل", "Close"), onClose, color = Color.White)
+                Spacer(Modifier.weight(1f))
+                Link(t("شارك", "Share"), { scope.launch { Api.bytes(path)?.let { sharePicture(context, it) } } }, color = Color.White)
+                Spacer(Modifier.width(18.dp))
+                Link(t("احفظ", "Save"), { scope.launch { note = if (Api.bytes(path)?.let { savePicture(context, it) } == true) t("اتحفظت في الصور", "Saved to your photos") else t("ماعرفناش نحفظها", "Couldn’t save it") } }, color = Yellow)
+            }
+            if (note.isNotEmpty()) {
+                LaunchedEffect(note) { kotlinx.coroutines.delay(2200); note = "" }
+                Text(note, style = strong, color = Color.Black, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 28.dp).background(Yellow).padding(horizontal = 18.dp, vertical = 10.dp))
+            }
+        }
+    }
+}
+
+/** Into the phone's photos, in a TellMeToo album. Older Android versions get the share sheet instead, which needs no permission. */
+suspend fun savePicture(context: Context, jpeg: ByteArray): Boolean = withContext(Dispatchers.IO) {
+    if (Build.VERSION.SDK_INT < 29) { withContext(Dispatchers.Main) { sharePicture(context, jpeg) }; return@withContext true }
+    runCatching {
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "TellMeToo-${System.currentTimeMillis()}.jpg")
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/TellMeToo")
+        }
+        val uri = context.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        context.contentResolver.openOutputStream(uri)!!.use { it.write(jpeg) }
+        true
+    }.getOrDefault(false)
+}
+
+suspend fun sharePicture(context: Context, jpeg: ByteArray) {
+    val file = withContext(Dispatchers.IO) { java.io.File(context.cacheDir, "pictures").apply { mkdirs() }.resolve("tellmetoo.jpg").also { it.writeBytes(jpeg) } }
+    val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("image/jpeg").putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = android.content.ClipData.newRawUri(null, uri) }
+    context.startActivity(android.content.Intent.createChooser(send, t("شارك الصورة", "Share the picture")))
+}
+
+/** A face you can tap to see the picture big, on profiles. */
+@Composable
+fun BigFace(who: Person, size: Dp) {
+    var open by remember { mutableStateOf(false) }
+    val img = picture(who.avatar)
+    Box(if (img != null) Modifier.clickable(role = androidx.compose.ui.semantics.Role.Image, onClickLabel = t("كبّر الصورة", "Open the picture")) { open = true } else Modifier) { Face(who, size) }
+    if (open && img != null && who.avatar != null) PicViewer(who.avatar, img, t("صورة ${who.name}", who.name), onClose = { open = false })
 }

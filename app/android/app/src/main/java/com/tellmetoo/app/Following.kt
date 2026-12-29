@@ -39,7 +39,7 @@ fun Following(onBack: () -> Unit) {
             }
         }
         items(feed.orEmpty(), key = { "a" + it.id }) { a ->
-            HorizontalDivider(color = l.ink, thickness = 1.dp)
+            HorizontalDivider(color = l.rule, thickness = 1.dp)
             Column(Modifier.padding(horizontal = 22.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Face(a.who, 40.dp)
@@ -56,7 +56,7 @@ fun Following(onBack: () -> Unit) {
             if (!pages.isNullOrEmpty()) Text(t("الصفحات", "Pages"), style = big.copy(fontSize = 26.sp), modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 6.dp))
         }
         items(pages.orEmpty(), key = { "p" + it.handle }) { p ->
-            HorizontalDivider(color = l.ink, thickness = 1.dp)
+            HorizontalDivider(color = l.rule, thickness = 1.dp)
             Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Face(p.who, 40.dp)
                 Spacer(Modifier.width(10.dp))

@@ -33,6 +33,9 @@ for (const [handle, name, bio, qa] of others) {
 }
 for (const h of ['sara', 'omar.k']) await post('/api/follow/' + h, {}, { Cookie: session });
 await post('/api/follow/boss', {}, { Cookie: cookies.sara }); await post('/api/follow/boss', {}, { Cookie: cookies.nour });
+// One message with a name on it, and a starred one, so both show up when the screens are checked.
+await post('/api/p/boss', { text: 'أنا عمر، فاكرة لما اتقابلنا في معرض الكتاب؟', receipt: rid(), named: true }, { Cookie: cookies['omar.k'] });
+await db.prepare("UPDATE messages SET star=1 WHERE id=2").run();
 const { results: pub } = await db.prepare('SELECT id FROM messages WHERE reply_public=1').all();
 for (const [i, m] of pub.entries()) for (const c of Object.values(cookies).slice(0, 1 + (i % 3))) await post(`/api/answers/${m.id}/like`, {}, { Cookie: c });
 console.log(`${base}/boss\n${session}`);
