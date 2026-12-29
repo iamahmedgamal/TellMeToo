@@ -402,13 +402,14 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     async message(m, from) {
       from ??= await this.askers([m]);
       return { id: m.id, text: await this.keys.open(m.body, 'msg:' + m.uid), read: !!m.read, at: m.created, reply: await this.keys.open(m.reply, 'reply:' + m.uid), public: !!m.reply_public, filtered: m.box === 'filtered' || undefined,
-        star: !!m.star || undefined, from: from.get(m.from_uid), ...(m.pic ? { pic: picUrl(m.pic) } : {}), ...voiceOf(m) };
+        star: !!m.star || undefined, self: m.sender === 'self' || undefined, from: from.get(m.from_uid), ...(m.pic ? { pic: picUrl(m.pic) } : {}), ...voiceOf(m) };
     }
     async inbox(u) {
-      const want = this.url.searchParams.get('box'), box = want === 'filtered' ? 'filtered' : 'inbox', before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
-      const { results } = want === 'starred'
-        ? await this.q('SELECT * FROM messages WHERE uid=? AND star=1 AND id<? ORDER BY id DESC LIMIT ?', u.id, before, PAGE + 1).all()
-        : await this.q('SELECT * FROM messages WHERE uid=? AND box=? AND id<? ORDER BY id DESC LIMIT ?', u.id, box, before, PAGE + 1).all();
+      const sp = this.url.searchParams, want = sp.get('box'), box = want === 'filtered' ? 'filtered' : 'inbox', old = sp.get('order') === 'old';
+      // Filters: who wrote (anonymous or with a name), and newest or oldest first. The cursor is the last id shown.
+      const cursor = Number(sp.get('before')) || (old ? 0 : Number.MAX_SAFE_INTEGER), who = { anon: " AND from_uid IS NULL AND sender<>'self'", named: ' AND from_uid IS NOT NULL' }[sp.get('from')] || '';
+      const where = (want === 'starred' ? 'uid=? AND star=1' : 'uid=? AND box=?') + who + (old ? ' AND id>?' : ' AND id<?');
+      const { results } = await this.q(`SELECT * FROM messages WHERE ${where} ORDER BY id ${old ? 'ASC' : 'DESC'} LIMIT ?`, ...(want === 'starred' ? [u.id] : [u.id, box]), cursor, PAGE + 1).all();
       const more = results.length > PAGE, rows = results.slice(0, PAGE), from = await this.askers(rows);
       const [filtered, starred] = await Promise.all(["box='filtered'", 'star=1'].map(w => this.q(`SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE uid=? AND ${w} LIMIT 100)`, u.id).first('n')));
       return { items: await Promise.all(rows.map(m => this.message(m, from))), next: more ? rows.at(-1).id : null, filtered, starred };

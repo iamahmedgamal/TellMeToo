@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go } from './lib.mjs';
-import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer } from './parts.jsx';
+import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer, Voice } from './parts.jsx';
+import { drawCard, shareCard } from './card.mjs';
 
 const n = x => (x || 0).toLocaleString('en');
 const on = (c, k) => c?.[k] !== false;
@@ -11,6 +12,7 @@ const PATHS = {
   mail: 'M3 5.5h18v13H3zM3.5 6l8.5 7 8.5-7', self: 'M12 3.5a4 4 0 1 1 0 8a4 4 0 0 1 0-8zM4.5 20.5c0-4.2 3.4-6.5 7.5-6.5s7.5 2.3 7.5 6.5z',
   bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2.2H4.4zM10 21h4', share: 'M12 14.5V3.8M7.8 7.8 12 3.6l4.2 4.2M5 12.5v8h14v-8',
   more: 'M5.5 12h.01M12 12h.01M18.5 12h.01', pin: 'M9.2 3.5h5.6l-.9 5.6 3.6 3.9H6.5l3.6-3.9zM12 13v7.5',
+  pen: 'M4 20l1-4.5L15.8 4.7a2 2 0 0 1 2.8 0l.7.7a2 2 0 0 1 0 2.8L8.5 19zM13.5 7l3.5 3.5', mic: 'M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5v3', story: 'M7 2.5h10a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 20V4A1.5 1.5 0 0 1 7 2.5zM9 7.5h6M9 11h6M9 14.5h3.5', flame: 'M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.4 2.4-5.4 3.6-8.3.6 1.6 1.6 2.6 2.6 3 .2-2.6 1.1-4.8 3.2-6.5-.3 3.3 3.6 5.8 3.6 11.3 0 3.4-2.6 6.7-6.5 6.7z', ask: 'M4.5 5.5h15v10h-8l-4.5 4v-4h-2.5zM12 8.3v.01M12 10.3v2.5',
   heart: 'M12 20.3s-7.6-4.7-9.4-9.4C1.4 7.7 3.5 4.4 6.9 4.4c2.1 0 3.7 1.2 5.1 3.1 1.4-1.9 3-3.1 5.1-3.1 3.4 0 5.5 3.3 4.3 6.5-1.8 4.7-9.4 9.4-9.4 9.4z',
 };
 export const Glyph = ({ d, filled, size = 24 }) => <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="glyph"><path d={PATHS[d]} fill={filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={d === 'more' ? 3.2 : 2} strokeLinejoin="round" strokeLinecap="round" /></svg>;
@@ -52,13 +54,22 @@ export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone })
     {a.from && <A to={'/' + a.from.handle} className="asked-by"><Face p={a.from} size={20} /><span>{T('سؤال من ', 'Asked by ')}<Who p={a.from} className="" /></span></A>}
     <p dir="auto" className={'slip t-' + (theme || a.theme || 'yellow')}>{a.text}</p>
     {a.reply && <p dir="auto" className="reply">{a.reply}</p>}
+    {a.voice && <Voice src={a.voice} secs={a.secs} />}
     {a.pic && <button className="pic" onClick={() => setBig(true)} aria-label={T('كبّر الصورة', 'Open the picture')}><img src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} loading="lazy" /></button>}
     {big && <Viewer src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} onClose={() => setBig(false)} />}
     <div className="card-foot"><Like a={a} onChange={onChange} />{who && <span className="when">{ago(a.at)}</span>}<span className="grow" />
+      <button className="icon" onClick={() => storyOf(a, p, theme)} aria-label={T('صورة للستوري', 'Picture for your story')}><Glyph d="story" size={21} /></button>
       <button className="icon" onClick={() => share(answerLink(a.id), T(`رد من ${p.name}`, `A reply from ${p.name}`))} aria-label={T('شارك الرد', 'Share this answer')}><Glyph d="share" size={21} /></button>
       <button className="icon" onClick={() => setMenu(true)} aria-label={T('اختيارات تانية', 'More options')}><Glyph d="more" size={21} /></button></div>
     {menu && <AnswerMenu a={a} name={p.name} mine={mine} pinned={pinned} onPin={onPin} onGone={onGone} onClose={() => setMenu(false)} />}
   </article>;
+}
+
+// One tap: the answer drawn as a story picture, with the page's link on it, then the phone's share sheet.
+export async function storyOf(a, p, theme) {
+  toast(T('بنجهّز الصورة…', 'Making the picture…'));
+  try { const r = await shareCard(await drawCard({ theme: theme || a.theme || p.theme || 'yellow', title: a.text, note: a.reply, pic: a.pic, url: link(p.handle) }), answerLink(a.id)); toast(r === 'saved' ? T('الصورة نزلت عندك', 'Picture saved') : ''); }
+  catch { toast(T('معرفناش نعمل الصورة. جرّب تاني.', 'Couldn’t make the picture. Try again.')); }
 }
 
 function AnswerMenu({ a, name, mine, pinned, onPin, onGone, onClose }) {

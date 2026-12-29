@@ -44,6 +44,9 @@ const ERRORS = {
   sending_closed: ['إرسال الرسايل واقف دلوقتي. جرّب تاني بعدين.', 'Sending is paused right now. Try again later.'],
   bad_picture: ['الصورة دي مش هينفع تترفع. جرّب صورة تانية.', 'That picture can’t be used. Try another one.'],
   too_large: ['الصورة كبيرة قوي حتى بعد ما صغّرناها. جرّب صورة تانية.', 'That picture is too big even after shrinking. Try another one.'],
+  bad_voice: ['التسجيل ده مش هينفع يترفع. سجّل تاني.', 'That recording can’t be used. Record again.'],
+  too_long: ['التسجيل أطول من المسموح.', 'That recording is too long.'],
+  plus_only: ['الرد بالصوت لمشتركين Plus.', 'Voice replies are part of Plus.'],
   popup: ['شباك جوجل اتقفل قبل ما تخلّص. دوس تاني.', 'The Google window closed before you finished. Try again.'],
 };
 export const why = e => T(...(ERRORS[e?.code] || ['حصلت مشكلة عندنا. جرّب تاني كمان دقيقة.', 'Something went wrong on our side. Try again in a minute.']));
@@ -121,3 +124,12 @@ export async function share(url, title) {
   await copy(url); toast(T('اللينك اتنسخ', 'Link copied'));
 }
 export const answerLink = id => `https://${location.host}/a/${id}`;
+
+// A recorded voice reply, sent as it is: the browser already compressed it.
+export async function uploadVoice({ blob, secs }) {
+  let res; try { res = await fetch('/api/voices', { method: 'POST', headers: { 'Content-Type': blob.type, 'X-Seconds': String(Math.round(secs)) }, body: blob }); }
+  catch { throw Object.assign(Error('offline'), { code: 'offline' }); }
+  const data = await res.json().catch(() => ({ error: 'try_later' }));
+  if (!res.ok) throw Object.assign(Error(data.error), { code: data.error });
+  return { ...data, url: URL.createObjectURL(blob) };
+}

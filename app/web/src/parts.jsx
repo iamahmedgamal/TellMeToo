@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { SHEET, FOLD, WORD, WORD_WIDTH } from './brand.mjs';
 import { T, setLang, useLang, go, useToast } from './lib.mjs';
 
@@ -57,4 +57,47 @@ export function Viewer({ src, alt, onClose }) {
   return <dialog ref={ref} className="viewer" aria-label={alt} onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => { if (e.target === ref.current || e.target.tagName === 'FIGURE') onClose(); }}>
     <div className="viewer-bar"><button className="text" onClick={onClose}>{T('قفل', 'Close')}</button><a className="btn" href={src} download="TellMeToo.jpg">{T('احفظ الصورة', 'Save picture')}</a></div>
     <figure><img src={src} alt={alt} /></figure></dialog>;
+}
+
+// A voice reply: one button that plays and pauses, bars that fill as it plays, and its length.
+const BARS = [5, 9, 14, 8, 12, 18, 10, 6, 13, 17, 9, 12, 7, 15, 11, 8, 14, 6, 10, 13, 9, 16, 7, 11];
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+export function Voice({ src, secs }) {
+  const ref = useRef(null), [on, setOn] = useState(false), [at, setAt] = useState(0);
+  const flip = () => { const a = ref.current; if (a.paused) { document.querySelectorAll('audio').forEach(x => x !== a && x.pause()); a.play().catch(() => {}); } else a.pause(); };
+  const done = secs ? Math.min(1, at / secs) : 0;
+  return <div className={'voice' + (on ? ' on' : '')}>
+    <button className="voice-play" onClick={flip} aria-label={on ? T('وقّف', 'Pause') : T('اسمع الرد', 'Play the reply')}>
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">{on ? <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /> : <path d="M8 5.5v13l10.5-6.5z" />}</svg></button>
+    <span className="voice-bars" aria-hidden="true">{BARS.map((h, i) => <i key={i} style={{ height: h + 'px' }} className={i / BARS.length < done ? 'done' : ''} />)}</span>
+    <span className="voice-time">{clock(on || at ? at : secs || 0)}</span>
+    <audio ref={ref} src={src} preload="none" onPlay={() => setOn(true)} onPause={() => setOn(false)} onEnded={() => { setOn(false); setAt(0); }} onTimeUpdate={e => setAt(e.target.currentTime)} />
+  </div>;
+}
+
+// Records a short voice reply in the browser, compressed, and stops on its own at the limit.
+const KINDS = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'];
+export const canRecord = () => typeof MediaRecorder !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+export function Recorder({ limit = 30, onDone, onError }) {
+  const [secs, setSecs] = useState(0), rec = useRef(null);
+  useEffect(() => {
+    let stream, timer, start, stopped = false;
+    (async () => {
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+      catch { onError(T('محتاجين إذن الميكروفون عشان تسجّل.', 'We need the microphone to record.')); return; }
+      if (stopped) { stream.getTracks().forEach(t => t.stop()); return; }
+      const mimeType = KINDS.find(k => MediaRecorder.isTypeSupported(k));
+      const r = new MediaRecorder(stream, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 24000 }), parts = [];
+      r.ondataavailable = e => e.data.size && parts.push(e.data);
+      r.onstop = () => { stream.getTracks().forEach(t => t.stop()); clearInterval(timer); const s = Math.min(limit, (Date.now() - start) / 1000); if (s < 1) return onError(T('التسجيل قصير قوي.', 'That was too short.')); onDone({ blob: new Blob(parts, { type: (r.mimeType || 'audio/webm').split(';')[0] }), secs: s }); };
+      rec.current = r; start = Date.now(); r.start();
+      timer = setInterval(() => { const s = (Date.now() - start) / 1000; setSecs(s); if (s >= limit) r.state === 'recording' && r.stop(); }, 200);
+    })();
+    return () => { stopped = true; clearInterval(timer); if (rec.current?.state === 'recording') { rec.current.onstop = null; rec.current.stop(); } stream?.getTracks().forEach(t => t.stop()); };
+  }, []);
+  return <div className="recorder" role="status">
+    <span className="rec-dot" aria-hidden="true" /><span className="voice-time">{clock(secs)} / {clock(limit)}</span>
+    <span className="rec-track" aria-hidden="true"><i style={{ width: Math.min(100, secs / limit * 100) + '%' }} /></span>
+    <button className="btn" onClick={() => rec.current?.state === 'recording' && rec.current.stop()}>{T('خلّصت', 'Done')}</button>
+  </div>;
 }

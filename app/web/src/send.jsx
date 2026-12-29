@@ -27,7 +27,7 @@ export function SendPage({ handle }) {
   const left = (cfg?.maxMessage || 500) - [...text].length;
   async function send(e) {
     e.preventDefault(); if (busy) return; setBusy(true); setError('');
-    try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current, ...(named ? { named: true } : {}) }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care }); draft.current = secret(); setText(''); scrollTo(0, 0); }
+    try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current, ...(named || p.namedOnly ? { named: true } : {}) }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care }); draft.current = secret(); setText(''); scrollTo(0, 0); }
     catch (x) { setError(why(x)); } finally { setBusy(false); }
   }
   function idea() { setText(T(...STARTERS[start.current++ % STARTERS.length]) + ' '); box.current?.focus(); }
@@ -42,15 +42,16 @@ export function SendPage({ handle }) {
   return <div className={'poster t-' + p.theme}>
     <header className="ask"><div className="byline"><Face p={p} size={64} /><p>{T('رسالة لـ ', 'A message to ')}<Who p={p} />{p.plus && <span className="plus-pill">Plus</span>}</p></div>{p.bio && <p dir="auto" className="bio">{p.bio}</p>}<h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1>
       {p.following !== undefined && <Follow handle={p.handle} on={p.following} onChange={on => setP({ ...p, following: on })} />}</header>
-    {p.paused ? <main className="paper"><p className="strong">{T('الصفحة دي مش بتستقبل رسايل دلوقتي.', 'This page isn’t taking messages right now.')}</p></main> :
+    {p.namedOnly && p.following === undefined ? <main className="paper"><p className="strong">{T(`${p.name} بيستقبل رسايل بأسماء بس.`, `${p.name} only takes messages with a name.`)}</p><p className="fine">{T('ادخل بحسابك عشان تكتبله، واسمك هيظهر معاك.', 'Sign in to write to them. Your name will show.')}</p><A to="/" className="btn wide">{T('ادخل بحسابك', 'Sign in')}</A></main> :
+    p.paused ? <main className="paper"><p className="strong">{T('الصفحة دي مش بتستقبل رسايل دلوقتي.', 'This page isn’t taking messages right now.')}</p></main> :
     <main className="paper"><form onSubmit={send}>
       <label className="sr" htmlFor="msg">{T('رسالتك', 'Your message')}</label>
       <textarea id="msg" ref={box} dir={text ? 'auto' : undefined} rows={6} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب هنا…', 'Write here…')} />
       <div className="under"><button type="button" className="text" onClick={idea}>{T('مش عارف تبدأ منين؟', 'Not sure how to start?')}</button>{left <= 100 && <span className={left < 0 ? 'over' : ''}>{left}</span>}</div>
-      {p.following !== undefined && <label className="named"><input type="checkbox" checked={named} onChange={e => setNamed(e.target.checked)} /><span>{named ? T(`${p.name} هيشوف اسمك`, `${p.name} will see your name`) : T('ابعت باسمي بدل ما تبقى مجهول', 'Send with my name instead of anonymously')}</span></label>}
+      {p.namedOnly ? <p className="named on">{T(`${p.name} بيستقبل بأسماء بس، فاسمك هيظهر`, `${p.name} takes named messages only, so your name will show`)}</p> : p.following !== undefined && <label className="named"><input type="checkbox" checked={named} onChange={e => setNamed(e.target.checked)} /><span>{named ? T(`${p.name} هيشوف اسمك`, `${p.name} will see your name`) : T('ابعت باسمي بدل ما تبقى مجهول', 'Send with my name instead of anonymously')}</span></label>}
       {error && <Err>{error}</Err>}
       <button className="btn wide" disabled={busy || !text.trim() || left < 0}>{busy ? T('بتتبعت…', 'Sending…') : T('ابعت', 'Send')}</button>
-      <p className="fine">{named ? T('اسمك هيظهر مع الرسالة، وكمان مع الرد لو اتنشر.', 'Your name shows with the message, and with the reply if it is published.') : T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
+      <p className="fine">{named || p.namedOnly ? T('اسمك هيظهر مع الرسالة، وكمان مع الرد لو اتنشر.', 'Your name shows with the message, and with the reply if it is published.') : T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
     </form></main>}
     {(p.answers.length > 0 || p.pinned) && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</span></h2>
       {p.pinned && <div className="cards"><Answer a={p.pinned} who={p} theme={p.theme} pinned mine={p.mine} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}

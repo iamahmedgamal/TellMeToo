@@ -375,3 +375,13 @@ test('voice replies are Plus only, capped, and played from their own link', asyn
   await call('POST', `/api/messages/${m.id}/delete`, {});
   assert.equal((await g('GET', v.url)).status, 404);
 });
+
+test('inbox filters: anonymous or named, oldest first', async () => {
+  const owner = await member('filtme'), fan = await member('filtfan'), g = guest();
+  await say(g, 'filtme', 'واحد'); await fan.call('POST', '/api/p/filtme', { text: 'اتنين', receipt: secret(), named: true }); await say(g, 'filtme', 'تلاتة');
+  const get = q => owner.call('GET', '/api/messages' + q).then(r => r.data.items.map(m => m.text));
+  assert.deepEqual(await get(''), ['تلاتة', 'اتنين', 'واحد']);
+  assert.deepEqual(await get('?order=old'), ['واحد', 'اتنين', 'تلاتة']);
+  assert.deepEqual(await get('?from=named'), ['اتنين']);
+  assert.deepEqual(await get('?from=anon&order=old'), ['واحد', 'تلاتة']);
+});
