@@ -41,6 +41,8 @@ const ERRORS = {
   confirm_handle: ['اكتب اسم اللينك بتاعك بالظبط.', 'Type your link name exactly.'],
   signups_closed: ['التسجيل واقف دلوقتي. جرّب تاني بعدين.', 'Sign-ups are closed right now. Try again later.'],
   sending_closed: ['إرسال الرسايل واقف دلوقتي. جرّب تاني بعدين.', 'Sending is paused right now. Try again later.'],
+  bad_picture: ['الصورة دي مش هينفع تترفع. جرّب صورة تانية.', 'That picture can’t be used. Try another one.'],
+  too_large: ['الصورة كبيرة قوي حتى بعد ما صغّرناها. جرّب صورة تانية.', 'That picture is too big even after shrinking. Try another one.'],
   popup: ['شباك جوجل اتقفل قبل ما تخلّص. دوس تاني.', 'The Google window closed before you finished. Try again.'],
 };
 export const why = e => T(...(ERRORS[e?.code] || ['حصلت مشكلة عندنا. جرّب تاني كمان دقيقة.', 'Something went wrong on our side. Try again in a minute.']));
@@ -76,3 +78,30 @@ export async function google() {
 }
 // Google refuses to sign people in inside the Instagram, Facebook and TikTok browsers.
 export const inAppBrowser = /Instagram|FBAN|FBAV|TikTok|musical_ly|Snapchat/i.test(navigator.userAgent);
+
+// --- pictures: shrunk on the phone so the free storage lasts ---
+// Profile pictures are square, 320 pixels, under 80 KB. Reply pictures are up to 1280 pixels, under 300 KB.
+const PICS = { avatar: { side: 320, square: true, max: 80 * 1024 }, reply: { side: 1280, square: false, max: 300 * 1024 } };
+export async function shrink(file, kind) {
+  const { side, square, max } = PICS[kind];
+  let img; try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { throw Object.assign(Error('bad_picture'), { code: 'bad_picture' }); }
+  const s = square ? Math.min(img.width, img.height) : Math.max(img.width, img.height), scale = Math.min(1, side / s);
+  const w = Math.round((square ? s : img.width) * scale), h = Math.round((square ? s : img.height) * scale);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  g.drawImage(img, square ? (img.width - s) / 2 : 0, square ? (img.height - s) / 2 : 0, square ? s : img.width, square ? s : img.height, 0, 0, w, h);
+  for (const q of [0.86, 0.78, 0.68, 0.56, 0.45]) {
+    const b = await new Promise(r => c.toBlob(r, 'image/jpeg', q));
+    if (b && b.size <= max) return b;
+  }
+  throw Object.assign(Error('too_large'), { code: 'too_large' });
+}
+export async function uploadPic(kind, file) {
+  const blob = await shrink(file, kind);
+  let res; try { res = await fetch('/api/pics/' + kind, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob }); }
+  catch { throw Object.assign(Error('offline'), { code: 'offline' }); }
+  const data = await res.json().catch(() => ({ error: 'try_later' }));
+  if (!res.ok) throw Object.assign(Error(data.error), { code: data.error });
+  // A reply picture isn't public until it is attached, so the preview is the local copy.
+  return kind === 'reply' ? { ...data, url: URL.createObjectURL(blob) } : data;
+}

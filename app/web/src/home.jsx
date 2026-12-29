@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, ago, copy, link } from './lib.mjs';
-import { A, Err, Logo, ReportForm, Sheet } from './parts.jsx';
+import { api, T, why, ago, copy, link, uploadPic } from './lib.mjs';
+import { A, Err, Face, Logo, ReportForm, Sheet, Who } from './parts.jsx';
 import { drawCard, shareCard } from './card.mjs';
 
 const ask = me => me.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think');
@@ -20,6 +20,7 @@ export function Home({ me, setMe }) {
   return <div className="home">
     <header className={'mylink t-' + me.theme}>
       <div className="top"><Logo height={30} /><A to="/settings" className="text">{T('الإعدادات', 'Settings')}</A></div>
+      <div className="byline"><A to="/settings" aria-label={T('غيّر صورتك', 'Change your picture')}><Face p={me} size={56} /></A><p><Who p={me} />{me.plus && <span className="when"> Plus</span>}</p></div>
       <h1 className="big" dir="auto">{ask(me)}</h1>
       <button className="text" onClick={() => setEdit(true)}>{T('غيّر السؤال', 'Change the question')}</button>
       <p className="url" dir="ltr">{link(me.handle)}</p>
@@ -52,15 +53,22 @@ function Question({ me, onClose, onSave }) {
 }
 
 function Message({ m, me, onClose, onChange }) {
-  const [text, setText] = useState(m.reply || ''), [editing, setEditing] = useState(!m.reply), [busy, setBusy] = useState(false), [error, setError] = useState(''), [more, setMore] = useState('');
+  const [text, setText] = useState(m.reply || ''), [editing, setEditing] = useState(!m.reply && !m.pic), [busy, setBusy] = useState(false), [error, setError] = useState(''), [more, setMore] = useState('');
+  // A reply picture: what's already on the reply, or a new one uploaded here and attached when the reply is sent.
+  const [pic, setPic] = useState(m.pic ? { url: m.pic } : null);
+  async function pick(e) { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setBusy(true); setError(''); try { setPic(await uploadPic('reply', f)); } catch (x) { setError(why(x)); } finally { setBusy(false); } }
+  const send = pub => act('reply', { text, public: pub, ...(pic?.pic ? { pic: pic.pic } : !pic && m.pic ? { pic: null } : {}) });
+  const ready = text.trim() || pic;
   async function act(name, body = {}) { setBusy(true); setError(''); try { const r = await api('POST', `/messages/${m.id}/${name}`, body); if (name === 'reply') setEditing(false); onChange(r); } catch (e) { setError(why(e)); } finally { setBusy(false); } }
   const picture = async () => { await shareCard(await drawCard({ theme: me.theme, title: m.text, note: m.reply }), 'https://' + link(me.handle)); };
   return <Sheet title={T(`وصلتك ${ago(m.at)}`, `Received ${ago(m.at)}`)} onClose={onClose}>
     <p className="note" dir="auto">{m.text}</p>
     {editing ? <><label className="sr" htmlFor="rep">{T('ردك', 'Your reply')}</label><textarea id="rep" rows={3} dir={text ? 'auto' : undefined} maxLength={500} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب ردك…', 'Write your reply…')} />
-      <div className="actions"><button className="btn" disabled={busy || !text.trim()} onClick={() => act('reply', { text, public: true })}>{T('انشر الرد', 'Publish reply')}</button><button className="btn line" disabled={busy || !text.trim()} onClick={() => act('reply', { text, public: false })}>{T('رد خاص', 'Reply privately')}</button></div>
+      <div className="attach">{pic ? <><img src={pic.url} alt={T('الصورة اللي هترد بيها', 'The picture you’re replying with')} /><button className="text" onClick={() => setPic(null)}>{T('شيل الصورة', 'Remove picture')}</button></>
+        : <label className="text pic-pick">{T('رد بصورة', 'Reply with a picture')}<input type="file" accept="image/*" onChange={pick} disabled={busy} /></label>}</div>
+      <div className="actions"><button className="btn" disabled={busy || !ready} onClick={() => send(true)}>{T('انشر الرد', 'Publish reply')}</button><button className="btn line" disabled={busy || !ready} onClick={() => send(false)}>{T('رد خاص', 'Reply privately')}</button></div>
       <p className="fine">{T('المنشور بيظهر على صفحتك مع الرسالة. الخاص بيشوفه اللي بعت بس.', 'Published replies appear on your page with the message. Private ones are seen only by whoever sent it.')}</p></>
-      : <><p className="reply" dir="auto">{m.reply}</p><p className="fine">{m.public ? T('منشور على صفحتك', 'Published on your page') : T('رد خاص', 'Private reply')}</p>
+      : <>{m.reply && <p className="reply" dir="auto">{m.reply}</p>}{m.pic && <img className="note-pic" src={m.pic} alt={T('الصورة اللي رديت بيها', 'The picture you replied with')} />}<p className="fine">{m.public ? T('منشور على صفحتك', 'Published on your page') : T('رد خاص', 'Private reply')}</p>
       <div className="actions"><button className="btn" onClick={picture}>{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => setEditing(true)}>{T('عدّل الرد', 'Edit reply')}</button></div></>}
     {error && <Err>{error}</Err>}
     <div className="row">{m.filtered && <button className="text" onClick={() => act('keep')}>{T('انقلها لرسايلك', 'Move to messages')}</button>}<button className="text" onClick={() => setMore('delete')}>{T('امسح', 'Delete')}</button><button className="text" onClick={() => setMore('block')}>{T('احظر اللي بعت', 'Block sender')}</button><button className="text" onClick={() => setMore('report')}>{T('بلّغ', 'Report')}</button></div>
