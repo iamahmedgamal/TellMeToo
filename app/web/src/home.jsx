@@ -62,7 +62,7 @@ function Message({ m, me, onClose, onChange }) {
   const send = pub => act('reply', { text, public: pub, ...(pic?.pic ? { pic: pic.pic } : !pic && m.pic ? { pic: null } : {}) });
   const ready = text.trim() || pic;
   async function act(name, body = {}) { setBusy(true); setError(''); try { const r = await api('POST', `/messages/${m.id}/${name}`, body); if (name === 'reply') setEditing(false); onChange(r); } catch (e) { setError(why(e)); } finally { setBusy(false); } }
-  const picture = async () => { await shareCard(await drawCard({ theme: me.theme, title: m.text, note: m.reply }), 'https://' + link(me.handle)); };
+  const picture = async () => { await shareCard(await drawCard({ theme: me.theme, title: m.text, note: m.reply, pic: m.pic, url: link(me.handle) }), 'https://' + link(me.handle)); };
   return <Sheet title={T(`وصلتك ${ago(m.at)}`, `Received ${ago(m.at)}`)} onClose={onClose}>
     <p className="note" dir="auto">{m.text}</p>
     {editing ? <><label className="sr" htmlFor="rep">{T('ردك', 'Your reply')}</label><textarea id="rep" rows={3} dir={text ? 'auto' : undefined} maxLength={500} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب ردك…', 'Write your reply…')} />

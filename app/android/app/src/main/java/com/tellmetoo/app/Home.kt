@@ -238,7 +238,10 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
             m.pic?.let { ReplyPic(it, t("الصورة اللي رديت بيها", "The picture you replied with"), Modifier.padding(vertical = 8.dp)) }
             Text(if (m.public) t("منشور على صفحتك", "Published on your page") else t("رد خاص", "Private reply"), style = fine, color = l.soft)
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Btn(t("صورة للستوري", "Picture for your story"), { scope.launch { shareStory(context, drawStory(context, me.theme, m.text, note = m.reply), "https://${me.link}") } })
+                Btn(t("صورة للستوري", "Picture for your story"), { scope.launch {
+                    val pic = m.pic?.let { Api.bytes(it) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    shareStory(context, drawStory(context, me.theme, m.text, note = m.reply, url = me.link, pic = pic), "https://${me.link}")
+                } })
                 Btn(t("عدّل الرد", "Edit reply"), { writing = true }, line = true)
             }
         }

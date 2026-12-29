@@ -24,7 +24,7 @@ private const val W = 1080
 private const val H = 1920
 
 /** The 1080×1920 picture people post to a story: the same poster as the site's (web/src/card.mjs). */
-fun drawStory(context: Context, theme: String, title: String, note: String? = null, url: String? = null): Bitmap {
+fun drawStory(context: Context, theme: String, title: String, note: String? = null, url: String? = null, pic: Bitmap? = null): Bitmap {
     val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     c.drawColor((COLORS[theme] ?: Yellow).toArgb())
@@ -46,10 +46,15 @@ fun drawStory(context: Context, theme: String, title: String, note: String? = nu
         }
     }
 
-    val head = fit(title, display, inner, if (note != null) 460 else 720, if (note != null) 116 else 168, 56, 1.12f)
-    val body = note?.let { fit(it, plex, inner - 140, 640, 64, 34, 1.5f) }
-    val paper = body?.let { it.height + 190 } ?: 300
-    val y = maxOf(250f, (H - 300 - head.height - 70 - paper) / 2f)
+    // Short words get big type; the space is the poster's, not empty margin.
+    val reply = note != null || pic != null
+    val head = fit(title, display, inner, if (!reply) 720 else if (pic != null) 380 else 520, if (reply) 150 else 168, 56, 1.12f)
+    val body = note?.takeIf { it.isNotBlank() }?.let { fit(it, semi, inner - 140, if (pic != null) 300 else 640, if (pic != null) 72 else 96, 34, 1.4f) }
+    val pw = (inner - 140).toFloat()
+    val ph = pic?.let { minOf(it.height * pw / it.width, (if (body != null) 760f else 980f) - (body?.height ?: 0)) } ?: 0f
+    val iw = pic?.let { minOf(pw, it.width * ph / it.height) } ?: 0f
+    val paper = if (reply) (body?.height ?: 0) + (if (pic != null) ph.toInt() + (if (body != null) 40 else 0) else 0) + (if (pic != null) 190 else 150) else 300
+    val y = maxOf(200f, (H - 260 - head.height - 70 - paper) / 2f)
     c.save(); c.translate(pad, y); head.draw(c); c.restore()
 
     // The slip of paper, with its folded corner.
@@ -59,8 +64,20 @@ fun drawStory(context: Context, theme: String, title: String, note: String? = nu
     val black = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
     c.drawPath(Path().apply { moveTo(pad, top); lineTo(W - pad, top); lineTo(W - pad, top + paper); lineTo(pad + f, top + paper); lineTo(pad, top + paper - f); close() }, white)
     c.drawPath(Path().apply { moveTo(pad, top + paper - f); lineTo(pad + f, top + paper - f); lineTo(pad + f, top + paper); close() }, black)
-    if (body != null) {
-        c.save(); c.translate(pad + 70, top + 60); body.draw(c); c.restore()
+    if (reply) {
+        if (body != null) { c.save(); c.translate(pad + 70, top + 60); body.draw(c); c.restore() }
+        if (pic != null) {
+            val iy = top + 60 + (body?.let { it.height + 40 } ?: 0); val ix = pad + 70 + (pw - iw) / 2
+            c.drawBitmap(pic, null, android.graphics.RectF(ix, iy, ix + iw, iy + ph), Paint(Paint.FILTER_BITMAP_FLAG))
+            c.drawRect(ix, iy, ix + iw, iy + ph, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f; color = android.graphics.Color.BLACK })
+        }
+        // Where to reply, next to the logo, so the picture still leads back to the page.
+        if (url != null) {
+            val link = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; textAlign = Paint.Align.RIGHT; color = android.graphics.Color.BLACK }
+            var s = 44f
+            do { s -= 2; link.textSize = s } while (link.measureText(url) > inner - 470)
+            c.drawText(url, W - pad, H - 150f, link)
+        }
     } else {
         val ask = fit(t("اكتبلي من غير اسمك", "Write to me, no name needed"), semi, inner - 140, 60, 46, 46, 1f)
         c.save(); c.translate(pad + 70, top + 62); ask.draw(c); c.restore()
