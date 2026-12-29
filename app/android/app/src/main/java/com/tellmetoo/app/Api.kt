@@ -99,6 +99,9 @@ object Api {
     /** A feature staff can switch off from the dashboard. On until the server says otherwise. */
     fun on(feature: String): Boolean = config?.optBoolean(feature, true) ?: true
 
+    /** Which phone this is, for staff when someone reports a problem. Plain ASCII, as HTTP headers need. */
+    private val PHONE = "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}"
+        .map { if (it.code in 32..126) it else '?' }.joinToString("").take(60)
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
     private val JSON = "application/json".toMediaType()
     private lateinit var prefs: SharedPreferences
@@ -121,6 +124,8 @@ object Api {
         val req = Request.Builder().url("$base/api$path")
             .method(method, if (method == "GET") null else raw ?: (body ?: JSONObject()).toString().toRequestBody(JSON))
             .header("Accept", "application/json")
+            .header("X-App", "${BuildConfig.VERSION_CODE} ${BuildConfig.VERSION_NAME}")
+            .header("X-Phone", PHONE)
             .apply { token?.let { header("Authorization", "Bearer $it") }; device?.let { header("X-Device", it) } }
             .build()
         val res = try { http.newCall(req).execute() } catch (e: IOException) { throw Fail("offline") }
