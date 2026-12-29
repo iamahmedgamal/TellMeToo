@@ -5,6 +5,7 @@ import { notify, validEndpoint } from './push.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
 import * as notices from './notices.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
+import { uploadVoice, claimVoice, dropVoices, dropAllVoices, dropUnusedVoices, serveVoice, voiceUrl } from './voices.mjs';
 import { bannedPhone, cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
 import { about, ban, manyReports, pauseNetwork, stopped, strike, trace } from './sender.mjs';
 
@@ -19,6 +20,7 @@ class Fail extends Error { constructor(status, code) { super(code); this.status 
 const need = (ok, status, code) => { if (!ok) throw new Fail(status, code); };
 const now = () => Math.floor(Date.now() / 1000);
 // What a page shows next to a name: a picture, a verified mark, and Plus while it lasts.
+const voiceOf = m => (m.voice ? { voice: voiceUrl(m.voice), secs: m.voice_secs } : {});
 const marks = u => ({ avatar: picUrl(u.avatar), verified: !!u.verified || undefined, plus: u.plus_until > now() || undefined });
 
 const SECURITY = {
@@ -196,7 +198,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         this.q('DELETE FROM likes WHERE uid=?1 OR mid IN (SELECT id FROM messages WHERE uid=?1)', u.id),
         ...forget(this, u.id), ...notices.forget(this, u.id), this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
-      await dropAll(this.env, u.id);
+      await dropAll(this.env, u.id); await dropAllVoices(this.env, u.id);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
     }
     async exportMe(u) {
@@ -215,9 +217,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (v?.id !== u.id && !this.url.searchParams.get('before')) sawVisit(this, u.id);
       const following = v && v.id !== u.id ? !!await this.q('SELECT 1 FROM follows WHERE follower=? AND followee=?', v.id, u.id).first() : undefined;
       const before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
-      const { results } = await this.q('SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.likes,m.from_uid FROM messages m WHERE m.uid=? AND m.reply_public=1 AND m.replied<? AND m.id IS NOT ? ORDER BY m.replied DESC LIMIT ?', u.id, before, u.pinned ?? null, PAGE + 1).all();
+      const { results } = await this.q('SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.voice,m.voice_secs,m.likes,m.from_uid FROM messages m WHERE m.uid=? AND m.reply_public=1 AND m.replied<? AND m.id IS NOT ? ORDER BY m.replied DESC LIMIT ?', u.id, before, u.pinned ?? null, PAGE + 1).all();
       const rows = results.slice(0, PAGE);
-      const pin = u.pinned && !this.url.searchParams.get('before') ? await this.q('SELECT id,uid,body,reply,replied,pic,likes,from_uid FROM messages WHERE id=? AND uid=? AND reply_public=1', u.pinned, u.id).first() : null;
+      const pin = u.pinned && !this.url.searchParams.get('before') ? await this.q('SELECT id,uid,body,reply,replied,pic,voice,voice_secs,likes,from_uid FROM messages WHERE id=? AND uid=? AND reply_public=1', u.pinned, u.id).first() : null;
       // Other people's follower counts stay private; a profile shows how much it has answered and how liked that is.
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, namedOnly: !!u.named_only || undefined, ...marks(u), following, mine: v?.id === u.id || undefined,
@@ -236,7 +238,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         const { results } = await this.q(`SELECT mid FROM likes WHERE uid=? AND mid IN (${rows.map(() => '?').join(',')})`, v.id, ...rows.map(m => m.id)).all();
         for (const r of results) mine.add(r.mid);
       }
-      return Promise.all(rows.map(async m => ({ id: m.id, ...(withPage ? { handle: m.handle, name: m.name, theme: m.theme, ...marks(m) } : {}), pic: picUrl(m.pic),
+      return Promise.all(rows.map(async m => ({ id: m.id, ...(withPage ? { handle: m.handle, name: m.name, theme: m.theme, ...marks(m) } : {}), pic: picUrl(m.pic), ...voiceOf(m),
         text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), at: m.replied, likes: m.likes || 0, liked: mine.has(m.id) || undefined, from: from.get(m.from_uid) })));
     }
     async like(u, id, on) {
@@ -254,7 +256,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
     // One answer on its own page, so it can be shared.
     async answer(id) {
-      const m = await this.q("SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.likes,m.from_uid,u.handle,u.name,u.theme,u.avatar,u.verified,u.plus_until,u.prompt FROM messages m JOIN users u ON u.id=m.uid AND u.status='active' WHERE m.id=? AND m.reply_public=1", Number(id)).first();
+      const m = await this.q("SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.voice,m.voice_secs,m.likes,m.from_uid,u.handle,u.name,u.theme,u.avatar,u.verified,u.plus_until,u.prompt FROM messages m JOIN users u ON u.id=m.uid AND u.status='active' WHERE m.id=? AND m.reply_public=1", Number(id)).first();
       need(m, 404, 'no_message'); const v = await this.viewer();
       return { ...(await this.answers([m], v))[0], prompt: m.prompt, mine: v?.id === m.uid || undefined };
     }
@@ -276,7 +278,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       await this.feature('explore');
       const v = await this.viewer(), sp = this.url.searchParams, tab = sp.get('tab') || 'top', t = now();
       need(['top', 'new', 'random'].includes(tab), 400, 'bad_value');
-      const cols = `m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.likes,m.from_uid,u.handle,u.name,u.theme,u.avatar,u.verified,u.plus_until`;
+      const cols = `m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.voice,m.voice_secs,m.likes,m.from_uid,u.handle,u.name,u.theme,u.avatar,u.verified,u.plus_until`;
       const from = `FROM messages m JOIN users u ON u.id=m.uid AND u.status='active' AND u.explore>=0 WHERE m.reply_public=1`;
       let rows, next = null;
       if (tab === 'top') {
@@ -387,7 +389,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     async feed(u) {
       const before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
       await this.feature('follows');
-      const { results } = await this.q(`SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.likes,m.from_uid,u.handle,u.name,u.theme,u.avatar,u.verified,u.plus_until FROM follows f JOIN users u ON u.id=f.followee AND u.status='active'
+      const { results } = await this.q(`SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.voice,m.voice_secs,m.likes,m.from_uid,u.handle,u.name,u.theme,u.avatar,u.verified,u.plus_until FROM follows f JOIN users u ON u.id=f.followee AND u.status='active'
         JOIN messages m ON m.uid=u.id AND m.reply_public=1 WHERE f.follower=? AND m.replied<? ORDER BY m.replied DESC LIMIT ?`, u.id, before, PAGE + 1).all();
       const rows = results.slice(0, PAGE);
       // Someone who follows few pages gets some to pick from, so Home is never a dead end.
@@ -400,7 +402,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     async message(m, from) {
       from ??= await this.askers([m]);
       return { id: m.id, text: await this.keys.open(m.body, 'msg:' + m.uid), read: !!m.read, at: m.created, reply: await this.keys.open(m.reply, 'reply:' + m.uid), public: !!m.reply_public, filtered: m.box === 'filtered' || undefined,
-        star: !!m.star || undefined, from: from.get(m.from_uid), ...(m.pic ? { pic: picUrl(m.pic) } : {}) };
+        star: !!m.star || undefined, from: from.get(m.from_uid), ...(m.pic ? { pic: picUrl(m.pic) } : {}), ...voiceOf(m) };
     }
     async inbox(u) {
       const want = this.url.searchParams.get('box'), box = want === 'filtered' ? 'filtered' : 'inbox', before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
@@ -421,16 +423,18 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       else if (action === 'reply') {
         need(typeof b.public === 'boolean', 400, 'bad_value');
         // A picture may stand alone or go with words; it is the owner's own, never the sender's.
-        const pic = 'pic' in b ? b.pic : m.pic;
-        const text = ownText(line(b.text ?? '', 500, 'bad_text', { multiline: true, empty: !!pic }));
+        const pic = 'pic' in b ? b.pic : m.pic, voice = 'voice' in b ? b.voice : m.voice;
+        const text = ownText(line(b.text ?? '', 500, 'bad_text', { multiline: true, empty: !!(pic || voice) }));
         if (pic && pic !== m.pic) await claim(this.env, u.id, pic, need);
-        await this.q("UPDATE messages SET reply=?,reply_public=?,replied=?,read=1,box='inbox',pic=? WHERE id=?", await this.keys.seal(text, 'reply:' + u.id), +b.public, now(), pic || null, m.id).run();
+        const secs = voice && voice !== m.voice ? await claimVoice(this.env, u.id, voice, need) : voice ? m.voice_secs : null;
+        await this.q("UPDATE messages SET reply=?,reply_public=?,replied=?,read=1,box='inbox',pic=?,voice=?,voice_secs=? WHERE id=?", await this.keys.seal(text, 'reply:' + u.id), +b.public, now(), pic || null, voice || null, secs, m.id).run();
         if (m.pic && m.pic !== pic) await drop(this.env, [m.pic]);
-      } else if (action === 'delete') { await this.env.DB.batch([this.q('DELETE FROM likes WHERE mid=?', m.id), this.q('DELETE FROM messages WHERE id=?', m.id)]); await drop(this.env, [m.pic]); }
+        if (m.voice && m.voice !== voice) await dropVoices(this.env, [m.voice]);
+      } else if (action === 'delete') { await this.env.DB.batch([this.q('DELETE FROM likes WHERE mid=?', m.id), this.q('DELETE FROM messages WHERE id=?', m.id)]); await drop(this.env, [m.pic]); await dropVoices(this.env, [m.voice]); }
       else if (action === 'block') {
-        const { results } = await this.q('SELECT pic FROM messages WHERE uid=? AND sender=? AND pic IS NOT NULL', u.id, m.sender).all();
+        const { results } = await this.q('SELECT pic,voice FROM messages WHERE uid=? AND sender=? AND (pic IS NOT NULL OR voice IS NOT NULL)', u.id, m.sender).all();
         await this.env.DB.batch([this.q('INSERT OR IGNORE INTO blocks VALUES(?,?,?)', u.id, m.sender, now()), this.q('DELETE FROM messages WHERE uid=? AND sender=?', u.id, m.sender)]);
-        await drop(this.env, results.map(x => x.pic));
+        await drop(this.env, results.map(x => x.pic)); await dropVoices(this.env, results.map(x => x.voice));
       }
       else if (action === 'report') {
         need(REASONS.includes(b.reason), 400, 'bad_reason'); await this.limit('report', u.id, 50, DAY);
@@ -506,8 +510,8 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     }
 
     async publicSettings() {
-      const { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage } = await settings(this.env);
-      return { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage };
+      const { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, voice, voiceSeconds } = await settings(this.env);
+      return { notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, voice, voiceSeconds };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -528,6 +532,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         if (m === 'POST' && (x = p.match(/^\/desk\/reports\/(\d+)$/))) return this.close(x[1], await this.body());
         return desk(this, m, p, { need, line, cleanHandle });
       }
+      if (m === 'POST' && p === '/voices') { const u = await this.user(); return uploadVoice(this, u, await settings(this.env), { need, now, DAY, randomToken }); }
       if (m === 'POST' && (x = p.match(/^\/pics\/(avatar|reply)$/))) { const u = await this.user(); need((await settings(this.env)).pictures, 403, 'pictures_closed'); return upload(this, u, x[1], { need, now, DAY, randomToken }); }
       const b = m === 'GET' ? {} : await this.body();
       if (m === 'POST' && p === '/login') return this.login(b);
@@ -609,6 +614,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       if (env.PUBLIC_HOST && url.hostname !== env.PUBLIC_HOST && url.hostname.endsWith('.workers.dev') && !url.pathname.startsWith('/api/') && ['GET', 'HEAD'].includes(req.method))
         return Response.redirect(`https://${env.PUBLIC_HOST}${url.pathname}${url.search}`, 301);
       if ((x = url.pathname.match(/^\/api\/pic\/([\w-]{22})$/)) && req.method === 'GET') return serve(env, x[1], SECURITY);
+      if ((x = url.pathname.match(/^\/api\/voice\/([\w-]{22})$/)) && req.method === 'GET') return serveVoice(env, x[1], SECURITY);
       if (now() - cleaned > HOUR) { cleaned = now(); ctx?.waitUntil?.(handler.scheduled(null, env).catch(() => {})); }
       if (!url.pathname.startsWith('/api/')) {
         if (!['GET', 'HEAD'].includes(req.method)) return json({ error: 'not_found' }, 405);
@@ -645,7 +651,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
         // Likes left behind by messages removed in other ways (blocks, reports, unsend).
         run('DELETE FROM likes WHERE mid IN (SELECT l.mid FROM likes l LEFT JOIN messages m ON m.id=l.mid WHERE m.id IS NULL LIMIT 500)'),
       ]);
-      await dropUnused(env, t - DAY);
+      await dropUnused(env, t - DAY); await dropUnusedVoices(env, t - DAY);
     },
   };
   return handler;

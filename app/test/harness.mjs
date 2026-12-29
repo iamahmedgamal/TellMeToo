@@ -51,7 +51,7 @@ export function browser(mf, ip = '41.40.0.1') {
     const res = await mf.dispatchFetch('https://tmt.test' + path, { method, body: body === undefined || raw ? body : JSON.stringify(body), redirect: 'manual',
       headers: { 'CF-Connecting-IP': ip, ...(body === undefined ? {} : { 'Content-Type': raw ? 'image/jpeg' : 'application/json', Origin: 'https://tmt.test' }), Cookie: Object.entries(jar).map(c => c.join('=')).join('; '), ...headers } });
     for (const c of res.headers.getSetCookie()) { const [, k, v] = c.match(/^([^=]+)=([^;]*)/); if (v) jar[k] = v; else delete jar[k]; }
-    if (/^image\//.test(res.headers.get('Content-Type') || '')) return { status: res.status, data: new Uint8Array(await res.arrayBuffer()), headers: res.headers };
+    if (/^(image|audio)\//.test(res.headers.get('Content-Type') || '')) return { status: res.status, data: new Uint8Array(await res.arrayBuffer()), headers: res.headers };
     const text = await res.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
     return { status: res.status, data, headers: res.headers };
   };
