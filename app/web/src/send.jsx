@@ -8,6 +8,13 @@ const STARTERS = [
   ['لو هغيّر فيك حاجة واحدة هتبقى…', 'If I could change one thing about you…'], ['أكتر موقف فاكره ليك:', 'The moment with you I remember most:'], ['سؤال ومن غير لف ودوران:', 'A straight question:'],
 ];
 
+// Shown only to someone signed in, on someone else's page. Nobody sees who follows whom.
+function Follow({ handle, on, onChange }) {
+  const [busy, setBusy] = useState(false);
+  const flip = () => { setBusy(true); api(on ? 'DELETE' : 'POST', '/follow/' + handle, {}).then(r => onChange(r.following), () => {}).finally(() => setBusy(false)); };
+  return <button className={on ? 'btn line follow' : 'btn follow'} disabled={busy} onClick={flip} aria-pressed={on}>{on ? T('بتتابعه', 'Following') : T('تابِع', 'Follow')}</button>;
+}
+
 export function SendPage({ handle }) {
   useLang();
   const [p, setP] = useState(), [failed, setFailed] = useState(), [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(), [report, setReport] = useState(false);
@@ -31,7 +38,8 @@ export function SendPage({ handle }) {
     <div className="actions"><A to="/" className="btn">{T('اعمل لينك ليك', 'Make your own link')}</A><button className="btn line" onClick={() => setSent(null)}>{T('ابعت رسالة تانية', 'Send another')}</button></div>
   </main>;
   return <div className={'poster t-' + p.theme}>
-    <header className="ask"><p>{T(`رسالة لـ ${p.name}`, `A message to ${p.name}`)}</p><h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1></header>
+    <header className="ask"><p>{T(`رسالة لـ ${p.name}`, `A message to ${p.name}`)}</p><h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1>
+      {p.following !== undefined && <Follow handle={p.handle} on={p.following} onChange={on => setP({ ...p, following: on })} />}</header>
     {p.paused ? <main className="paper"><p className="strong">{T('الصفحة دي مش بتستقبل رسايل دلوقتي.', 'This page isn’t taking messages right now.')}</p></main> :
     <main className="paper"><form onSubmit={send}>
       <label className="sr" htmlFor="msg">{T('رسالتك', 'Your message')}</label>

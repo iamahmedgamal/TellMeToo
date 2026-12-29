@@ -34,7 +34,7 @@ export function Landing({ onIn }) {
     <main className="paper">{field}{error && <Err>{error}</Err>}
       {inAppBrowser ? <><p>{T('جوجل مش بيسمح بالدخول من جوه التطبيق ده. انسخ العنوان وافتحه في كروم أو سفاري.', 'Google doesn’t allow sign-in inside this app. Copy the address and open it in Chrome or Safari.')}</p><button className="btn wide" onClick={() => copy(location.origin).then(() => setCopied(true))}>{copied ? T('العنوان اتنسخ', 'Address copied') : T('انسخ العنوان', 'Copy address')}</button></>
         : <><button className="btn wide" onClick={enter} disabled={busy || !!free && free !== 'yes'}>{T('كمّل بحساب جوجل', 'Continue with Google')}</button>
-      <p className="fine">{T('جوجل بيثبت إن الحساب ليك بس. مش بنشوف إيميلك ولا بننشر حاجة. ولو عندك لينك، نفس الزرار هيدخّلك عليه.', 'Google only proves the account is yours. We never post anything or store your email. Already have a link? The same button signs you in.')}</p></>}
+      <p className="fine">{T('جوجل بيثبت إن الحساب ليك. إيميلك مش بيظهر لحد، ومش بننشر حاجة باسمك. ولو عندك لينك، نفس الزرار هيدخّلك عليه.', 'Google proves the account is yours. Your email is never shown to anyone and we never post as you. Already have a link? The same button signs you in.')}</p></>}
       <SentLinks /></main>
     <footer className="foot"><A to="/terms">{T('القواعد', 'Rules')}</A><A to="/privacy">{T('الخصوصية', 'Privacy')}</A></footer>
   </div>;

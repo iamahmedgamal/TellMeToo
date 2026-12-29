@@ -22,8 +22,15 @@ android {
     }
     buildFeatures { compose = true; buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true; unitTests.all { it.systemProperties(System.getProperties().filterKeys { k -> k.toString().startsWith("tmt.") }.mapKeys { k -> k.key.toString() }) } }
+    // A fixed key, so the SHA-1 registered in Firebase keeps matching. Its path and password come from
+    // ~/.gradle/gradle.properties (tmtKeystore, tmtKeyPassword) and are never in the repository.
+    val key = prop("tmtKeystore").takeIf { it.isNotEmpty() && file(it).exists() }?.let {
+        signingConfigs.create("tmt") { storeFile = file(it); storePassword = prop("tmtKeyPassword"); keyAlias = "tellmetoo"; keyPassword = prop("tmtKeyPassword") }
+    }
     buildTypes {
+        debug { if (key != null) signingConfig = key }
         release {
+            if (key != null) signingConfig = key
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "rules.pro")

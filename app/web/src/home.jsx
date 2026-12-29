@@ -23,6 +23,7 @@ export function Home({ me, setMe }) {
       <h1 className="big" dir="auto">{ask(me)}</h1>
       <button className="text" onClick={() => setEdit(true)}>{T('غيّر السؤال', 'Change the question')}</button>
       <p className="url" dir="ltr">{link(me.handle)}</p>
+      <p className="counts">{T(me.followers === 1 ? 'شخص واحد بيتابعك' : `${me.followers.toLocaleString('ar-EG')} بيتابعوك`, me.followers === 1 ? '1 follower' : `${me.followers} followers`)}{T('، ', ', ')}<A to="/following" className="text">{T('اللي بتتابعهم', 'People you follow')}</A></p>
       {me.paused && <p className="strong">{T('الاستقبال متوقف. شغّله من الإعدادات.', 'You’ve paused messages. Turn them back on in settings.')}</p>}
       <div className="actions"><button className="btn" onClick={story}>{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
     </header>

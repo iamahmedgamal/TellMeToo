@@ -8,7 +8,7 @@ const SESSION_TTL = 60 * DAY, PAGE = 20;
 export const THEMES = ['yellow', 'red', 'green', 'blue', 'pink'];
 const REASONS = ['threat', 'sexual', 'harassment', 'minor', 'spam', 'other'];
 const RESERVED = new Set(['api', 'admin', 'assets', 'r', 'privacy', 'terms', 'settings', 'login', 'logout', 'signup', 'help', 'support',
-  'about', 'inbox', 'tellmetoo', 'official', 'staff', 'moderator', 'security', 'fonts', 'img', 'app', 'www', 'null', 'undefined']);
+  'about', 'inbox', 'following', 'feed', 'follow', 'tellmetoo', 'official', 'staff', 'moderator', 'security', 'fonts', 'img', 'app', 'www', 'null', 'undefined']);
 
 class Fail extends Error { constructor(status, code) { super(code); this.status = status; this.code = code; } }
 const need = (ok, status, code) => { if (!ok) throw new Fail(status, code); };
@@ -80,7 +80,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       let who; try { who = await verifier(this.env)(idToken); } catch (e) { throw new Fail(e.code === 'keys-unavailable' ? 503 : 401, e.code === 'keys-unavailable' ? 'try_later' : 'sign_in'); }
       need(who.provider === 'google.com', 401, 'sign_in');
       need(!await this.q('SELECT 1 FROM bans WHERE key=?', await this.keys.hash('fuid', who.uid)).first(), 403, 'suspended');
-      return who.uid;
+      this.email = who.email; return who.uid;
     }
     async startSession(uid, client) {
       const token = randomToken();
@@ -98,7 +98,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     async words(u) { return u.hidden_words ? JSON.parse(await this.keys.open(u.hidden_words, 'words:' + u.id)) : []; }
     async me(u) {
       const n = await this.q("SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE uid=? AND box='inbox' AND read=0 LIMIT 100)", u.id).first('n');
-      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, hiddenWords: await this.words(u), unread: n, admin: u.admin || undefined };
+      // The owner sees how many people follow them, never who.
+      const [followers, following] = await Promise.all(['followee', 'follower'].map(c => this.q(`SELECT count(*) AS n FROM follows WHERE ${c}=?`, u.id).first('n')));
+      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, hiddenWords: await this.words(u), unread: n, followers, following, admin: u.admin || undefined };
     }
     async freeHandle(handle) {
       return !await this.q('SELECT 1 FROM users WHERE handle=?1', handle).first() &&
@@ -112,7 +114,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       need(!await this.q('SELECT 1 FROM users WHERE fuid=?', fuid).first(), 409, 'has_account');
       need(await this.freeHandle(handle), 409, 'handle_taken');
       const u = { id: crypto.randomUUID(), handle, name, prompt: '', theme: 'yellow', paused: 0 };
-      try { await this.q('INSERT INTO users(id,fuid,handle,name,created) VALUES(?,?,?,?,?)', u.id, fuid, handle, name, now()).run(); }
+      try { await this.q('INSERT INTO users(id,fuid,handle,name,email,created) VALUES(?,?,?,?,?,?)', u.id, fuid, handle, name, this.email, now()).run(); }
       catch { throw new Fail(409, 'handle_taken'); }
       return { ...await this.startSession(u.id, b.client), me: await this.me(u) };
     }
@@ -120,6 +122,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const fuid = await this.identity(b.idToken), u = await this.q('SELECT * FROM users WHERE fuid=?', fuid).first();
       if (!u) return { isNew: true };
       need(u.status === 'active', 403, 'suspended');
+      if (this.email && this.email !== u.email) await this.q('UPDATE users SET email=? WHERE id=?', this.email, u.id).run();
       return { ...await this.startSession(u.id, b.client), me: await this.me(u) };
     }
     async updateMe(u, b) {
@@ -141,23 +144,27 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       await this.env.DB.batch([
         this.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await this.keys.hash('handle', u.handle), now() + 180 * DAY),
         ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
+        this.q('DELETE FROM follows WHERE follower=?1 OR followee=?1', u.id),
         this.q('DELETE FROM users WHERE id=?', u.id),
       ]);
       this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
     }
     async exportMe(u) {
       const { results } = await this.q('SELECT * FROM messages WHERE uid=? ORDER BY id DESC LIMIT 1000', u.id).all();
-      return { account: await this.me(u), messages: await Promise.all(results.map(m => this.message(m))) };
+      const { results: follows } = await this.q('SELECT u.handle FROM follows f JOIN users u ON u.id=f.followee WHERE f.follower=?', u.id).all();
+      return { account: { ...await this.me(u), email: u.email || null }, following: follows.map(f => f.handle), messages: await Promise.all(results.map(m => this.message(m))) };
     }
 
     // --- the public page ---
     async page(raw) {
       const u = await this.q("SELECT * FROM users WHERE handle=? AND status='active'", String(raw).toLowerCase()).first(); need(u, 404, 'no_page'); return u;
     }
+    async viewer() { try { return await this.user(); } catch { return null; } }
     async publicPage(handle) {
-      const u = await this.page(handle);
+      const u = await this.page(handle), v = await this.viewer();
+      const following = v && v.id !== u.id ? !!await this.q('SELECT 1 FROM follows WHERE follower=? AND followee=?', v.id, u.id).first() : undefined;
       const { results } = await this.q('SELECT id,uid,body,reply,replied FROM messages WHERE uid=? AND reply_public=1 ORDER BY id DESC LIMIT 10', u.id).all();
-      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused,
+      return { handle: u.handle, name: u.name, prompt: u.prompt, theme: u.theme, paused: !!u.paused, following, mine: v?.id === u.id || undefined,
         answers: await Promise.all(results.map(async m => ({ id: m.id, text: await this.keys.open(m.body, 'msg:' + u.id), reply: await this.keys.open(m.reply, 'reply:' + u.id), at: m.replied }))) };
     }
     async device() {
@@ -199,6 +206,26 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const shown = JSON.stringify({ name: u.name, prompt: u.prompt });
       await this.q("INSERT INTO reports(kind,uid,reason,body,created) VALUES('page',?,?,?,?)", u.id, b.reason, await this.keys.seal(shown, 'report:' + u.id), now()).run();
       return { ok: true };
+    }
+
+    // --- following ---
+    async follow(u, handle, on) {
+      const t = await this.page(handle); need(t.id !== u.id, 400, 'self');
+      if (on) { await this.limit('follow', u.id, 300, DAY); await this.q('INSERT OR IGNORE INTO follows VALUES(?,?,?)', u.id, t.id, now()).run(); }
+      else await this.q('DELETE FROM follows WHERE follower=? AND followee=?', u.id, t.id).run();
+      return { following: on };
+    }
+    async followingList(u) {
+      const { results } = await this.q("SELECT u.handle,u.name,u.prompt,u.theme FROM follows f JOIN users u ON u.id=f.followee AND u.status='active' WHERE f.follower=? ORDER BY f.created DESC LIMIT 500", u.id).all();
+      return { items: results };
+    }
+    async feed(u) {
+      const before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
+      const { results } = await this.q(`SELECT m.id,m.uid,m.body,m.reply,m.replied,u.handle,u.name,u.theme FROM follows f JOIN users u ON u.id=f.followee AND u.status='active'
+        JOIN messages m ON m.uid=u.id AND m.reply_public=1 WHERE f.follower=? AND m.replied<? ORDER BY m.replied DESC LIMIT ?`, u.id, before, PAGE + 1).all();
+      const rows = results.slice(0, PAGE);
+      return { items: await Promise.all(rows.map(async m => ({ id: m.id, handle: m.handle, name: m.name, theme: m.theme, text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), at: m.replied }))),
+        next: results.length > PAGE ? rows.at(-1).replied : null };
     }
 
     // --- inbox ---
@@ -315,6 +342,9 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       }
       if (m === 'POST' && p === '/push') { need(validEndpoint(b.endpoint), 400, 'bad_value'); await this.q('INSERT INTO push VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET uid=excluded.uid,created=excluded.created', b.endpoint, u.id, now()).run(); return { ok: true }; }
       if (m === 'DELETE' && p === '/push') { await this.q('DELETE FROM push WHERE uid=? AND endpoint=?', u.id, String(b.endpoint || '')).run(); return { ok: true }; }
+      if ((x = p.match(/^\/follow\/([\w.]+)$/)) && (m === 'POST' || m === 'DELETE')) return this.follow(u, x[1], m === 'POST');
+      if (m === 'GET' && p === '/following') return this.followingList(u);
+      if (m === 'GET' && p === '/feed') return this.feed(u);
       if (m === 'GET' && p === '/messages') return this.inbox(u);
       if (m === 'POST' && (x = p.match(/^\/messages\/(\d+)\/(read|keep|reply|delete|block|report)$/))) return this.act(u, x[1], x[2], b);
       if (m === 'GET' && p === '/admin/reports') return this.reports(u);
@@ -331,7 +361,7 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
     headers.delete('ETag');
     // Google's sign-in popup needs these origins and nothing else does.
     headers.set('Content-Security-Policy', `default-src 'self'; script-src 'self' https://apis.google.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://${env.FIREBASE_PROJECT_ID}.firebaseapp.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`);
-    if (/^\/(r\/|admin|settings)/.test(url.pathname)) headers.set('X-Robots-Tag', 'noindex');
+    if (/^\/(r\/|admin|settings|following)/.test(url.pathname)) headers.set('X-Robots-Tag', 'noindex');
     if (url.pathname.startsWith('/r/')) headers.set('Referrer-Policy', 'no-referrer');
     let page = new Response(res.body, { status: 200, headers });
     const handle = url.pathname.match(/^\/([a-z0-9][a-z0-9_.]{1,22}[a-z0-9])\/?$/i)?.[1]?.toLowerCase();

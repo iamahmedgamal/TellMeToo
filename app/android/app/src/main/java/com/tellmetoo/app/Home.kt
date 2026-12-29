@@ -29,7 +29,7 @@ import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit) {
+fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit, onFollowing: () -> Unit) {
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -65,7 +65,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit)
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(refreshing, { scope.launch { refreshing = true; load(); refreshing = false } }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                item { MyLink(me, onSettings, onEdit = { editing = true }, onNote = { note = it }) }
+                item { MyLink(me, onSettings, onEdit = { editing = true }, onNote = { note = it }, onFollowing = onFollowing) }
                 item {
                     Column(Modifier.padding(horizontal = 22.dp).padding(top = 22.dp)) {
                         if (bell) Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -121,7 +121,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit)
 }
 
 @Composable
-private fun MyLink(me: Me, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (String) -> Unit) {
+private fun MyLink(me: Me, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (String) -> Unit, onFollowing: () -> Unit) {
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -134,6 +134,11 @@ private fun MyLink(me: Me, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (
             Text(me.ask, style = big, color = l.posterInk, modifier = Modifier.padding(top = 26.dp))
             Link(t("غيّر السؤال", "Change the question"), onEdit)
             Text("\u2066${me.link}\u2069", style = strong, modifier = Modifier.padding(top = 4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (me.followers == 1) t("شخص واحد بيتابعك", "1 follower") else t("${num(me.followers.toLong())} بيتابعوك", "${me.followers} followers"))
+                Text(t("، ", ", "))
+                Link(t("اللي بتتابعهم", "People you follow"), onFollowing)
+            }
             if (me.paused) Text(t("الاستقبال متوقف. شغّله من الإعدادات.", "You’ve paused messages. Turn them back on in settings."), style = strong, modifier = Modifier.padding(top = 6.dp))
             Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(t("صورة للستوري", "Picture for your story"), {

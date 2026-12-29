@@ -382,7 +382,9 @@ export function createFirebaseVerifier(opts) {
             authTime,
             issuedAt,
             expiresAt,
-            provider
+            provider,
+            // Only a Google-verified address is kept; anything else is dropped.
+            email: c.email_verified === true && typeof c.email === 'string' && c.email.length <= 254 ? c.email : null
         });
     };
 }

@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
 
 data class Me(
     val handle: String, val name: String, val prompt: String, val theme: String,
-    val paused: Boolean, val hiddenWords: List<String>, val unread: Int, val admin: Boolean,
+    val paused: Boolean, val hiddenWords: List<String>, val unread: Int, val admin: Boolean, val followers: Int = 0,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val ask get() = prompt.ifBlank { t("قولّي اللي في بالك بصراحة", "Tell me what you really think") }
@@ -23,7 +23,7 @@ data class Me(
     companion object {
         fun of(j: JSONObject) = Me(
             j.getString("handle"), j.getString("name"), j.optString("prompt"), j.optString("theme", "yellow"),
-            j.optBoolean("paused"), j.optJSONArray("hiddenWords").strings(), j.optInt("unread"), j.optBoolean("admin"),
+            j.optBoolean("paused"), j.optJSONArray("hiddenWords").strings(), j.optInt("unread"), j.optBoolean("admin"), j.optInt("followers"),
         )
     }
 }
@@ -39,6 +39,9 @@ data class Message(
         )
     }
 }
+
+data class Answer(val id: Long, val handle: String, val name: String, val text: String, val reply: String, val at: Long)
+data class Followed(val handle: String, val name: String, val prompt: String)
 
 data class Page(val items: List<Message>, val next: Long?, val filtered: Int)
 
@@ -92,6 +95,17 @@ object Api {
     /** Returns the changed message, or null when it no longer exists (deleted, blocked, reported). */
     suspend fun act(id: Long, action: String, body: JSONObject = JSONObject()): Message? =
         call("POST", "/messages/$id/$action", body).let { if (it.has("id")) Message.of(it) else null }
+    suspend fun feed(before: Long? = null): Pair<List<Answer>, Long?> {
+        val j = call("GET", "/feed" + (before?.let { "?before=$it" } ?: ""))
+        val a = j.getJSONArray("items")
+        return List(a.length()) { a.getJSONObject(it).let { x -> Answer(x.getLong("id"), x.getString("handle"), x.getString("name"), x.getString("text"), x.getString("reply"), x.getLong("at")) } } to
+            (if (j.isNull("next")) null else j.getLong("next"))
+    }
+    suspend fun following(): List<Followed> {
+        val a = call("GET", "/following").getJSONArray("items")
+        return List(a.length()) { a.getJSONObject(it).let { x -> Followed(x.getString("handle"), x.getString("name"), x.optString("prompt")) } }
+    }
+    suspend fun unfollow(handle: String) { call("DELETE", "/follow/$handle") }
     suspend fun free(handle: String) = call("GET", "/handle/$handle").optBoolean("free")
     suspend fun logout() { runCatching { call("POST", "/logout") }; token = null }
 }

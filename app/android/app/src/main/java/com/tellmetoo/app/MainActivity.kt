@@ -41,7 +41,7 @@ fun openSite(context: android.content.Context, path: String) =
 
 fun setLang(ar: Boolean) { Lang.ar = ar; Api.store.edit().putBoolean("ar", ar).apply() }
 
-private enum class Screen { Loading, Offline, Start, Home, Settings }
+private enum class Screen { Loading, Offline, Start, Home, Settings, Following }
 
 @Composable
 fun Root() {
@@ -57,7 +57,7 @@ fun Root() {
     }
     // Coming back to the app refreshes the account, and sends you to sign in if the session ended.
     LifecycleResumeEffect(screen) {
-        if (screen == Screen.Home || screen == Screen.Settings) if (Api.token == null) { me = null; screen = Screen.Start }
+        if (screen == Screen.Home || screen == Screen.Settings || screen == Screen.Following) if (Api.token == null) { me = null; screen = Screen.Start }
         onPauseOrDispose {}
     }
 
@@ -81,7 +81,8 @@ fun Root() {
                             Btn(t("جرّب تاني", "Try again"), { screen = Screen.Loading; tries++ })
                         }
                         Screen.Start -> Start(onIn = { me = it; screen = Screen.Home })
-                        Screen.Home -> me?.let { Home(it, setMe = { x -> me = x }, onSettings = { screen = Screen.Settings }, onOut = { me = null; screen = Screen.Start }) }
+                        Screen.Home -> me?.let { Home(it, setMe = { x -> me = x }, onSettings = { screen = Screen.Settings }, onOut = { me = null; screen = Screen.Start }, onFollowing = { screen = Screen.Following }) }
+                        Screen.Following -> { BackHandler { screen = Screen.Home }; Following(onBack = { screen = Screen.Home }) }
                         Screen.Settings -> me?.let {
                             BackHandler { screen = Screen.Home }
                             Settings(it, mode, setMode = { m -> mode = m; Api.store.edit().putString("mode", m).apply() }, setMe = { x -> me = x },

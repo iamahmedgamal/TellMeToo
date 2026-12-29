@@ -66,8 +66,8 @@ fun Start(onIn: (Me) -> Unit) {
             if (error.isNotEmpty()) Err(error)
             Btn(t("كمّل بحساب جوجل", "Continue with Google"), { enter() }, enabled = !busy, wide = true)
             Text(
-                t("جوجل بيثبت إن الحساب ليك بس. مش بنشوف إيميلك ولا بننشر حاجة. ولو عندك لينك، نفس الزرار هيدخّلك عليه.",
-                    "Google only proves the account is yours. We never post anything or store your email. Already have a link? The same button signs you in."),
+                t("جوجل بيثبت إن الحساب ليك. إيميلك مش بيظهر لحد، ومش بننشر حاجة باسمك. ولو عندك لينك، نفس الزرار هيدخّلك عليه.",
+                    "Google proves the account is yours. Your email is never shown to anyone and we never post as you. Already have a link? The same button signs you in."),
                 style = fine, color = l.soft, modifier = Modifier.padding(top = 14.dp),
             )
         }

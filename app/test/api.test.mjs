@@ -168,3 +168,41 @@ test('a half-configured deploy stays closed', async () => {
   assert.ok(configProblems({}).includes('APP_KEY'));
   assert.equal((await createHandler().fetch(new Request('https://x.test/api/me'), {})).status, 503);
 });
+
+test('following: anyone signed in can follow a page; owners see only how many', async () => {
+  const a = await member('fan1'), b = await member('fan2'), star = await member('star', {}), g = guest();
+  assert.equal((await a.call('POST', '/api/follow/star', {})).data.following, true);
+  await a.call('POST', '/api/follow/star', {}); // twice is still one follow
+  await b.call('POST', '/api/follow/star', {});
+  assert.equal((await a.call('POST', '/api/follow/fan1', {})).data.error, 'self');
+  assert.equal((await g('POST', '/api/follow/star', {})).status, 401);
+  const me = (await star.call('GET', '/api/me')).data;
+  assert.equal(me.followers, 2); assert.equal(me.following, 0);
+  assert.equal(JSON.stringify(me).includes('fan1'), false);
+  assert.equal((await a.call('GET', '/api/p/star')).data.following, true);
+  assert.equal((await g('GET', '/api/p/star')).data.following, undefined);
+  assert.equal(JSON.stringify((await g('GET', '/api/p/star')).data).includes('followers'), false);
+
+  await say(g, 'star', 'سؤال أول'); await say(g, 'star', 'سؤال تاني');
+  const [m2, m1] = (await star.call('GET', '/api/messages')).data.items;
+  await star.call('POST', `/api/messages/${m1.id}/reply`, { text: 'رد منشور', public: true });
+  await star.call('POST', `/api/messages/${m2.id}/reply`, { text: 'رد خاص', public: false });
+  const feed = (await a.call('GET', '/api/feed')).data;
+  assert.deepEqual(feed.items.map(i => [i.handle, i.text, i.reply]), [['star', 'سؤال أول', 'رد منشور']]);
+  assert.deepEqual((await a.call('GET', '/api/following')).data.items.map(i => i.handle), ['star']);
+
+  await a.call('DELETE', '/api/follow/star', {});
+  assert.equal((await star.call('GET', '/api/me')).data.followers, 1);
+  await b.call('DELETE', '/api/me', { confirm: 'fan2' });
+  assert.equal((await star.call('GET', '/api/me')).data.followers, 0);
+});
+
+test('a verified Google address is kept for staff, an unverified one is not', async () => {
+  const call = browser(mf, '10.9.0.1');
+  await call('POST', '/api/signup', { idToken: await idToken('google-mail', { email: 'x@example.com', email_verified: true }), handle: 'mailer', name: 'M', birthYear: 1990, terms: true });
+  assert.equal((await db.prepare("SELECT email FROM users WHERE handle='mailer'").first('email')), 'x@example.com');
+  const c2 = browser(mf, '10.9.0.2');
+  await c2('POST', '/api/signup', { idToken: await idToken('google-mail2', { email: 'y@example.com' }), handle: 'mailer2', name: 'M', birthYear: 1990, terms: true });
+  assert.equal((await db.prepare("SELECT email FROM users WHERE handle='mailer2'").first('email')), null);
+  assert.equal(JSON.stringify((await call('GET', '/api/me')).data).includes('example.com'), false);
+});
