@@ -7,7 +7,7 @@ import '@fontsource/ibm-plex-sans-arabic/latin-400.css';
 import '@fontsource/ibm-plex-sans-arabic/arabic-600.css';
 import '@fontsource/ibm-plex-sans-arabic/latin-600.css';
 import './style.css';
-import { api, useLang } from './lib.mjs';
+import { api, useLang, T } from './lib.mjs';
 import { Landing } from './landing.jsx';
 import { Home } from './home.jsx';
 import { SendPage, SentNote } from './send.jsx';
@@ -15,6 +15,11 @@ import { Settings, Reports } from './settings.jsx';
 import { Privacy, Terms, Missing } from './legal.jsx';
 import { Following } from './follow.jsx';
 
+// A message from the team to everyone, set from the dashboard.
+function Notice() {
+  const [n, setN] = useState(null); useEffect(() => { api('GET', '/config').then(c => setN(c.notice || null), () => {}); }, []);
+  return n ? <p className="notice" role="status" dir="auto">{T(n.ar || n.en, n.en || n.ar)}</p> : null;
+}
 function App() {
   useLang();
   const [path, setPath] = useState(location.pathname), [me, setMe] = useState();
@@ -35,5 +40,5 @@ function App() {
   }
   return <SendPage key={path} handle={path.slice(1).replace(/\/$/, '')} />;
 }
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<><Notice /><App /></>);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

@@ -61,6 +61,9 @@ fun Root() {
         onPauseOrDispose {}
     }
 
+    // A message from the team to everyone, set from the dashboard.
+    var notice by remember { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(Unit) { notice = runCatching { Api.call("GET", "/config").optJSONObject("notice")?.let { it.optString("ar") to it.optString("en") } }.getOrNull() }
     val l = Look(dark, COLORS[me?.theme] ?: Yellow)
     val view = LocalView.current
     val context = LocalContext.current
@@ -72,7 +75,9 @@ fun Root() {
     MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = l.c, surface = l.paper, background = l.page) else lightColorScheme(primary = Color.Black, surface = l.paper, background = l.page)) {
         CompositionLocalProvider(LocalLook provides l, LocalLayoutDirection provides if (Lang.ar) LayoutDirection.Rtl else LayoutDirection.Ltr) {
             Ink(l.ink) {
-                Box(Modifier.fillMaxSize().background(if (screen == Screen.Start || screen == Screen.Loading) l.poster else l.page)) {
+                Column(Modifier.fillMaxSize()) {
+                notice?.let { (ar, en) -> Text(t(ar.ifBlank { en }, en.ifBlank { ar }), style = strong, color = l.page, modifier = Modifier.fillMaxWidth().background(l.ink).statusBarsPadding().padding(horizontal = 22.dp, vertical = 10.dp)) }
+                Box(Modifier.fillMaxSize().then(if (notice != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier).background(if (screen == Screen.Start || screen == Screen.Loading) l.poster else l.page)) {
                     when (screen) {
                         Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Mark(96.dp, l.posterInk, if (dark) l.c else Color.White) }
                         Screen.Offline -> Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
@@ -89,6 +94,7 @@ fun Root() {
                                 onBack = { screen = Screen.Home }, onOut = { me = null; screen = Screen.Start })
                         }
                     }
+                }
                 }
             }
         }

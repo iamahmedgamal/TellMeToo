@@ -39,6 +39,8 @@ const ERRORS = {
   bad_text: ['اكتب من حرف لـ ٥٠٠ حرف.', 'Write between 1 and 500 characters.'],
   sign_in: ['سجّل دخولك تاني عشان تكمّل.', 'Sign in again to continue.'],
   confirm_handle: ['اكتب اسم اللينك بتاعك بالظبط.', 'Type your link name exactly.'],
+  signups_closed: ['التسجيل واقف دلوقتي. جرّب تاني بعدين.', 'Sign-ups are closed right now. Try again later.'],
+  sending_closed: ['إرسال الرسايل واقف دلوقتي. جرّب تاني بعدين.', 'Sending is paused right now. Try again later.'],
   popup: ['شباك جوجل اتقفل قبل ما تخلّص. دوس تاني.', 'The Google window closed before you finished. Try again.'],
 };
 export const why = e => T(...(ERRORS[e?.code] || ['حصلت مشكلة عندنا. جرّب تاني كمان دقيقة.', 'Something went wrong on our side. Try again in a minute.']));
