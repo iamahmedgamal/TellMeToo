@@ -159,6 +159,10 @@ test('shared links carry the owner\'s question, escaped; unknown ones are 404', 
   assert.equal((await guest()('GET', '/nobody_here')).status, 404);
 });
 
+test('the Android app is listed only once its key is set', async () => {
+  assert.deepEqual((await guest()('GET', '/.well-known/assetlinks.json')).data, []);
+});
+
 test('a half-configured deploy stays closed', async () => {
   const { createHandler, configProblems } = await import('../worker/app.mjs');
   assert.ok(configProblems({}).includes('APP_KEY'));

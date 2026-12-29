@@ -20,7 +20,8 @@
     "FIREBASE_APP_ID": "<WEB_APP_ID>",
     "VAPID_PUBLIC": "",
     "ADMIN_HANDLES": "",
-    "CONTACT_EMAIL": ""
+    "CONTACT_EMAIL": "",
+    "ANDROID_CERT_SHA256": ""
   },
   "triggers": { "crons": ["17 * * * *"] }
 }

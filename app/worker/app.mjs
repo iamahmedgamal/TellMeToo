@@ -303,6 +303,10 @@ export function createHandler({ fetcher, pushFetcher } = {}) {
       const url = new URL(req.url), problems = configProblems(env);
       if (url.pathname === '/api/health') return json(problems.length ? { ok: false, missing: problems } : { ok: true }, problems.length ? 503 : 200);
       if (problems.length) return json({ error: 'try_later' }, 503);
+      if (url.pathname === '/.well-known/assetlinks.json') {
+        const prints = (env.ANDROID_CERT_SHA256 || '').split(',').map(s => s.trim().toUpperCase()).filter(s => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(s));
+        return json(prints.length ? [{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.tellmetoo.app', sha256_cert_fingerprints: prints } }] : [], 200, { 'Cache-Control': 'max-age=3600' });
+      }
       if (!url.pathname.startsWith('/api/')) {
         if (!['GET', 'HEAD'].includes(req.method)) return json({ error: 'not_found' }, 405);
         if (/^\/(assets|img)\/|\.(png|svg|js|webmanifest|ico|txt)$/.test(url.pathname)) return env.ASSETS.fetch(req);
