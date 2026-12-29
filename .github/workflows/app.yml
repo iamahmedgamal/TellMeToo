@@ -53,6 +53,10 @@ jobs:
         with:
           name: TellMeToo-android
           path: app/android/app/build/outputs/apk/debug/*.apk
+      # Also in the log, for tools that can read logs but not download artifacts.
+      - name: Screens in the log
+        if: always()
+        run: for f in $GITHUB_WORKSPACE/shots/*.png; do echo "SHOT $(basename $f) $(base64 -w0 $f)"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
