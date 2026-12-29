@@ -9,6 +9,13 @@ export const T = (ar, en) => (lang === 'ar' ? ar : en);
 export const setLang = l => { lang = l; try { localStorage.setItem('lang', l); } catch {} applyLang(); watchers.forEach(f => f()); };
 export const useLang = () => useSyncExternalStore(f => { watchers.add(f); return () => watchers.delete(f); }, () => lang);
 
+// --- light or dark: follows the device unless the person picks one ---
+const night = matchMedia('(prefers-color-scheme: dark)');
+export const mode = () => { try { return localStorage.getItem('mode') || 'auto'; } catch { return 'auto'; } };
+const applyMode = () => { const m = mode(), dark = m === 'dark' || (m === 'auto' && night.matches); document.documentElement.dataset.mode = dark ? 'dark' : 'light'; document.querySelector('meta[name=theme-color]').content = dark ? '#161616' : '#FFC815'; };
+applyMode(); night.addEventListener('change', applyMode);
+export const setMode = m => { try { m === 'auto' ? localStorage.removeItem('mode') : localStorage.setItem('mode', m); } catch {} applyMode(); };
+
 // --- api ---
 export async function api(method, path, body) {
   let res;
