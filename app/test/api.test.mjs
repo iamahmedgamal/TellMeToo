@@ -279,3 +279,40 @@ test('likes, bio, Explore and search; staff can hide a page or switch a feature 
   }
   await db.prepare("DELETE FROM settings WHERE key IN ('likes','explore')").run();
 });
+
+test('activity, one answer on its own page, reports on answers, pin and unpublish', async () => {
+  const owner = await member('actpage'), fan = await member('actfan'), g = guest();
+  await say(g, 'actpage', 'أحلى أكلة؟'); await say(g, 'actpage', 'أحلى فيلم؟');
+  const [b, a] = (await owner.call('GET', '/api/messages')).data.items.map(m => m.id);
+  for (const id of [a, b]) await owner.call('POST', `/api/messages/${id}/reply`, { text: 'كشري', public: true });
+  // new followers come with no names, and Home suggests pages to someone who follows few
+  assert.ok(Array.isArray((await fan.call('GET', '/api/feed')).data.people));
+  await fan.call('POST', '/api/follow/actpage', {}); await fan.call('POST', `/api/answers/${a}/like`, {});
+  await owner.call('POST', `/api/answers/${a}/like`, {}); // the owner's own like is not news
+  assert.equal((await owner.call('GET', '/api/me')).data.activity, 2);
+  const act = (await owner.call('GET', '/api/activity')).data.items;
+  assert.deepEqual(act.map(i => [i.kind, i.n]).sort(), [['follow', 1], ['like', 1]]);
+  assert.equal(act.find(i => i.kind === 'like').text, 'أحلى أكلة؟');
+  assert.ok(!JSON.stringify(act).includes('actfan'));
+  await owner.call('POST', '/api/activity/seen', {});
+  assert.equal((await owner.call('GET', '/api/me')).data.activity, 0);
+  // one answer is public on its own page; a private one is not
+  const one = (await g('GET', `/api/a/${a}`)).data;
+  assert.equal(one.handle, 'actpage'); assert.equal(one.reply, 'كشري'); assert.equal(one.likes, 2);
+  assert.equal((await g('GET', `/a/${a}`)).status, 200);
+  assert.equal((await g('GET', '/api/a/999999')).status, 404);
+  // pinned comes first, apart from the list
+  await owner.call('POST', `/api/answers/${a}/pin`, {});
+  const page = (await g('GET', '/api/p/actpage')).data;
+  assert.equal(page.pinned.id, a); assert.deepEqual(page.answers.map(x => x.id), [b]);
+  assert.equal((await fan.call('POST', `/api/answers/${a}/pin`, {})).status, 404);
+  // anyone can report an answer; staff can take it off the page without stopping the account
+  assert.equal((await g('POST', `/api/answers/${a}/report`, { reason: 'harassment' })).status, 200);
+  const r = await db.prepare('SELECT id,kind,message_id FROM reports WHERE message_id=?').bind(a).first();
+  assert.equal(r.kind, 'page');
+  // unpublishing takes it off the page and out of the pin
+  await owner.call('POST', `/api/messages/${a}/unpublish`, {});
+  const after = (await g('GET', '/api/p/actpage')).data;
+  assert.equal(after.pinned, undefined); assert.equal(after.answerCount, 1);
+  assert.equal((await g('GET', `/api/a/${a}`)).status, 404);
+});
