@@ -14,6 +14,7 @@ export function Settings({ me, setMe }) {
   async function out() { try { await api('POST', '/logout', { endpoint: push?.sub?.endpoint }); setMe(null); go('/'); } catch (e) { setError(why(e)); } }
   async function download() { try { const d = await api('GET', '/me/export'), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })); a.download = 'tellmetoo.json'; a.click(); } catch (e) { setError(why(e)); } }
   return <main className="plain"><A to="/" className="text">{T('رجوع لرسايلك', 'Back to your messages')}</A><h1>{T('الإعدادات', 'Settings')}</h1>
+    {useConfig()?.support !== false && <A to="/support" className="btn line wide support-link">{T('كلّم فريق TellMeToo', 'Talk to the TellMeToo team')}{me.support > 0 && <b className="badge">{me.support}</b>}</A>}
     <p className="saved" role="status">{msg}</p>{error && <Err>{error}</Err>}
     <fieldset><legend>{T('مين يقدر يكتبلك', 'Who can write to you')}</legend>
       {[[false, T('أي حد، مجهول أو باسمه', 'Anyone, anonymous or with their name')], [true, T('اللي يكتب باسمه بس', 'Only people who show their name')]].map(([k, l]) => <label key={String(k)} className="switch"><input type="radio" name="named" checked={!!me.namedOnly === k} onChange={() => save({ namedOnly: k })} /><span>{l}</span></label>)}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer, Voice } from './parts.jsx';
 import { drawCard, shareCard } from './card.mjs';
+import { Badges, Polls, Reactions, Visitors, QR, Invite } from './extras.jsx';
 
 const n = x => (x || 0).toLocaleString('en');
 const on = (c, k) => c?.[k] !== false;
@@ -57,7 +58,7 @@ export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone })
     {a.voice && <Voice src={a.voice} secs={a.secs} />}
     {a.pic && <button className="pic" onClick={() => setBig(true)} aria-label={T('كبّر الصورة', 'Open the picture')}><img src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} loading="lazy" /></button>}
     {big && <Viewer src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} onClose={() => setBig(false)} />}
-    <div className="card-foot"><Like a={a} onChange={onChange} />{who && <span className="when">{ago(a.at)}</span>}<span className="grow" />
+    <div className="card-foot"><Like a={a} onChange={onChange} /><Reactions a={a} onChange={onChange} />{who && <span className="when">{ago(a.at)}</span>}<span className="grow" />
       {mine && onPin && <button className={'icon' + (pinned ? ' on' : '')} aria-pressed={!!pinned} onClick={() => api(pinned ? 'DELETE' : 'POST', `/answers/${a.id}/pin`, {}).then(() => { onPin(pinned ? null : a); toast(pinned ? T('الرد مبقاش مثبّت', 'Unpinned') : T('اتثبّت في أول صفحتك', 'Pinned to the top of your page')); }, e => toast(why(e)))} aria-label={pinned ? T('شيل التثبيت', 'Unpin') : T('ثبّت الرد في أول صفحتك', 'Pin to the top of your page')}><Glyph d="pin" size={21} filled={!!pinned} /></button>}
       <button className="icon" onClick={() => storyOf(a, p, theme)} aria-label={T('صورة للستوري', 'Picture for your story')}><Glyph d="story" size={21} /></button>
       <button className="icon" onClick={() => share(answerLink(a.id), T(`رد من ${p.name}`, `A reply from ${p.name}`))} aria-label={T('شارك الرد', 'Share this answer')}><Glyph d="share" size={21} /></button>
@@ -164,7 +165,7 @@ export function Explore({ me }) {
 
 // --- your profile ---
 export function Profile({ me, setMe }) {
-  const c = useConfig(), [p, setP] = useState(), [error, setError] = useState(''), [edit, setEdit] = useState(false), [note, setNote] = useState('');
+  const c = useConfig(), [p, setP] = useState(), [error, setError] = useState(''), [edit, setEdit] = useState(false), [note, setNote] = useState(''), [sheet, setSheet] = useState('');
   const load = more => api('GET', '/p/' + me.handle + (more ? '?before=' + p.next : '')).then(r => setP(x => more ? { ...r, answers: [...x.answers, ...r.answers] } : r), e => setError(why(e)));
   useEffect(() => { load(); api('GET', '/me').then(setMe, () => {}); }, []);
   useEffect(() => { if (note) { const t = setTimeout(() => setNote(''), 2500); return () => clearTimeout(t); } }, [note]);
@@ -175,13 +176,21 @@ export function Profile({ me, setMe }) {
       <h1 className="big name"><Who p={me} className="" />{me.plus && <span className="plus-pill">Plus</span>}</h1>
       <p className="strong"><bdi dir="ltr">@{me.handle}</bdi></p>
       {me.bio && <p dir="auto" className="bio">{me.bio}</p>}
+      <Badges list={me.badges} />
       <dl className="stats">
         {on(c, 'follows') && <><div><dt>{T('متابع', 'followers')}</dt><dd>{n(me.followers)}</dd></div><div><dt><A to="/following" className="text">{T('بتتابعهم', 'following')}</A></dt><dd>{n(me.following)}</dd></div></>}
         <div><dt>{T('رد منشور', 'answers')}</dt><dd>{n(me.answers)}</dd></div>{on(c, 'likes') && <div><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></div>}
       </dl>
       <div className="actions"><button className="btn" onClick={() => setEdit(true)}>{T('عدّل البروفايل', 'Edit profile')}</button>
         <button className="btn line" onClick={() => share('https://' + link(me.handle), T(`ابعتلي رسالة على TellMeToo`, 'Send me a message on TellMeToo'))}>{T('شارك صفحتك', 'Share your page')}</button></div>
+      <div className="tools"><button className="btn small line" onClick={() => setSheet('qr')}><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2" fill="none" stroke="currentColor" strokeWidth="2" /></svg>{T('كود QR', 'QR code')}</button>
+        {on(c, 'invites') && <button className="btn small line" onClick={() => setSheet('invite')}>{T('ادعي صحابك', 'Invite friends')}</button>}</div>
     </header>
+    <Visitors me={me} />
+    {on(c, 'badges') && me.badges?.length > 0 && <details className="badge-all"><summary>{T('شاراتك والجاية', 'Your badges and the next ones')}</summary><Badges list={me.badges} all /></details>}
+    <Polls list={p?.polls} mine onChange={l => setP(x => ({ ...x, polls: l }))} />
+    {sheet === 'qr' && <QR me={me} onClose={() => setSheet('')} />}
+    {sheet === 'invite' && <Invite onClose={() => setSheet('')} />}
     {me.followers > 0 && <p className="fine">{T('محدش غيرك بيشوف عدد متابعينك.', 'Only you see how many people follow you.')}</p>}
     <h2 className="big sub">{T('ردودك المنشورة', 'Your published answers')}</h2>
     {error && <Err>{error}</Err>}

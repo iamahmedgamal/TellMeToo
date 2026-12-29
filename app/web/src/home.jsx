@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, T, why, ago, copy, link, uploadPic, uploadVoice, useConfig, toast, mode, setMode } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Viewer, Voice, Recorder, canRecord } from './parts.jsx';
 import { Glyph } from './social.jsx';
+import { WeekCard } from './extras.jsx';
 import { GAMES } from './games.mjs';
 import { drawCard, shareCard } from './card.mjs';
 import { today } from './daily.mjs';
@@ -34,6 +35,7 @@ export function Home({ me, setMe }) {
       <div className="actions"><button className="btn" onClick={story}><Glyph d="story" size={20} />{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
     </header>
     <main className="inbox">
+      <WeekCard me={me} setMe={setMe} />
       <Questions setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />
       <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2><button className="btn small" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button></div>
       <div className="chips" role="tablist">{[['inbox', T('الكل', 'All')], ['starred', T('بنجمة', 'Starred') + (list?.starred ? ` ${list.starred}` : '')], ['filtered', T('المتفلتر', 'Filtered') + (list?.filtered ? ` ${list.filtered}` : '')]].map(([k, l]) =>
