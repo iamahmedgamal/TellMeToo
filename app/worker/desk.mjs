@@ -26,7 +26,7 @@ async function people(api, need) {
   const p = api.url.searchParams, q = (p.get('q') || '').trim().slice(0, 40).replace(/[\\%_]/g, '\\$&'), status = p.get('status');
   need(!status || ['active', 'suspended'].includes(status), 400, 'bad_value');
   const { results } = await api.q(`SELECT u.rowid AS n,u.id,u.handle,u.name,u.status,u.paused,u.created,(SELECT count(*) FROM messages m WHERE m.uid=u.id) AS messages FROM users u
-    WHERE u.rowid<?1 AND (?2='' OR u.handle LIKE ?2||'%' ESCAPE '\\' OR u.name LIKE '%'||?2||'%' ESCAPE '\\') AND (?3='' OR u.status=?3) ORDER BY u.rowid DESC LIMIT ?4`,
+    WHERE u.rowid<?1 AND (?2='' OR u.handle LIKE ?2||'%' ESCAPE '\\' OR u.name LIKE '%'||?2||'%' ESCAPE '\\' OR u.email LIKE ?2||'%' ESCAPE '\\') AND (?3='' OR u.status=?3) ORDER BY u.rowid DESC LIMIT ?4`,
   before(api), q, status || '', PAGE + 1).all();
   const { rows, next } = cut(results, r => r.n);
   return { items: rows.map(({ n, ...u }) => ({ ...u, paused: !!u.paused })), next };
@@ -34,12 +34,13 @@ async function people(api, need) {
 
 async function detail(api, u) {
   const one = r => r.results[0], count = (table, more = '') => api.q(`SELECT count(*) AS n FROM ${table} WHERE uid=?${more}`, u.id);
-  const [m, blocks, sessions, devices, about, made] = await api.env.DB.batch([
+  const [m, blocks, sessions, devices, about, made, followers, following] = await api.env.DB.batch([
     api.q("SELECT count(*) AS total, coalesce(sum(created>?),0) AS week, coalesce(sum(read=0 AND box='inbox'),0) AS unread, coalesce(sum(box='filtered'),0) AS filtered, count(reply) AS replied, coalesce(sum(reply_public),0) AS published, max(created) AS last FROM messages WHERE uid=?", now() - 7 * DAY, u.id),
     count('blocks'), count('sessions', ` AND expires>${now()}`), count('push'), count('reports', " AND kind='page'"), count('reports', " AND kind='message'"),
+    api.q('SELECT count(*) AS n FROM follows WHERE followee=?', u.id), api.q('SELECT count(*) AS n FROM follows WHERE follower=?', u.id),
   ]);
   return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, theme: u.theme, paused: !!u.paused, status: u.status, created: u.created, messages: one(m),
-    hiddenWords: (await api.words(u)).length, blocks: one(blocks).n, sessions: one(sessions).n, devices: one(devices).n, reports: { about: one(about).n, made: one(made).n } };
+    hiddenWords: (await api.words(u)).length, blocks: one(blocks).n, sessions: one(sessions).n, devices: one(devices).n, followers: one(followers).n, following: one(following).n, reports: { about: one(about).n, made: one(made).n } };
 }
 
 async function edit(api, u, b, { need, line, cleanHandle }) {
@@ -65,6 +66,14 @@ async function edit(api, u, b, { need, line, cleanHandle }) {
     try { await api.env.DB.batch(todo); } catch (e) { need(!/UNIQUE/.test(String(e?.message)), 409, 'handle_taken'); throw e; }
   }
   return detail(api, next);
+}
+
+// Who follows whom. Only staff see names; the app shows an owner a number and nobody else anything.
+async function follows(api, u, side) {
+  const [mine, other] = side === 'followers' ? ['followee', 'follower'] : ['follower', 'followee'];
+  const [at, id] = (api.url.searchParams.get('cursor') || '').split('~'), created = Number(at) || Number.MAX_SAFE_INTEGER;
+  const { results } = await api.q(`SELECT u.id,u.handle,u.name,u.status,f.created FROM follows f JOIN users u ON u.id=f.${other} WHERE f.${mine}=?1 AND (f.created<?2 OR (f.created=?2 AND u.id>?3)) ORDER BY f.created DESC,u.id LIMIT ?4`, u.id, created, id || '', PAGE + 1).all();
+  const { rows, next } = cut(results, r => `${r.created}~${r.id}`); return { items: rows, next };
 }
 
 // What the person already shows on their own page. A private message is never returned by the dashboard:
@@ -122,9 +131,9 @@ export async function desk(api, m, p, kit) {
       const { rows, next } = cut(results, r => r.id); return { items: rows, next };
     }
   }
-  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published))?$/))) {
+  if ((x = p.match(/^\/desk\/users\/([\w-]{1,64})(?:\/(signout|published|followers|following))?$/))) {
     const u = await person(api, x[1], need);
-    if (m === 'GET') { need(x[2] !== 'signout', 404, 'not_found'); return x[2] ? published(api, u) : detail(api, u); }
+    if (m === 'GET') { need(x[2] !== 'signout', 404, 'not_found'); return !x[2] ? detail(api, u) : x[2] === 'published' ? published(api, u) : follows(api, u, x[2]); }
     const b = await api.body();
     if (m === 'PATCH' && !x[2]) return edit(api, u, b, kit);
     if (m === 'POST' && x[2] === 'signout') { await api.env.DB.batch([api.q('DELETE FROM sessions WHERE uid=?', u.id), log(api, 'user_signout', u.handle)]); return { ok: true }; }

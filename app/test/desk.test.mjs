@@ -160,3 +160,12 @@ test('one network, however it is written', () => {
   assert.equal(network('41.40.1.2'), '41.40.1.2'); assert.equal(network('2A00:1450::1'), '2a00:1450:0:0::/64'); assert.equal(network('2a00:1450:0000:0:9:8:7:6'), network('2a00:1450::9'));
   assert.equal(deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile Instagram 300'), 'iPhone, Instagram');
 });
+
+test('staff see who follows whom', async () => {
+  const token = await staff('staff-1'), go = p => desk('GET', '/api/desk' + p, token), db = await mf.getD1Database('DB');
+  const id = async h => (await go('/users?q=' + h)).data.items[0].id, [a, b, c] = [await id('aya'), await id('bassem'), await id('dina')];
+  for (const [x, y, t] of [[b, a, 1], [c, a, 2], [a, c, 3]]) await db.prepare('INSERT INTO follows(follower,followee,created) VALUES(?,?,?)').bind(x, y, t).run();
+  assert.deepEqual((await go(`/users/${a}/followers`)).data.items.map(u => u.handle), ['dina', 'bassem']);
+  assert.deepEqual((await go(`/users/${a}/following`)).data.items.map(u => u.handle), ['dina']);
+  const u = (await go('/users/' + a)).data; assert.deepEqual([u.followers, u.following], [2, 1]);
+});
