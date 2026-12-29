@@ -12,4 +12,27 @@ await post('/api/messages/1/reply', { text: 'بطلت من ساعة ما اشت�
 // Verified, Plus, and a face, so the marks show up when the screens are checked.
 await fetch(base + '/api/pics/avatar', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', Cookie: session }, body: await (await import('node:fs/promises')).readFile(new URL('face.jpg', import.meta.url)) });
 await db.prepare("UPDATE users SET verified=1, plus_until=? WHERE handle='boss'").bind(Math.floor(Date.now() / 1000) + 30 * 86400).run();
+await fetch(base + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: session }, body: JSON.stringify({ bio: 'بكتب شعر ساعات، وبحب القهوة أكتر من الناس' }) });
+// A few other pages with published answers and likes, so Home, Explore and profiles have something in them.
+const rid = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+const others = [
+  ['sara', 'سارة', 'طالبة طب، وبرسم في وقتي الفاضي', [['إيه أكتر حاجة بتخوفك في الكلية؟', 'التشريح أول سنة، دلوقتي بقيت أحبه'], ['بتسمعي إيه وإنتي بتذاكري؟', 'مزيكا من غير كلام، غير كده بتشتت']]],
+  ['omar.k', 'عمر خالد', 'كورة وبرمجة وقهوة', [['مين أحسن لاعب في الدوري دلوقتي؟', 'من غير تفكير إمام عاشور'], ['ليه بطلت تنزل صور؟', 'مفيش سبب، بس قلت أريّح شوية']]],
+  ['nour', 'نور', '', [['لو هتسافري بلد واحدة بس، هتختاري إيه؟', 'اليابان، وأقعد فيها شهر']]],
+];
+const cookies = {};
+for (const [handle, name, bio, qa] of others) {
+  const r = await post('/api/signup', { idToken: await idToken('local-' + handle), handle, name, birthYear: 1999, terms: true });
+  const c = cookies[handle] = r.headers.getSetCookie()[0].split(';')[0];
+  await fetch(base + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: c }, body: JSON.stringify({ bio, theme: { sara: 'pink', 'omar.k': 'blue', nour: 'green' }[handle] }) });
+  for (const [q, a] of qa) {
+    await post('/api/p/' + handle, { text: q, receipt: rid() });
+    const id = (await (await fetch(base + '/api/messages', { headers: { Cookie: c } })).json()).items[0].id;
+    await post(`/api/messages/${id}/reply`, { text: a, public: true }, { Cookie: c });
+  }
+}
+for (const h of ['sara', 'omar.k']) await post('/api/follow/' + h, {}, { Cookie: session });
+await post('/api/follow/boss', {}, { Cookie: cookies.sara }); await post('/api/follow/boss', {}, { Cookie: cookies.nour });
+const { results: pub } = await db.prepare('SELECT id FROM messages WHERE reply_public=1').all();
+for (const [i, m] of pub.entries()) for (const c of Object.values(cookies).slice(0, 1 + (i % 3))) await post(`/api/answers/${m.id}/like`, {}, { Cookie: c });
 console.log(`${base}/boss\n${session}`);

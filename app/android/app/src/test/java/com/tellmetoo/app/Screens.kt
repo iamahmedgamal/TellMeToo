@@ -62,15 +62,22 @@ class Screens {
     }
 
     @Test fun start() { open(false); waitFor("كمّل بحساب جوجل"); shot("1-start") }
-    @Test fun inbox() { open(true); waitFor("المدرج"); shot("2-inbox") }
-    @Test fun message() { open(true); waitFor("المدرج"); rule.onNodeWithText("المدرج", substring = true).performScrollTo().performClick(); waitFor("انشر الرد"); shot("3-message") }
-    @Test fun replied() { open(true); waitFor("المدرج")
+    /** Signed in, the app opens on Home; the inbox is the Messages tab. */
+    private fun messages(en: Boolean = false) { waitFor(if (en) "Messages" else "رسايلي"); rule.onNodeWithText(if (en) "Messages" else "رسايلي").performClick() }
+    @Test fun inbox() { open(true); messages(); waitFor("المدرج"); shot("2-inbox") }
+    @Test fun feed() { open(true); waitFor("إمام عاشور"); shot("2a-home") }
+    @Test fun explore() { open(true); waitFor("استكشف"); rule.onNodeWithText("استكشف").performClick(); waitFor("ناس تتابعها"); shot("2b-explore") }
+    @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); shot("2c-profile") }
+    @Test fun person() { open(true); waitFor("سارة"); rule.onAllNodesWithText("سارة")[0].performClick(); waitFor("اسأله"); shot("2d-person")
+        rule.onNodeWithText("اسأله").performClick(); waitFor("اسمك مش هيظهر"); shot("2e-ask") }
+    @Test fun message() { open(true); messages(); waitFor("المدرج"); rule.onNodeWithText("المدرج", substring = true).performScrollTo().performClick(); waitFor("انشر الرد"); shot("3-message") }
+    @Test fun replied() { open(true); messages(); waitFor("المدرج")
         // The list is lazy: the message sits below the fold, so scroll the list to it before looking for it.
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("شعر", substring = true))
         rule.onNode(hasText("شعر", substring = true) and hasClickAction()).performClick(); waitFor("عدّل الرد"); shot("4-replied") }
-    @Test fun settings() { open(true); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
-    @Test fun dark() { open(true, "dark"); waitFor("المدرج"); shot("6-inbox-dark") }
-    @Test fun english() { open(true, ar = false); waitFor("المدرج"); shot("7-inbox-english") }
+    @Test fun settings() { open(true); messages(); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
+    @Test fun dark() { open(true, "dark"); messages(); waitFor("المدرج"); shot("6-inbox-dark") }
+    @Test fun english() { open(true, ar = false); messages(true); waitFor("المدرج"); shot("7-inbox-english") }
     @Test fun story() {
         val c = ApplicationProvider.getApplicationContext<android.content.Context>()
         shots.mkdirs()

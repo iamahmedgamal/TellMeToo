@@ -19,6 +19,7 @@ data class Me(
     val handle: String, val name: String, val prompt: String, val theme: String,
     val paused: Boolean, val hiddenWords: List<String>, val unread: Int, val admin: Boolean, val followers: Int = 0,
     val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false,
+    val bio: String = "", val following: Int = 0, val answers: Int = 0, val likes: Int = 0, val warning: JSONObject? = null,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val who get() = Person(handle, name, avatar, verified, plus)
@@ -29,6 +30,7 @@ data class Me(
             j.getString("handle"), j.getString("name"), j.optString("prompt"), j.optString("theme", "yellow"),
             j.optBoolean("paused"), j.optJSONArray("hiddenWords").strings(), j.optInt("unread"), j.optBoolean("admin"), j.optInt("followers"),
             j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus"),
+            j.optString("bio"), j.optInt("following"), j.optInt("answers"), j.optInt("likes"), j.optJSONObject("warning"),
         )
     }
 }
@@ -49,7 +51,32 @@ data class Message(
 data class Person(val handle: String, val name: String, val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false) {
     companion object { fun of(j: JSONObject) = Person(j.getString("handle"), j.getString("name"), j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus")) }
 }
-data class Answer(val id: Long, val who: Person, val text: String, val reply: String, val pic: String?, val at: Long) { val handle get() = who.handle }
+data class Answer(val id: Long, val who: Person, val text: String, val reply: String, val pic: String?, val at: Long, val likes: Int = 0, val liked: Boolean = false, val theme: String = "yellow") {
+    val handle get() = who.handle
+    companion object { fun of(x: JSONObject, who: Person = Person.of(x), theme: String = x.optString("theme", "yellow")) = Answer(x.getLong("id"), who, x.getString("text"), x.optString("reply"), x.str("pic"), x.getLong("at"), x.optInt("likes"), x.optBoolean("liked"), theme) }
+}
+/** Someone to follow, as Explore and search list them. */
+data class Somebody(val who: Person, val bio: String, val theme: String, val following: Boolean, val featured: Boolean) {
+    val handle get() = who.handle
+    companion object { fun of(x: JSONObject) = Somebody(Person.of(x), x.optString("bio"), x.optString("theme", "yellow"), x.optBoolean("following"), x.optBoolean("featured")) }
+}
+/** Someone's profile: what anyone may see. Other people's follower counts stay private. */
+data class Profile(
+    val who: Person, val bio: String, val prompt: String, val theme: String, val paused: Boolean, val following: Boolean?, val mine: Boolean,
+    val answerCount: Int, val likes: Int, val answers: List<Answer>, val next: Long?,
+) {
+    val handle get() = who.handle
+    val ask get() = prompt.ifBlank { t("قولّي اللي في بالك بصراحة", "Tell me what you really think") }
+    companion object {
+        fun of(j: JSONObject): Profile {
+            val who = Person.of(j); val a = j.getJSONArray("answers")
+            return Profile(who, j.optString("bio"), j.optString("prompt"), j.optString("theme", "yellow"), j.optBoolean("paused"),
+                if (j.has("following")) j.optBoolean("following") else null, j.optBoolean("mine"), j.optInt("answerCount"), j.optInt("likes"),
+                List(a.length()) { Answer.of(a.getJSONObject(it), who, j.optString("theme", "yellow")) }, if (j.isNull("next") || !j.has("next")) null else j.getLong("next"))
+        }
+    }
+}
+fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
 data class Followed(val who: Person, val prompt: String) { val handle get() = who.handle }
 
 data class Page(val items: List<Message>, val next: Long?, val filtered: Int)
@@ -61,7 +88,9 @@ fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List
 object Api {
     /** The public settings from /config, asked once when the app opens. Staff can set the question of the day and pause picture uploads. */
     var config by androidx.compose.runtime.mutableStateOf<JSONObject?>(null)
-    val pictures: Boolean get() = config?.optBoolean("pictures", true) ?: true
+    val pictures: Boolean get() = on("pictures")
+    /** A feature staff can switch off from the dashboard. On until the server says otherwise. */
+    fun on(feature: String): Boolean = config?.optBoolean(feature, true) ?: true
 
     private val http = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
     private val JSON = "application/json".toMediaType()
@@ -81,11 +110,11 @@ object Api {
 
     val store: SharedPreferences get() = prefs
 
-    suspend fun call(method: String, path: String, body: JSONObject? = null, raw: okhttp3.RequestBody? = null): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun call(method: String, path: String, body: JSONObject? = null, raw: okhttp3.RequestBody? = null, device: String? = null): JSONObject = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("$base/api$path")
             .method(method, if (method == "GET") null else raw ?: (body ?: JSONObject()).toString().toRequestBody(JSON))
             .header("Accept", "application/json")
-            .apply { token?.let { header("Authorization", "Bearer $it") } }
+            .apply { token?.let { header("Authorization", "Bearer $it") }; device?.let { header("X-Device", it) } }
             .build()
         val res = try { http.newCall(req).execute() } catch (e: IOException) { throw Fail("offline") }
         res.use {
@@ -112,7 +141,7 @@ object Api {
     suspend fun feed(before: Long? = null): Pair<List<Answer>, Long?> {
         val j = call("GET", "/feed" + (before?.let { "?before=$it" } ?: ""))
         val a = j.getJSONArray("items")
-        return List(a.length()) { a.getJSONObject(it).let { x -> Answer(x.getLong("id"), Person.of(x), x.getString("text"), x.optString("reply"), x.str("pic"), x.getLong("at")) } } to
+        return a.objects().map { Answer.of(it) } to
             (if (j.isNull("next")) null else j.getLong("next"))
     }
     suspend fun following(): List<Followed> {
@@ -120,6 +149,26 @@ object Api {
         return List(a.length()) { a.getJSONObject(it).let { x -> Followed(Person.of(x), x.optString("prompt")) } }
     }
     suspend fun unfollow(handle: String) { call("DELETE", "/follow/$handle") }
+    suspend fun follow(handle: String, on: Boolean) { call(if (on) "POST" else "DELETE", "/follow/$handle") }
+    suspend fun like(id: Long, on: Boolean): Pair<Boolean, Int> = call(if (on) "POST" else "DELETE", "/answers/$id/like").let { it.optBoolean("liked") to it.optInt("likes") }
+    suspend fun profile(handle: String, before: Long? = null) = Profile.of(call("GET", "/p/$handle" + (before?.let { "?before=$it" } ?: "")))
+    /** Explore: answers for a tab, the next page, and pages to follow on the first page. */
+    suspend fun explore(tab: String, range: String = "week", next: Long? = null): Triple<List<Answer>, Long?, List<Somebody>> {
+        val q = "/explore?tab=$tab" + (if (tab == "top") "&range=$range" else "") + (next?.let { if (tab == "top") "&page=$it" else "&before=$it" } ?: "")
+        val j = call("GET", q)
+        return Triple(j.optJSONArray("items").objects().map { Answer.of(it) }, if (j.isNull("next")) null else j.optLong("next"), j.optJSONArray("people").objects().map { Somebody.of(it) })
+    }
+    suspend fun search(q: String) = call("GET", "/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")).optJSONArray("items").objects().map { Somebody.of(it) }
+    /** Writes to someone without a name. The device id lets the owner block a sender without learning who it is. */
+    suspend fun ask(handle: String, text: String): Boolean {
+        val device = store.getString("device", null) ?: randomId().also { store.edit().putString("device", it).apply() }
+        val receipt = randomId()
+        val r = call("POST", "/p/$handle", JSONObject().put("text", text).put("receipt", receipt), device = device)
+        store.edit().putString("sent", (store.getString("sent", "")!!.split(',').filter { it.isNotEmpty() }.takeLast(49) + "$handle:$receipt").joinToString(",")).apply()
+        return r.optBoolean("care")
+    }
+    private fun randomId(): String = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }.let { android.util.Base64.encodeToString(it, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP) }
+    suspend fun understood(id: Long) { call("POST", "/me/warning/$id") }
     /** Sends a picture already shrunk by [Pics.shrink]. A profile picture returns the new [Me]; a reply picture returns its id. */
     suspend fun upload(kind: String, jpeg: ByteArray) = call("POST", "/pics/$kind", raw = jpeg.toRequestBody("image/jpeg".toMediaType()))
     /** Picture bytes; the server's own paths start with /api/pic/. */

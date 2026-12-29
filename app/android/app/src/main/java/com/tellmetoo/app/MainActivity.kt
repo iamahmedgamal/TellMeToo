@@ -86,7 +86,7 @@ fun Root() {
                             Btn(t("جرّب تاني", "Try again"), { screen = Screen.Loading; tries++ })
                         }
                         Screen.Start -> Start(onIn = { me = it; screen = Screen.Home })
-                        Screen.Home -> me?.let { Home(it, setMe = { x -> me = x }, onSettings = { screen = Screen.Settings }, onOut = { me = null; screen = Screen.Start }, onFollowing = { screen = Screen.Following }) }
+                        Screen.Home -> me?.let { if ((Api.config?.optInt("minAndroid") ?: 0) > BuildConfig.VERSION_CODE) UpdateNeeded() else Shell(it, setMe = { x -> me = x }, onSettings = { screen = Screen.Settings }, onOut = { me = null; screen = Screen.Start }, onFollowing = { screen = Screen.Following }) }
                         Screen.Following -> { BackHandler { screen = Screen.Home }; Following(onBack = { screen = Screen.Home }) }
                         Screen.Settings -> me?.let {
                             BackHandler { screen = Screen.Home }
