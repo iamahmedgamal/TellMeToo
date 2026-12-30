@@ -4,14 +4,13 @@ import { start } from './harness.mjs';
 const port = Number(process.env.PORT || 8787), { idToken, mf, db } = await start({ port, dist: true });
 await mf.ready;
 const base = `http://127.0.0.1:${port}`, post = (path, body, headers = {}) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
-const res = await post('/api/signup', { idToken: await idToken('local'), handle: 'boss', name: 'منى', birthYear: 1997, terms: true });
+const res = await post('/api/signup', { idToken: await idToken('local'), handle: 'mona_s', name: 'منى', birthYear: 1997, terms: true });
 const session = res.headers.getSetCookie().find(c => c.startsWith('tmt_s=')).split(';')[0];
 const say = ['هو إنت لسه بتكتب شعر ولا بطلت؟', 'كنت بقعد في المدرج ورا مخصوص عشان أشوفك بتضحك', 'بصراحة ردودك في الجروب بتبقى ناشفة شوية، بس إنت أحن واحد لما حد يقع', 'يا حمار رد على التليفون'];
-for (const text of say) await post('/api/p/boss', { text, receipt: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url') });
+for (const text of say) await post('/api/p/mona_s', { text, receipt: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url') });
 await post('/api/messages/1/reply', { text: 'بطلت من ساعة ما اشتغلت، بس عندي كشكول كامل لو عايز تقرا', public: true }, { Cookie: session });
-// Verified, Plus, and a face, so the marks show up when the screens are checked.
+// A face, so the picture shows when the screens are checked.
 await fetch(base + '/api/pics/avatar', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', Cookie: session }, body: await (await import('node:fs/promises')).readFile(new URL('face.jpg', import.meta.url)) });
-await db.prepare("UPDATE users SET verified=1, plus_until=? WHERE handle='boss'").bind(Math.floor(Date.now() / 1000) + 30 * 86400).run();
 await fetch(base + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: session }, body: JSON.stringify({ bio: 'بكتب شعر ساعات، وبحب القهوة أكتر من الناس', welcomed: true }) });
 // A few other pages with published answers and likes, so Home, Explore and profiles have something in them.
 const rid = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
@@ -32,10 +31,10 @@ for (const [handle, name, bio, qa] of others) {
   }
 }
 for (const h of ['sara_m', 'omar_k']) await post('/api/follow/' + h, {}, { Cookie: session });
-await post('/api/follow/boss', {}, { Cookie: cookies.sara }); await post('/api/follow/boss', {}, { Cookie: cookies.nour });
+await post('/api/follow/mona_s', {}, { Cookie: cookies.sara }); await post('/api/follow/mona_s', {}, { Cookie: cookies.nour });
 // One message with a name on it, and a starred one, so both show up when the screens are checked.
-await post('/api/p/boss', { text: 'أنا عمر، فاكرة لما اتقابلنا في معرض الكتاب؟', receipt: rid(), named: true }, { Cookie: cookies['omar_k'] });
+await post('/api/p/mona_s', { text: 'أنا عمر، فاكرة لما اتقابلنا في معرض الكتاب؟', receipt: rid(), named: true }, { Cookie: cookies['omar_k'] });
 await db.prepare("UPDATE messages SET star=1 WHERE id=2").run();
 const { results: pub } = await db.prepare('SELECT id FROM messages WHERE reply_public=1').all();
 for (const [i, m] of pub.entries()) for (const c of Object.values(cookies).slice(0, 1 + (i % 3))) await post(`/api/answers/${m.id}/like`, {}, { Cookie: c });
-console.log(`${base}/boss\n${session}`);
+console.log(`${base}/mona_s\n${session}`);

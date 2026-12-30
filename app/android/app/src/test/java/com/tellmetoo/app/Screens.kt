@@ -78,7 +78,7 @@ class Screens {
     @Test fun inbox() { open(true); messages(); seek("بنجمة"); shot("2-inbox") }
     @Test fun feed() { open(true); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("2a-home") }
     @Test fun explore() { open(true); waitFor("استكشف"); rule.onNodeWithText("استكشف").performClick(); waitFor("ناس تتابعها"); shot("2b-explore") }
-    @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); shot("2c-profile") }
+    @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); waitFor("كشكول"); shot("2c-profile") }
     @Test fun person() { open(true); waitFor(" · "); rule.onAllNodesWithText(" · ", substring = true)[0].performClick(); waitFor("اسأله"); shot("2d-person")
         rule.onNodeWithText("اسأله").performClick(); waitFor("اسمك مش هيظهر"); shot("2e-ask") }
     @Test fun activity() { open(true); waitFor("ناس ممكن تعجبك"); rule.onAllNodesWithContentDescription("النشاط", substring = true)[0].performClick(); waitFor("على ردك"); shot("2f-activity") }
@@ -104,9 +104,9 @@ class Screens {
     @Test fun story() {
         val c = ApplicationProvider.getApplicationContext<android.content.Context>()
         shots.mkdirs()
-        drawStory(c, "yellow", "قولّي اللي في بالك بصراحة", url = "tellmetoo.pages.dev/boss").compress(Bitmap.CompressFormat.PNG, 100, File(shots, "8-story.png").outputStream())
+        drawStory(c, "yellow", "قولّي اللي في بالك بصراحة", url = "tellmetoo.pages.dev/mona_s").compress(Bitmap.CompressFormat.PNG, 100, File(shots, "8-story.png").outputStream())
         drawStory(c, "pink", "هو إنت لسه بتكتب شعر ولا بطلت؟", note = "بطلت من ساعة ما اشتغلت، بس عندي كشكول كامل لو عايز تقرا").compress(Bitmap.CompressFormat.PNG, 100, File(shots, "9-story-reply.png").outputStream())
         val pic = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(200, 120, 60)) }
-        drawStory(c, "yellow", "test", note = "hi", url = "tellmetoo.pages.dev/boss", pic = pic).compress(Bitmap.CompressFormat.PNG, 100, File(shots, "9b-story-picture.png").outputStream())
+        drawStory(c, "yellow", "test", note = "hi", url = "tellmetoo.pages.dev/mona_s", pic = pic).compress(Bitmap.CompressFormat.PNG, 100, File(shots, "9b-story-picture.png").outputStream())
     }
 }
