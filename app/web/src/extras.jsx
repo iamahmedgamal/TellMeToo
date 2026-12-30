@@ -4,6 +4,7 @@ import qrcode from 'qrcode-generator';
 import { api, T, why, ago, copy, link, uploadPic, useConfig, toast, share } from './lib.mjs';
 import { A, Err, Sheet, Logo } from './parts.jsx';
 import { drawCard, shareCard, COLORS, LOOKS, storyLook, setStoryLook } from './card.mjs';
+import { Glyph } from './social.jsx';
 
 const n = x => (x || 0).toLocaleString('en');
 const on = (c, k) => c?.[k] !== false;
@@ -45,7 +46,7 @@ function NewPoll({ onClose, onDone }) {
     <div className="chips" role="tablist">{[['words', T('بالكلام', 'Words')], ...(c?.pictures === false ? [] : [['pics', T('بالصور', 'Pictures')]])].map(([k, l]) => <button type="button" key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'chip on' : 'chip'} onClick={() => setKind(k)}>{l}</button>)}</div>
     {kind === 'words' ? <>{opts.map((o, i) => <input key={i} dir="auto" maxLength={60} value={o} aria-label={T(`اختيار ${i + 1}`, `Option ${i + 1}`)} placeholder={T(`اختيار ${i + 1}`, `Option ${i + 1}`)} onChange={e => setOpts(l => l.map((x, j) => j === i ? e.target.value : x))} />)}
       {opts.length < 4 && <button type="button" className="btn small line" onClick={() => setOpts(l => [...l, ''])}>{T('ضيف اختيار', 'Add option')}</button>}</>
-      : <div className="poll-pics edit">{pics.map((p, i) => <div key={i} className="poll-opt"><img src={p.url} alt="" /><button type="button" className="text" onClick={() => setPics(l => l.filter((_, j) => j !== i))}>{T('شيل', 'Remove')}</button></div>)}
+      : <div className="poll-pics edit">{pics.map((p, i) => <div key={i} className="poll-opt"><img src={p.url} alt="" /><button type="button" className="btn small line" onClick={() => setPics(l => l.filter((_, j) => j !== i))}>{T('شيل', 'Remove')}</button></div>)}
         {pics.length < 4 && <label className="poll-add">{T('ضيف صورة', 'Add picture')}<input type="file" accept="image/*" onChange={pick} disabled={busy} /></label>}</div>}
     <p className="fine">{T('اللي بيصوّت مش بيبان اسمه لحد، ولا ليك. الكل بيشوف الأعداد بس.', 'Nobody sees who voted, not even you. Everyone sees only the counts.')}</p>
     {error && <Err>{error}</Err>}<button className="btn wide" disabled={busy || !ready}>{T('انشر الاستطلاع', 'Publish poll')}</button></form></Sheet>;
@@ -149,7 +150,7 @@ export function Support() {
   useEffect(() => { api('GET', '/support').then(setS, e => setError(why(e))); }, []);
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [s]);
   const send = () => { setBusy(true); setError(''); api('POST', '/support', { text }).then(r => { setS(r); setText(''); }, e => setError(e.code === 'bad_support' ? T('اكتب من حرف لـ 1000 حرف.', 'Write between 1 and 1000 characters.') : why(e))).finally(() => setBusy(false)); };
-  return <main className="plain support"><A to="/settings" className="text">{T('رجوع للإعدادات', 'Back to settings')}</A><h1>{T('كلّم فريق TellMeToo', 'Talk to the TellMeToo team')}</h1>
+  return <main className="plain support"><A to="/settings" className="btn small line">{T('رجوع للإعدادات', 'Back to settings')}</A><h1>{T('كلّم فريق TellMeToo', 'Talk to the TellMeToo team')}</h1>
     <p className="fine">{T('اكتب مشكلتك أو اقتراحك، وهنرد عليك هنا وهيوصلك إشعار.', 'Tell us a problem or an idea. We reply here and you’ll get a notification.')}</p>
     {error && <Err>{error}</Err>}
     <ol className="chat">{s?.items.map(m => <li key={m.id} className={m.mine ? 'me' : 'team'}>{!m.mine && <span className="who"><Logo height={14} /></span>}<p dir="auto">{m.text}</p><span className="when">{ago(m.at)}</span></li>)}<li ref={end} className="end" /></ol>
@@ -235,4 +236,29 @@ export function RandomAsk() {
   if (c?.randomAsk === false) return null;
   const go = async () => { setBusy(true); try { const r = await api('GET', '/random-person'); location.assign('/' + r.handle); } catch (e) { toast(why(e)); setBusy(false); } };
   return <button className="btn line small" disabled={busy} onClick={go}>🎲 {T('اسأل حد عشوائي', 'Ask someone random')}</button>;
+}
+
+// --- links with their own question, each ready for a story ---
+const IDEAS = [['قولي رأيك فيّا بصراحة', 'Tell me honestly what you think of me'], ['إيه أول حاجة لفتت نظرك فيّا؟', 'What was the first thing you noticed about me?'], ['اسألني أي حاجة', 'Ask me anything'], ['اعترفلي بحاجة', 'Confess something to me']];
+export function PromptLinks({ me }) {
+  const [list, setList] = useState(), [open, setOpen] = useState(false), [text, setText] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { api('GET', '/prompts').then(setList, () => setList({ items: [], max: 10 })); }, []);
+  const url = p => `https://${link(me.handle)}?q=${p.id}`;
+  const make = async t => { setBusy(true); setError(''); try { const p = await api('POST', '/prompts', { text: t }); setList({ ...list, items: [p, ...list.items] }); setText(''); setOpen(false); } catch (e) { setError(e.code === 'too_many_prompts' ? T('عندك 10 لينكات. امسح واحد الأول.', 'You have 10 links. Delete one first.') : why(e)); } finally { setBusy(false); } };
+  const story = async p => { const r = await shareCard(await drawCard({ theme: me.theme, title: p.text, url: link(me.handle) + '?q=' + p.id }), url(p)); if (r === 'saved') toast(T('الصورة نزلت عندك', 'Picture saved')); };
+  const remove = async p => { try { await api('DELETE', '/prompts/' + p.id, {}); setList({ ...list, items: list.items.filter(x => x.id !== p.id) }); } catch (e) { toast(why(e)); } };
+  if (!list) return null;
+  return <section className="prompt-links">
+    <div className="section-head"><h2>{T('لينكات بسؤال', 'Links with a question')}</h2><button className="btn small" onClick={() => setOpen(true)}>{T('لينك جديد', 'New link')}</button></div>
+    {!list.items.length && <p className="fine">{T('اعمل لينك بسؤال معيّن وحطه في الستوري، والرسايل اللي تيجي منه هتعرف إنها من السؤال ده.', 'Make a link with its own question for your story. Messages from it show which question they answer.')}</p>}
+    <ul>{list.items.map(p => <li key={p.id}><p dir="auto" className="strong">{p.text}</p><p className="fine">{T(`${p.messages} رسالة`, `${p.messages} messages`)}</p>
+      <div className="actions"><button className="btn small" onClick={() => story(p)}><Glyph d="story" size={18} />{T('للستوري', 'For your story')}</button><button className="btn small line" onClick={() => share(url(p), p.text)}>{T('شارك', 'Share')}</button><button className="btn small line" onClick={() => copy(url(p)).then(() => toast(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ', 'Copy')}</button><button className="btn small line" onClick={() => remove(p)}>{T('امسح', 'Delete')}</button></div></li>)}</ul>
+    {open && <Sheet title={T('لينك بسؤال جديد', 'New link with a question')} onClose={() => setOpen(false)}>
+      <div className="ideas">{IDEAS.map(x => <button key={x[0]} className="chip" disabled={busy} onClick={() => make(T(...x))}>{T(...x)}</button>)}</div>
+      <label htmlFor="pq" className="fine">{T('أو اكتب سؤالك', 'Or write your own')}</label>
+      <input id="pq" dir="auto" maxLength={100} value={text} onChange={e => setText(e.target.value)} />
+      {error && <Err>{error}</Err>}
+      <button className="btn wide" disabled={busy || !text.trim()} onClick={() => make(text.trim())}>{T('اعمل اللينك', 'Make the link')}</button>
+    </Sheet>}
+  </section>;
 }

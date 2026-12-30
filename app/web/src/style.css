@@ -556,3 +556,13 @@ label.btn input[type=file] { display: none; }
 .hidden-note p { flex: 1; margin: 0; font-size: .92rem; }
 fieldset { min-width: 0; }
 fieldset > :not(legend) { clear: both; }
+.prompt-links { margin: 1.2rem 0; }
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-bottom: .5rem; }
+.section-head h2 { margin: 0; }
+.prompt-links ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.prompt-links li { padding: .8rem 1rem; border: 2px solid var(--edge); border-radius: 6px; }
+.prompt-links li p { margin: 0 0 .2rem; }
+.prompt-links .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.ideas { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.prompt-tag { font-size: .82rem; color: var(--soft); }
+.prompt-links .actions .btn { flex: none; }

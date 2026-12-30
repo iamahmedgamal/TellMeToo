@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, T, why, ago, copy, link, uploadPic, uploadVoice, useConfig, toast, mode, setMode } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Viewer, Voice, Recorder, canRecord } from './parts.jsx';
 import { Glyph } from './social.jsx';
-import { WeekCard, BirthdayCard } from './extras.jsx';
+import { WeekCard, BirthdayCard, PromptLinks } from './extras.jsx';
 import { GAMES } from './games.mjs';
 import { drawCard, shareCard } from './card.mjs';
 import { today } from './daily.mjs';
@@ -23,19 +23,20 @@ export function Home({ me, setMe }) {
   const current = list?.items.find(m => m.id === open);
   return <div className="home">
     <header className={'mylink t-' + me.theme}>
-      <div className="top"><Logo height={30} /><A to="/settings" className="text">{T('الإعدادات', 'Settings')}</A></div>
+      <div className="top"><Logo height={30} /><A to="/settings" className="btn small line">{T('الإعدادات', 'Settings')}</A></div>
       <div className="byline"><A to="/settings" aria-label={T('غيّر صورتك', 'Change your picture')}><Face p={me} size={56} /></A><p><Who p={me} />{me.plus && <span className="plus-pill">Plus</span>}</p></div>
       <h1 className="big" dir="auto">{ask(me)}</h1>
       <div className="tools"><button className="btn small line" onClick={() => setEdit(true)}><Glyph d="pen" size={18} />{T('غيّر السؤال', 'Change the question')}</button>
         {me.streak > 0 && <span className="streak" title={T('أيام ورا بعض رديت فيها', 'Days in a row you answered')}><Glyph d="flame" size={18} filled />{T(me.streak === 1 ? 'يوم واحد' : `${me.streak} أيام ورا بعض`, me.streak === 1 ? '1 day' : `${me.streak} days in a row`)}</span>}</div>
       <p className="url" dir="ltr">{link(me.handle)}</p>
-      <p className="counts">{me.followers === 0 ? T('لسه محدش بيتابعك', 'No followers yet') : T(me.followers === 1 ? 'شخص واحد بيتابعك' : `${me.followers.toLocaleString('en')} بيتابعوك`, me.followers === 1 ? '1 follower' : `${me.followers.toLocaleString('en')} followers`)}{T('، ', ', ')}<A to="/following" className="text">{T('اللي بتتابعهم', 'People you follow')}</A></p>
+      <p className="counts">{me.followers === 0 ? T('لسه محدش بيتابعك', 'No followers yet') : T(me.followers === 1 ? 'شخص واحد بيتابعك' : `${me.followers.toLocaleString('en')} بيتابعوك`, me.followers === 1 ? '1 follower' : `${me.followers.toLocaleString('en')} followers`)}{T('، ', ', ')}<A to="/following" className="btn small line">{T('اللي بتتابعهم', 'People you follow')}</A></p>
       {useConfig()?.question && <Daily me={me} setMe={setMe} onNote={setNote} />}
       {me.paused && <p className="strong">{T('الاستقبال متوقف. شغّله من الإعدادات.', 'You’ve paused messages. Turn them back on in settings.')}</p>}
       <div className="actions"><button className="btn" onClick={story}><Glyph d="story" size={20} />{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
     </header>
     <main className="inbox">
       <BirthdayCard me={me} />
+      <PromptLinks me={me} />
       <WeekCard me={me} setMe={setMe} />
       <Questions setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />
       <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2><button className="btn small" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button></div>
@@ -46,10 +47,10 @@ export function Home({ me, setMe }) {
         <button className="chip small sort" aria-pressed={old} onClick={() => setOld(!old)}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>{old ? T('الأقدم الأول', 'Oldest first') : T('الأحدث الأول', 'Newest first')}</button></div>
       {box === 'inbox' && list?.filtered > 0 && <div className="hidden-note"><p>{T(`خبّينا ${list.filtered} رسايل ممكن تكون مؤذية أو فيها كلمات إنت مخبّيها.`, `We hid ${list.filtered} messages that may be hurtful or contain words you hid.`)}</p><button className="btn small line" onClick={() => setBox('filtered')}>{T('وريني', 'Show them')}</button></div>}
       {box === 'filtered' && <p className="fine">{T('شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد 30 يوم.', 'Insults, links, numbers and words you chose to hide. Deleted after 30 days.')}</p>}
-      {error && <Err>{error} <button className="text" onClick={() => load()}>{T('حمّل تاني', 'Reload')}</button></Err>}
+      {error && <Err>{error} <button className="btn small line" onClick={() => load()}>{T('حمّل تاني', 'Reload')}</button></Err>}
       {list && !list.items.length && box === 'starred' && <p className="none">{T('حط نجمة على الرسايل اللي عايز ترجعلها، هتلاقيها هنا.', 'Star the messages you want to come back to and they’ll be here.')}</p>}
       {list && !list.items.length && box === 'inbox' && <p className="none">{T('لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.', 'No messages yet. Put your link in your story or bio and the first one will show up here.')}</p>}
-      <ul className="msgs">{list?.items.map(m => <li key={m.id} className={m.read ? '' : 'new'}><button onClick={() => read(m)}>{m.self && <span className="from self-tag">{T('سؤال سألته لنفسك', 'You asked yourself')}</span>}{m.from && <span className="from"><Face p={m.from} size={22} /><Who p={m.from} /></span>}<span dir="auto" className="words">{m.text}</span><span className="when">{m.star && <span className="star" aria-label={T('بنجمة', 'Starred')}>★</span>}{!m.read && <b>{T('جديدة', 'New')}</b>} {ago(m.at)}{m.reply && (m.public ? T('، رديت ونشرت', ', published') : T('، رديت', ', replied'))}</span></button></li>)}</ul>
+      <ul className="msgs">{list?.items.map(m => <li key={m.id} className={m.read ? '' : 'new'}><button onClick={() => read(m)}>{m.self && <span className="from self-tag">{T('سؤال سألته لنفسك', 'You asked yourself')}</span>}{m.prompt && <span className="from prompt-tag">{T('من لينك: ', 'Via link: ')}<bdi>{m.prompt.text}</bdi></span>}{m.from && <span className="from"><Face p={m.from} size={22} /><Who p={m.from} /></span>}<span dir="auto" className="words">{m.text}</span><span className="when">{m.star && <span className="star" aria-label={T('بنجمة', 'Starred')}>★</span>}{!m.read && <b>{T('جديدة', 'New')}</b>} {ago(m.at)}{m.reply && (m.public ? T('، رديت ونشرت', ', published') : T('، رديت', ', replied'))}</span></button></li>)}</ul>
       {list?.next && <button className="btn line wide" onClick={() => load(true)}>{T('رسايل أقدم', 'Older messages')}</button>}
       <Bell />
     </main>
@@ -91,11 +92,11 @@ function Message({ m, me, onClose, onChange }) {
     {m.self ? <p className="fine anon">{T('سؤال سألته لنفسك. ردك هيبان كأن حد سألهولك.', 'You asked yourself this. Your reply shows like any other answer.')}</p> : m.from ? <A to={'/' + m.from.handle} className="card-who from-line"><Face p={m.from} size={32} /><span>{T('من ', 'From ')}<Who p={m.from} /></span></A> : <p className="fine anon">{T('من حد مش معروف', 'From someone anonymous')}</p>}
     <p className="note" dir="auto">{m.text}</p>
     {editing ? <><label className="sr" htmlFor="rep">{T('ردك', 'Your reply')}</label><textarea id="rep" rows={3} dir={text ? 'auto' : undefined} maxLength={500} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب ردك…', 'Write your reply…')} />
-      <div className="attach">{pic ? <><img src={pic.url} alt={T('الصورة اللي هترد بيها', 'The picture you’re replying with')} /><button className="text" onClick={() => setPic(null)}>{T('شيل الصورة', 'Remove picture')}</button></>
+      <div className="attach">{pic ? <><img src={pic.url} alt={T('الصورة اللي هترد بيها', 'The picture you’re replying with')} /><button className="btn small line" onClick={() => setPic(null)}>{T('شيل الصورة', 'Remove picture')}</button></>
         : pictures === false ? null : <label className="btn small line pic-pick"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" className="glyph"><path d="M3.5 5.5h17v13h-17zM3.5 15.5l5-5 4 4 3-3 5 5M15.5 8.5h.01" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" /></svg>{T('رد بصورة', 'Reply with a picture')}<input type="file" accept="image/*" onChange={pick} disabled={busy} /></label>}
         {voiceOn && !voice && !recording && <button className="btn small line" disabled={busy} onClick={() => me.plus ? setRecording(true) : toast(T('الرد بالصوت لمشتركين Plus.', 'Voice replies are part of Plus.'))}><Glyph d="mic" size={18} />{T('رد بصوتك', 'Reply with your voice')}{!me.plus && <span className="plus-pill">Plus</span>}</button>}</div>
       {recording && <Recorder limit={limit} onDone={recorded} onError={e => { setRecording(false); setError(e); }} />}
-      {voice && <div className="attach"><Voice src={voice.url} secs={voice.secs} /><button className="text" onClick={() => setVoice(null)}>{T('شيل التسجيل', 'Remove recording')}</button></div>}
+      {voice && <div className="attach"><Voice src={voice.url} secs={voice.secs} /><button className="btn small line" onClick={() => setVoice(null)}>{T('شيل التسجيل', 'Remove recording')}</button></div>}
       <div className="actions"><button className="btn" disabled={busy || !ready} onClick={() => send(true)}>{T('انشر الرد', 'Publish reply')}</button><button className="btn line" disabled={busy || !ready} onClick={() => send(false)}>{T('رد خاص', 'Reply privately')}</button></div>
       <p className="fine">{T('المنشور بيظهر على صفحتك مع الرسالة. الخاص بيشوفه اللي بعت بس.', 'Published replies appear on your page with the message. Private ones are seen only by whoever sent it.')}</p></>
       : <>{m.reply && <p className="reply" dir="auto">{m.reply}</p>}{m.voice && <Voice src={m.voice} secs={m.secs} />}{m.pic && <button className="pic" onClick={() => setBig(true)} aria-label={T('كبّر الصورة', 'Open the picture')}><img className="note-pic" src={m.pic} alt={T('الصورة اللي رديت بيها', 'The picture you replied with')} /></button>}{big && <Viewer src={m.pic} alt={T('الصورة اللي رديت بيها', 'The picture you replied with')} onClose={() => setBig(false)} />}<p className="fine">{m.public ? T('منشور على صفحتك', 'Published on your page') : T('رد خاص', 'Private reply')}</p>
@@ -138,7 +139,7 @@ function Welcome({ me, setMe, onStory }) {
       <div className="dots" aria-hidden="true">{steps.map((_, i) => <i key={i} className={i === step ? 'on' : ''} />)}</div>
       <Logo height={28} />
       <h2 className="big">{title}</h2><p>{body}</p>{extra}
-      <div className="welcome-foot">{step < steps.length - 1 ? <><button className="text" onClick={done}>{T('تخطّي', 'Skip')}</button><button className="btn" onClick={() => setStep(step + 1)}>{T('التالي', 'Next')}</button></> : <button className="btn wide" onClick={done}>{T('يلا نبدأ', 'Let’s go')}</button>}</div>
+      <div className="welcome-foot">{step < steps.length - 1 ? <><button className="btn small line" onClick={done}>{T('تخطّي', 'Skip')}</button><button className="btn" onClick={() => setStep(step + 1)}>{T('التالي', 'Next')}</button></> : <button className="btn wide" onClick={done}>{T('يلا نبدأ', 'Let’s go')}</button>}</div>
     </div></div>;
 }
 
@@ -181,12 +182,12 @@ export async function pushOn(s) { if (await Notification.requestPermission() !==
 function Bell() {
   const [s, setS] = useState(); useEffect(() => { pushState().then(setS, () => {}); }, []);
   if (!s || s.sub) return null;
-  return <p className="bell">{T('تحب نبّهك لما توصلك رسالة؟', 'Want to know when a message arrives?')} <button className="text" onClick={() => pushOn(s).then(sub => setS({ ...s, sub: sub || true }), () => setS(null))}>{T('شغّل الإشعارات', 'Turn on notifications')}</button></p>;
+  return <p className="bell">{T('تحب نبّهك لما توصلك رسالة؟', 'Want to know when a message arrives?')} <button className="btn small line" onClick={() => pushOn(s).then(sub => setS({ ...s, sub: sub || true }), () => setS(null))}>{T('شغّل الإشعارات', 'Turn on notifications')}</button></p>;
 }
 
 // The question of the day, from TellMeToo. Hidden once it is already the owner's question.
 function Daily({ me, setMe, onNote }) {
   const c = useConfig(), q = c?.question ? T(c.question.ar || c.question.en, c.question.en || c.question.ar) : T(...today());
   if (me.prompt === q) return null;
-  return <p className="daily"><span className="when">{T('سؤال النهارده من TellMeToo', 'Today’s question from TellMeToo')}</span><br /><bdi dir="auto">{q}</bdi> <button className="text" onClick={() => api('PATCH', '/me', { prompt: q }).then(x => { setMe(x); onNote(T('بقى سؤالك', 'It’s your question now')); }, e => onNote(why(e)))}>{T('خليه سؤالي', 'Use it')}</button></p>;
+  return <p className="daily"><span className="when">{T('سؤال النهارده من TellMeToo', 'Today’s question from TellMeToo')}</span><br /><bdi dir="auto">{q}</bdi> <button className="btn small line" onClick={() => api('PATCH', '/me', { prompt: q }).then(x => { setMe(x); onNote(T('بقى سؤالك', 'It’s your question now')); }, e => onNote(why(e)))}>{T('خليه سؤالي', 'Use it')}</button></p>;
 }

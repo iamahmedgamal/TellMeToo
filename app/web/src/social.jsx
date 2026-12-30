@@ -177,14 +177,14 @@ export function Profile({ me, setMe }) {
   useEffect(() => { if (note) { const t = setTimeout(() => setNote(''), 2500); return () => clearTimeout(t); } }, [note]);
   return <main className="social">
     <header className={'profile-head t-' + me.theme}>
-      <div className="top"><Logo height={24} /><span className="top-end"><Bell me={me} /><A to="/settings" className="text">{T('الإعدادات', 'Settings')}</A></span></div>
+      <div className="top"><Logo height={24} /><span className="top-end"><Bell me={me} /><A to="/settings" className="btn small line">{T('الإعدادات', 'Settings')}</A></span></div>
       <Face p={me} size={96} />
       <h1 className="big name"><Who p={me} className="" />{me.plus && <span className="plus-pill">Plus</span>}</h1>
       <p className="strong"><bdi dir="ltr">@{me.handle}</bdi></p>
       {me.bio && <p dir="auto" className="bio">{me.bio}</p>}
       <Badges list={me.badges} />
       <dl className="stats">
-        {on(c, 'follows') && <><div><dt>{T('متابع', 'followers')}</dt><dd>{n(me.followers)}</dd></div><div><dt><A to="/following" className="text">{T('بتتابعهم', 'following')}</A></dt><dd>{n(me.following)}</dd></div></>}
+        {on(c, 'follows') && <><div><dt>{T('متابع', 'followers')}</dt><dd>{n(me.followers)}</dd></div><div><dt><A to="/following" className="btn small line">{T('بتتابعهم', 'following')}</A></dt><dd>{n(me.following)}</dd></div></>}
         <div><dt>{T('رد منشور', 'answers')}</dt><dd>{n(me.answers)}</dd></div>{on(c, 'likes') && <div><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></div>}
       </dl>
       <div className="actions"><button className="btn" onClick={() => setEdit(true)}>{T('عدّل البروفايل', 'Edit profile')}</button>
@@ -247,7 +247,7 @@ export function Activity({ me, setMe }) {
     {error && <Err>{error}</Err>}
     {!list && !error && <Loading n={2} />}
     {news.length > 0 && <ul className="news">{news.slice(0, 5).map(x => <li key={x.id} className={x.seen ? '' : 'new'}><p className="when">{T('من فريق TellMeToo', 'From the TellMeToo team')} · {ago(x.at)}</p>
-      {x.title && <p className="strong" dir="auto">{x.title}</p>}<p dir="auto">{x.text}</p>{x.link && <A to={x.link} className="text" onClick={() => api('POST', '/notices/opened', { id: x.id }).catch(() => {})}>{T('افتح', 'Open')}</A>}</li>)}</ul>}
+      {x.title && <p className="strong" dir="auto">{x.title}</p>}<p dir="auto">{x.text}</p>{x.link && <A to={x.link} className="btn small line" onClick={() => api('POST', '/notices/opened', { id: x.id }).catch(() => {})}>{T('افتح', 'Open')}</A>}</li>)}</ul>}
     {list && !list.length && <div className="empty"><Art kind="activity" /><p className="strong">{T('لسه مفيش جديد.', 'Nothing new yet.')}</p><p className="fine">{T('لما حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.', 'When someone likes your answers or follows you, it shows here. Nobody sees who liked or who follows.')}</p>
       <A to="/" className="btn line">{T('رد على رسايلك', 'Answer your messages')}</A></div>}
     {list?.length > 0 && <ul className="activity">{list.map(i => <li key={i.kind + i.at + (i.id || '')} className={i.new ? 'new' : ''}>
@@ -265,7 +265,7 @@ export function AnswerPage({ id }) {
   if (failed) return <main className="social"><div className="empty"><Art kind="answers" /><p className="strong">{failed.code === 'no_message' ? T('الرد ده مبقاش موجود.', 'This answer isn’t here any more.') : why(failed)}</p><A to="/explore" className="btn line">{T('شوف ردود تانية', 'See other answers')}</A></div></main>;
   if (!a) return <main className="social"><Loading n={1} /></main>;
   return <main className={'social one t-' + a.theme}>
-    <header className="social-top"><A to="/" aria-label="TellMeToo"><Logo height={24} /></A><A to="/explore" className="text">{T('استكشف', 'Explore')}</A></header>
+    <header className="social-top"><A to="/" aria-label="TellMeToo"><Logo height={24} /></A><A to="/explore" className="btn small line">{T('استكشف', 'Explore')}</A></header>
     <div className="cards"><Answer a={a} mine={a.mine} onChange={setA} onGone={() => setFailed({ code: 'no_message' })} /></div>
     {!a.mine && <section className="one-cta"><p className="strong">{T(`عندك سؤال لـ ${a.name}؟`, `Got a question for ${a.name}?`)}</p><p className="fine">{T(`ابعتله من غير ما يعرف إنت مين.`, `Ask without them knowing who you are.`)}</p>
       <div className="actions"><A to={'/' + a.handle} className="btn">{T(`ابعت لـ ${a.name}`, `Message ${a.name}`)}</A><A to="/" className="btn line">{T('اعمل لينك ليك', 'Make your own link')}</A></div></section>}

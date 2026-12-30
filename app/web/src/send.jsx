@@ -22,13 +22,14 @@ export function SendPage({ handle }) {
   const [p, setP] = useState(), [failed, setFailed] = useState(), [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(), [report, setReport] = useState(false), [named, setNamed] = useState(false);
   const draft = useRef(secret()), start = useRef(0), box = useRef(null);
   const cfg = useConfig();
-  useEffect(() => { api('GET', '/p/' + encodeURIComponent(handle)).then(setP, setFailed); }, [handle]);
+  const q = new URLSearchParams(location.search).get('q');
+  useEffect(() => { api('GET', '/p/' + encodeURIComponent(handle) + (q ? '?q=' + encodeURIComponent(q) : '')).then(setP, setFailed); }, [handle]);
   if (failed) return <Missing error={failed} />;
   if (!p) return null;
   const left = (cfg?.maxMessage || 500) - [...text].length;
   async function send(e) {
     e.preventDefault(); if (busy) return; setBusy(true); setError('');
-    try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current, ...(named || p.namedOnly ? { named: true } : {}) }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care, text, at: Date.now() }); draft.current = secret(); setText(''); scrollTo(0, 0); }
+    try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current, ...(named || p.namedOnly ? { named: true } : {}), ...(p.asked ? { prompt: p.asked.id } : {}) }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care, text, at: Date.now() }); draft.current = secret(); setText(''); scrollTo(0, 0); }
     catch (x) { setError(why(x)); } finally { setBusy(false); }
   }
   function idea() { setText(T(...STARTERS[start.current++ % STARTERS.length]) + ' '); box.current?.focus(); }
@@ -42,7 +43,7 @@ export function SendPage({ handle }) {
     <div className="actions"><A to="/" className="btn">{T('اعمل لينك ليك', 'Make your own link')}</A><button className="btn line" onClick={() => setSent(null)}>{T('ابعت رسالة تانية', 'Send another')}</button></div>
   </main>;
   return <div className={'poster t-' + p.theme}>
-    <header className="ask"><div className="byline"><Face p={p} size={64} /><p>{T('رسالة لـ ', 'A message to ')}<Who p={p} />{p.plus && <span className="plus-pill">Plus</span>}</p></div>{p.bio && <p dir="auto" className="bio">{p.bio}</p>}<h1 className="big" dir="auto">{p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1>
+    <header className="ask"><div className="byline"><Face p={p} size={64} /><p>{T('رسالة لـ ', 'A message to ')}<Who p={p} />{p.plus && <span className="plus-pill">Plus</span>}</p></div>{p.bio && <p dir="auto" className="bio">{p.bio}</p>}<h1 className="big" dir="auto">{p.asked?.text || p.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think')}</h1>
       <Badges list={p.badges} />
       {p.following !== undefined && <Follow handle={p.handle} on={p.following} onChange={on => setP({ ...p, following: on })} />}</header>
     {p.namedOnly && p.following === undefined ? <main className="paper"><p className="strong">{T(`${p.name} بيستقبل رسايل بأسماء بس.`, `${p.name} only takes messages with a name.`)}</p><p className="fine">{T('ادخل بحسابك عشان تكتبله، واسمك هيظهر معاك.', 'Sign in to write to them. Your name will show.')}</p><A to="/" className="btn wide">{T('ادخل بحسابك', 'Sign in')}</A></main> :
@@ -50,7 +51,7 @@ export function SendPage({ handle }) {
     <main className="paper"><form onSubmit={send}>
       <label className="sr" htmlFor="msg">{T('رسالتك', 'Your message')}</label>
       <textarea id="msg" ref={box} dir={text ? 'auto' : undefined} rows={6} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب هنا…', 'Write here…')} />
-      <div className="under"><button type="button" className="text" onClick={idea}>{T('مش عارف تبدأ منين؟', 'Not sure how to start?')}</button>{left <= 100 && <span className={left < 0 ? 'over' : ''}>{left}</span>}</div>
+      <div className="under"><button type="button" className="btn small line" onClick={idea}>{T('مش عارف تبدأ منين؟', 'Not sure how to start?')}</button>{left <= 100 && <span className={left < 0 ? 'over' : ''}>{left}</span>}</div>
       {p.namedOnly ? <p className="named on">{T(`${p.name} بيستقبل بأسماء بس، فاسمك هيظهر`, `${p.name} takes named messages only, so your name will show`)}</p> : p.following !== undefined && <label className="named"><input type="checkbox" checked={named} onChange={e => setNamed(e.target.checked)} /><span>{named ? T(`${p.name} هيشوف اسمك`, `${p.name} will see your name`) : T('ابعت باسمي بدل ما تبقى مجهول', 'Send with my name instead of anonymously')}</span></label>}
       {error && <Err>{error}</Err>}
       <button className="btn wide" disabled={busy || !text.trim() || left < 0}>{busy ? T('بتتبعت…', 'Sending…') : T('ابعت', 'Send')}</button>
@@ -61,7 +62,7 @@ export function SendPage({ handle }) {
       {p.pinned && <div className="cards"><Answer a={p.pinned} who={p} theme={p.theme} pinned mine={p.mine} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}
       <div className="cards">{p.answers.map(a => <Answer key={a.id} a={a} who={p} theme={p.theme} onChange={x => setP(y => ({ ...y, answers: y.answers.map(z => z.id === x.id ? x : z) }))} />)}</div>
       {p.next && <button className="btn line wide" onClick={() => api('GET', `/p/${p.handle}?before=${p.next}`).then(r => setP(y => ({ ...y, next: r.next, answers: [...y.answers, ...r.answers] })), () => {})}>{T('ردود أقدم', 'Older replies')}</button>}</section>}
-    <footer className="foot"><A to="/" aria-label="TellMeToo"><Logo height={26} /></A><button className="text" onClick={() => setReport(true)}>{T('بلّغ عن الصفحة', 'Report this page')}</button><LangSwitch /></footer>
+    <footer className="foot"><A to="/" aria-label="TellMeToo"><Logo height={26} /></A><button className="btn small line" onClick={() => setReport(true)}>{T('بلّغ عن الصفحة', 'Report this page')}</button><LangSwitch /></footer>
     {report && <Sheet title={T('إيه المشكلة؟', 'What’s wrong?')} onClose={() => setReport(false)}>{report === 'done' ? <p>{T('وصلنا بلاغك وهنراجعه.', 'We got your report and will review it.')}</p> : <ReportForm onSend={reason => api('POST', `/p/${p.handle}/report`, { reason }).then(() => setReport('done'), x => { setReport(false); setError(why(x)); })} />}</Sheet>}
   </div>;
 }
