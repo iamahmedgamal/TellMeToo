@@ -237,7 +237,7 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
     var secs by remember { mutableIntStateOf(m.secs) }
     var newVoice by remember { mutableStateOf<String?>(null) }
     var recording by remember { mutableStateOf(false) }
-    val voiceOn = Api.on("voice")
+    val voiceOn = Api.on("voice") && (me.plus || Api.opened("plusSale"))  // no Plus button while Plus is not sold
     val limit = Api.config?.optInt("voiceSeconds", 30)?.takeIf { it > 0 } ?: 30
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) recording = true else error = t("محتاجين إذن المايك عشان تسجّل.", "We need the microphone to record.") }
     val pickPic = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->

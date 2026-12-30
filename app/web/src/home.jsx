@@ -77,7 +77,7 @@ function Question({ me, onClose, onSave }) {
 }
 
 function Message({ m, me, onClose, onChange }) {
-  const c = useConfig(), pictures = c?.pictures, voiceOn = c?.voice !== false && canRecord(), limit = c?.voiceSeconds || 30;
+  const c = useConfig(), pictures = c?.pictures, voiceOn = c?.voice !== false && canRecord() && (me.plus || c?.plusSale === true), limit = c?.voiceSeconds || 30;
   const [voice, setVoice] = useState(m.voice ? { url: m.voice, secs: m.secs } : null), [recording, setRecording] = useState(false);
   async function recorded(r) { setRecording(false); setBusy(true); setError(''); try { setVoice(await uploadVoice(r)); } catch (x) { setError(why(x)); } finally { setBusy(false); } }
   const [text, setText] = useState(m.reply || ''), [editing, setEditing] = useState(!m.reply && !m.pic), [busy, setBusy] = useState(false), [error, setError] = useState(''), [more, setMore] = useState('');
