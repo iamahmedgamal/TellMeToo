@@ -586,3 +586,5 @@ a.row-link, a.row-link:visited { color: var(--ink); }
 .stats .stat-link a:hover, .stats .stat-link a:focus-visible { background: rgba(0,0,0,.08); }
 .stats .stat-link dt::after { content: ' ›'; font-weight: 700; }
 .foot .btn { white-space: nowrap; }
+/* On a page that is already the colour of its slips, the question sits on white so it still reads as a note. */
+html:not([data-mode=dark]) .poster .card .slip { background: #fff; }
