@@ -20,7 +20,7 @@ export function Landing({ onIn }) {
     try { onIn((await api('POST', '/signup', { idToken: step.idToken, handle, name, birthYear: Number(year), terms, ...(localStorage.getItem('invite') ? { invite: localStorage.getItem('invite') } : {}) })).me); } catch (x) { setError(why(x)); } finally { setBusy(false); }
   }
   const field = <><label htmlFor="h">{T('اختار اسم اللينك بتاعك', 'Choose your link name')}</label>
-    <div className="claim" dir="ltr"><span>/</span><input id="h" autoComplete="off" autoCapitalize="none" spellCheck="false" maxLength={rule.max} value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} aria-describedby="hs" /></div>
+    <div className="claim" dir="ltr"><span>{link('')}</span><input id="h" autoComplete="off" autoCapitalize="none" spellCheck="false" maxLength={rule.max} value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} aria-describedby="hs" /></div>
     <p id="hs" className="hint" role="status">{free === 'yes' ? <>{T('متاح:', 'Available:')} <bdi dir="ltr">{link(handle)}</bdi></> : free ? why({ code: free }) : why({ code: 'bad_handle' })}</p></>;
   if (step) return <div className="poster t-yellow"><header className="ask"><h1 className="big">{T('فاضل حاجة بسيطة', 'Nearly there')}</h1></header>
     <main className="paper"><form onSubmit={create} className="fields">{field}
@@ -29,7 +29,7 @@ export function Landing({ onIn }) {
       <label className="check"><input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} /><span>{T('موافق على', 'I agree to the')} <a href="/terms" target="_blank">{T('القواعد', 'rules')}</a> {T('و', 'and')}<a href="/privacy" target="_blank">{T('الخصوصية', ' privacy policy')}</a></span></label>
       {error && <Err>{error}</Err>}<button className="btn wide" disabled={busy || free !== 'yes' || !name.trim() || year.length !== 4 || !terms}>{T('اعمل اللينك', 'Create my link')}</button></form></main></div>;
   return <div className="landing-page"><div className="poster t-yellow landing" id="top">
-    <header className="top"><Logo height={34} /><span className="top-end">{!inAppBrowser && <button className="btn small line" onClick={enter} disabled={busy}>{T('عندي حساب، ادخل', 'I have an account')}</button>}<LangSwitch /></span></header>
+    <header className="top"><Logo height={34} /><span className="top-end">{!inAppBrowser && <button className="btn small line" onClick={enter} disabled={busy}>{T('ادخل', 'Sign in')}</button>}<LangSwitch /></span></header>
     <div className="ask"><h1 className="huge" dir="auto">{head ? T(head.ar || head.en, head.en || head.ar) : T('خلّي الناس تقولك اللي مش هتقوله في وشك', 'Let people tell you what they won’t say to your face')}</h1>
       <p>{T('اعمل لينك وحطه في الستوري. اللي يفتحه يكتبلك من غير اسم ومن غير حساب، وإنت ترد عليه أو تنشر الرد.', 'Make a link and put it in your story. Anyone who opens it can write to you with no name and no account. Reply privately, or publish your answer.')}</p></div>
     <main className="paper">{field}{error && <Err>{error}</Err>}
@@ -37,8 +37,7 @@ export function Landing({ onIn }) {
         : <><button className="btn wide" onClick={enter} disabled={busy || !!free && free !== 'yes'}>{T('كمّل بحساب جوجل', 'Continue with Google')}</button>
       <p className="fine">{T('جوجل بيثبت إن الحساب ليك. إيميلك مش بيظهر لحد، ومش بننشر حاجة باسمك. ولو عندك لينك، نفس الزرار هيدخّلك عليه.', 'Google proves the account is yours. Your email is never shown to anyone and we never post as you. Already have a link? The same button signs you in.')}</p></>}
       <SentLinks /></main>
-    <footer className="foot"><A to="/terms">{T('القواعد', 'Rules')}</A><A to="/privacy">{T('الخصوصية', 'Privacy')}</A></footer>
-  </div><Tour /></div>;
+  </div><Tour /><footer className="foot"><Logo height={24} /><A to="/terms" className="btn small line">{T('القواعد', 'Rules')}</A><A to="/privacy" className="btn small line">{T('الخصوصية', 'Privacy')}</A></footer></div>;
 }
 
 // What a page owner actually sees, so the first visit shows the product instead of describing it.
@@ -58,7 +57,7 @@ function Tour() {
     [T('فلتر للكلام الوحش', 'A filter for nasty words'), T('الشتايم والتهديد بيتحجزوا قبل ما يوصلوك، ولو عايز تشوفهم بتفتحهم بنفسك.', 'Insults and threats are held back before they reach you. Open them only if you want to.')],
     [T('حظر من غير ما تعرف مين', 'Block without knowing who'), T('احظر اللي بعت رسالة، فمايقدرش يبعتلك تاني، واسمه برضه مايظهرش.', 'Block whoever sent a message so they can’t write again, and they still stay anonymous.')],
     [T('إبلاغ بيتراجع بجد', 'Reports a person reads'), T('في فريق بيقرا الرسايل اللي اتبلغ عنها بس، وبيوقف اللي بيأذي.', 'A team reads reported messages, and only those, and stops people who cause harm.')],
-    [T('إنت اللي تقفل وتفتح', 'You decide when'), T('اقفل استقبال الرسايل في أي وقت، أو امسح حسابك وكل رسايلك مرة واحدة.', 'Stop new messages any time, or delete your account and every message at once.')],
+    [T('إنت اللي بتتحكم', 'You stay in control'), T('اختار مين يكتبلك: أي حد، أو اللي يكتب باسمه بس. وتقدر تمسح حسابك وكل رسايلك مرة واحدة.', 'Choose who can write: anyone, or only people who show their name. Delete your account and every message at once.')],
   ];
   return <div className="tour">
     <section className="demo" aria-labelledby="demo-h">
