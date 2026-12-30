@@ -12,7 +12,7 @@ await post('/api/messages/1/reply', { text: 'بطلت من ساعة ما اشت�
 // Verified, Plus, and a face, so the marks show up when the screens are checked.
 await fetch(base + '/api/pics/avatar', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', Cookie: session }, body: await (await import('node:fs/promises')).readFile(new URL('face.jpg', import.meta.url)) });
 await db.prepare("UPDATE users SET verified=1, plus_until=? WHERE handle='boss'").bind(Math.floor(Date.now() / 1000) + 30 * 86400).run();
-await fetch(base + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: session }, body: JSON.stringify({ bio: 'بكتب شعر ساعات، وبحب القهوة أكتر من الناس' }) });
+await fetch(base + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: session }, body: JSON.stringify({ bio: 'بكتب شعر ساعات، وبحب القهوة أكتر من الناس', welcomed: true }) });
 // A few other pages with published answers and likes, so Home, Explore and profiles have something in them.
 const rid = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 const others = [
