@@ -108,7 +108,7 @@ export function Visitors({ me }) {
   const top = Math.max(1, ...v.days.map(d => d.n));
   return <section className="visitors"><h3>{T('زيارات صفحتك', 'Visits to your page')}</h3>
     <dl className="stats"><div><dt>{T('النهارده', 'today')}</dt><dd>{n(v.today)}</dd></div><div><dt>{T('الأسبوع ده', 'this week')}</dt><dd>{n(v.week)}</dd></div><div><dt>{T('الشهر ده', 'this month')}</dt><dd>{n(v.month)}</dd></div></dl>
-    <div className="spark" aria-hidden="true">{v.days.slice(-14).map(d => <i key={d.day} style={{ height: Math.max(4, d.n / top * 48) + 'px' }} />)}</div>
+    {v.days.some(d => d.n > 0) && <div className="spark" aria-hidden="true">{v.days.slice(-14).map(d => <i key={d.day} style={{ height: Math.max(4, d.n / top * 48) + 'px' }} />)}</div>}
     <p className="fine">{T('مفيش حد بيعرف إنه اتعد، ولا إنت بتعرف مين.', 'Nobody knows they were counted, and you don’t see who.')}</p></section>;
 }
 

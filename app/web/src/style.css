@@ -127,6 +127,7 @@ legend { font-weight: 600; padding-bottom: .5rem; float: inline-start; width: 10
 .swatches label:has(:checked) { border-color: #000; font-weight: 600; }
 .swatches label:has(:focus-visible) { outline: 3px solid var(--ink); outline-offset: 3px; }
 .swatches input { position: absolute; opacity: 0; }
+.swatches label { min-width: 0; flex: 1 1 0; text-align: center; padding-inline: .3rem; }
 .doc h2 { margin-top: 1.8rem; } .doc p, .doc ul { margin-top: .5rem; }
 .doc ul { list-style: disc; padding-inline-start: 1.2rem; }
 .doc h1 { margin-top: 2rem; }
@@ -155,8 +156,13 @@ legend { font-weight: 600; padding-bottom: .5rem; float: inline-start; width: 10
 @media (min-width: 900px) { [data-mode=dark] .mylink { border-bottom: 0; border-inline-end: 2px solid var(--c); } }
 .follow { margin-top: 1.2rem; min-width: 9rem; }
 .counts { margin-top: .4rem; }
+.page-list li { border-top: 1px solid var(--rule); }
 .page-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .6rem 0; }
-.page-row a { color: inherit; text-decoration: none; }
+.page-row a { color: inherit; text-decoration: none; min-width: 0; }
+.page-row .btn { flex: none; white-space: nowrap; }
+.plain .answers { padding: 0 0 .4rem; }
+.plain .answers article:first-child { border-top: 0; }
+.plain .answers .reply { font-weight: 600; margin-top: .3rem; }
 .notice { background: var(--ink); color: var(--page); padding: .7rem 1.4rem; font-weight: 600; margin: 0; }
 
 /* faces and marks */

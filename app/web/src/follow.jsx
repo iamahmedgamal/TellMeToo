@@ -14,7 +14,7 @@ export function Following() {
     {feed?.items.length > 0 && <section className="answers">{feed.items.map(a => <article key={a.id}>
       <div className="feed-head"><Face p={a} size={40} /><p className="when"><A to={'/' + a.handle}><Who p={a} /></A> {ago(a.at)}</p></div><p dir="auto">{a.text}</p>{a.reply && <p dir="auto" className="reply">{a.reply}</p>}{a.pic && <img src={a.pic} alt={T(`صورة رد بيها ${a.name}`, `A picture ${a.name} replied with`)} loading="lazy" />}</article>)}
       {feed.next && <button className="btn line wide" onClick={() => load(true)}>{T('ردود أقدم', 'Older replies')}</button>}</section>}
-    {pages?.length > 0 && <section><h2>{T('الصفحات', 'Pages')}</h2><ul className="msgs">{pages.map(p => <li key={p.handle} className="page-row">
+    {pages?.length > 0 && <section><h2>{T('الصفحات', 'Pages')}</h2><ul className="page-list">{pages.map(p => <li key={p.handle} className="page-row">
       <A to={'/' + p.handle} className="feed-head"><Face p={p} size={40} /><Who p={p} /> <bdi dir="ltr" className="when">/{p.handle}</bdi></A>
       <button className="btn small line" onClick={() => unfollow(p.handle)}>{T('إلغاء المتابعة', 'Unfollow')}</button></li>)}</ul></section>}
   </main>;
