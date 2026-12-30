@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer, Voice } from './parts.jsx';
 import { drawCard, shareCard } from './card.mjs';
-import { Badges, Polls, Reactions, Visitors, QR, Invite } from './extras.jsx';
+import { Badges, Polls, Reactions, Visitors, QR, Invite, GiftSheet, GiftsRow, BoostSheet, RandomAsk } from './extras.jsx';
 
 const n = x => (x || 0).toLocaleString('en');
 const on = (c, k) => c?.[k] !== false;
@@ -48,8 +48,9 @@ export function Like({ a, onChange }) {
 export const Loading = ({ n = 3 }) => <div className="cards" aria-busy="true" aria-label={T('بيحمّل', 'Loading')}>{Array.from({ length: n }, (_, i) => <div key={i} className="card ghost"><span className="g-who" /><span className="g-slip" /><span className="g-line" /><span className="g-line short" /></div>)}</div>;
 
 export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone }) {
-  const p = who || a, [menu, setMenu] = useState(false), [big, setBig] = useState(false);
-  return <article className={'card' + (pinned ? ' pinned' : '')}>
+  const p = who || a, [menu, setMenu] = useState(false), [big, setBig] = useState(false), [gift, setGift] = useState(false), c = useConfig();
+  return <article className={'card' + (pinned ? ' pinned' : '') + (a.promoted ? ' promoted' : '')}>
+    {a.promoted && <p className="promo-note">{T('مروَّج', 'Promoted')}</p>}
     {pinned && <p className="pin-note"><Glyph d="pin" size={16} />{T('رد مثبّت', 'Pinned answer')}</p>}
     {!who && <A to={'/' + a.handle} className="card-who"><Face p={a} size={40} /><span><Who p={a} /><span className="when"><bdi dir="ltr">@{a.handle}</bdi> · {ago(a.at)}</span></span></A>}
     {a.from && <A to={'/' + a.from.handle} className="asked-by"><Face p={a.from} size={20} /><span>{T('سؤال من ', 'Asked by ')}<Who p={a.from} className="" /></span></A>}
@@ -60,9 +61,11 @@ export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone })
     {big && <Viewer src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} onClose={() => setBig(false)} />}
     <div className="card-foot"><Like a={a} onChange={onChange} /><Reactions a={a} onChange={onChange} />{who && <span className="when">{ago(a.at)}</span>}<span className="grow" />
       {mine && onPin && <button className={'icon' + (pinned ? ' on' : '')} aria-pressed={!!pinned} onClick={() => api(pinned ? 'DELETE' : 'POST', `/answers/${a.id}/pin`, {}).then(() => { onPin(pinned ? null : a); toast(pinned ? T('الرد مبقاش مثبّت', 'Unpinned') : T('اتثبّت في أول صفحتك', 'Pinned to the top of your page')); }, e => toast(why(e)))} aria-label={pinned ? T('شيل التثبيت', 'Unpin') : T('ثبّت الرد في أول صفحتك', 'Pin to the top of your page')}><Glyph d="pin" size={21} filled={!!pinned} /></button>}
+      {c?.gifts && !mine && <button className="icon" onClick={() => setGift(true)} aria-label={T('ابعت هدية', 'Send a gift')}><span aria-hidden="true" className="gift-ico">🎁</span></button>}
       <button className="icon" onClick={() => storyOf(a, p, theme)} aria-label={T('صورة للستوري', 'Picture for your story')}><Glyph d="story" size={21} /></button>
       <button className="icon" onClick={() => share(answerLink(a.id), T(`رد من ${p.name}`, `A reply from ${p.name}`))} aria-label={T('شارك الرد', 'Share this answer')}><Glyph d="share" size={21} /></button>
       <button className="icon" onClick={() => setMenu(true)} aria-label={T('اختيارات تانية', 'More options')}><Glyph d="more" size={21} /></button></div>
+    {gift && <GiftSheet a={a} onClose={() => setGift(false)} />}
     {menu && <AnswerMenu a={a} name={p.name} mine={mine} pinned={pinned} onPin={onPin} onGone={onGone} onClose={() => setMenu(false)} />}
   </article>;
 }
@@ -75,7 +78,8 @@ export async function storyOf(a, p, theme) {
 }
 
 function AnswerMenu({ a, name, mine, pinned, onPin, onGone, onClose }) {
-  const [step, setStep] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const [step, setStep] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), c = useConfig();
+  if (step === 'boost') return <BoostSheet a={a} onClose={onClose} />;
   const run = async (f, note) => { setBusy(true); setError(''); try { await f(); toast(note); onClose(); } catch (e) { setError(why(e)); } finally { setBusy(false); } };
   const url = answerLink(a.id);
   return <Sheet title={step === 'report' ? T('إيه المشكلة في الرد ده؟', 'What’s wrong with this answer?') : step === 'hide' ? T('تشيل الرد من صفحتك؟', 'Take this answer off your page?') : T('الرد ده', 'This answer')} onClose={onClose}>
@@ -90,6 +94,7 @@ function AnswerMenu({ a, name, mine, pinned, onPin, onGone, onClose }) {
       <button onClick={() => { onClose(); go('/a/' + a.id); }}>{T('افتح الرد لوحده', 'Open on its own')}</button>
       {mine ? <>
         <button disabled={busy} onClick={() => run(async () => { await api(pinned ? 'DELETE' : 'POST', `/answers/${a.id}/pin`, {}); onPin?.(pinned ? null : a); }, pinned ? T('الرد مبقاش مثبّت', 'Unpinned') : T('الرد اتثبّت في أول صفحتك', 'Pinned to the top of your page'))}>{pinned ? T('شيل التثبيت', 'Unpin') : T('ثبّته في أول صفحتك', 'Pin to the top of your page')}</button>
+        {c?.boosts && <button onClick={() => setStep('boost')}>{T('روّج الرد في استكشف', 'Promote in Explore')}</button>}
         <button className="red" onClick={() => setStep('hide')}>{T('شيله من صفحتك', 'Take off your page')}</button></>
         : <button className="red" onClick={() => setStep('report')}>{T('بلّغ عن الرد', 'Report this answer')}</button>}
     </div>}
@@ -149,6 +154,7 @@ export function Explore({ me }) {
   useEffect(() => { if (q.trim().length < 2) { setFound(undefined); return; } const t = setTimeout(() => api('GET', '/search?q=' + encodeURIComponent(q.trim())).then(r => setFound(r.items), e => setError(why(e))), 300); return () => clearTimeout(t); }, [q]);
   return <Page title={T('استكشف', 'Explore')} me={me}>
     <label className="sr" htmlFor="q">{T('دوّر', 'Search')}</label>
+    <div className="random-ask"><RandomAsk /></div>
     <input id="q" type="search" className="search" dir="auto" value={q} onChange={e => setQ(e.target.value.slice(0, 40))} placeholder={T('دوّر باسم أو يوزرنيم', 'Search by name or username')} autoComplete="off" />
     {error && <Err>{error}</Err>}
     {found ? <ul className="found">{!found.length && <li className="fine">{T('مفيش حد بالاسم ده.', 'Nobody by that name.')}</li>}{found.map(s => <li key={s.handle}><A to={'/' + s.handle} className="card-who"><Face p={s} size={48} /><span><Who p={s} /><span className="when"><bdi dir="ltr">@{s.handle}</bdi></span>{s.bio && <span className="fine bio">{s.bio}</span>}</span></A>
@@ -187,6 +193,7 @@ export function Profile({ me, setMe }) {
         {on(c, 'invites') && <button className="btn small line" onClick={() => setSheet('invite')}>{T('ادعي صحابك', 'Invite friends')}</button>}</div>
     </header>
     <Visitors me={me} />
+    <GiftsRow me={me} />
     {on(c, 'badges') && me.badges?.length > 0 && <details className="badge-all"><summary>{T('شاراتك والجاية', 'Your badges and the next ones')}</summary><Badges list={me.badges} all /></details>}
     <Polls list={p?.polls} mine onChange={l => setP(x => ({ ...x, polls: l }))} />
     {sheet === 'qr' && <QR me={me} onClose={() => setSheet('')} />}

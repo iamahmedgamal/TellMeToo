@@ -3,6 +3,7 @@ import { api, T, why, go, ago, mode, setMode, textSize, setTextSize, uploadPic, 
 import { COLORS } from './card.mjs';
 import { A, Err, Face, LangSwitch } from './parts.jsx';
 import { pushState, pushOn } from './home.jsx';
+import { StoryLooks, Birthday } from './extras.jsx';
 
 export function Settings({ me, setMe }) {
   const cfgAll = useConfig(), pictures = cfgAll?.pictures, cfgThemes = cfgAll?.themes;
@@ -30,6 +31,8 @@ export function Settings({ me, setMe }) {
     <fieldset><legend>{T('لون صفحتك', 'Your page colour')}</legend><div className="swatches">{Object.entries(colors).filter(([k]) => !cfgThemes || cfgThemes.includes(k) || me.theme === k).map(([k, l]) => <label key={k} style={{ '--c': COLORS[k] }}><input type="radio" name="theme" checked={me.theme === k} onChange={() => save({ theme: k })} /><span>{l}</span></label>)}</div></fieldset>
     <fieldset><legend>{T('شكل التطبيق عندك', 'How the app looks to you')}</legend>{[['auto', T('زي إعدادات الجهاز', 'Same as your device')], ['light', T('فاتح', 'Light')], ['dark', T('غامق', 'Dark')]].map(([k, l]) => <label key={k} className="switch"><input type="radio" name="look" checked={look === k} onChange={() => { setMode(k); setLook(k); }} /><span>{l}</span></label>)}</fieldset>
     <TextSize />
+    <StoryLooks me={me} />
+    <Birthday me={me} save={save} />
     <form className="fields" onSubmit={e => { e.preventDefault(); save({ hiddenWords: words.split(/[\n,،]/).map(s => s.trim()).filter(Boolean) }); }}><label htmlFor="w">{T('كلمات مش عايز تشوفها', 'Words you don’t want to see')}</label><p className="fine">{T('أي رسالة فيها كلمة منهم هتروح للمتفلتر. كلمة في كل سطر.', 'Messages containing any of these go to Filtered. One per line.')}</p><textarea id="w" rows={4} dir="auto" value={words} onChange={e => setWords(e.target.value)} /><button className="btn line">{T('احفظ الكلمات', 'Save words')}</button></form>
     <section className="row"><LangSwitch /><A to="/terms" className="text">{T('القواعد', 'Rules')}</A><A to="/privacy" className="text">{T('الخصوصية', 'Privacy')}</A><button className="text" onClick={download}>{T('نزّل بياناتك', 'Download your data')}</button>{me.admin && <A to="/admin" className="text">{T('البلاغات', 'Reports')}</A>}<button className="text" onClick={out}>{T('اخرج من الحساب', 'Sign out')}</button></section>
     <section>{bye === undefined ? <button className="text red" onClick={() => setBye('')}>{T('امسح حسابك', 'Delete your account')}</button> : <form className="fields" onSubmit={e => { e.preventDefault(); api('DELETE', '/me', { confirm: bye }).then(() => { setMe(null); go('/'); }, x => setError(why(x))); }}><label htmlFor="d">{T(`كل رسايلك وردودك هتتمسح ومش هترجع. اكتب ${me.handle} عشان تأكد.`, `All your messages and replies will be deleted for good. Type ${me.handle} to confirm.`)}</label><input id="d" dir="ltr" autoComplete="off" value={bye} onChange={e => setBye(e.target.value)} /><button className="btn danger" disabled={bye !== me.handle}>{T('امسح الحساب', 'Delete account')}</button></form>}</section>

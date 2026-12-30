@@ -28,7 +28,7 @@ export function SendPage({ handle }) {
   const left = (cfg?.maxMessage || 500) - [...text].length;
   async function send(e) {
     e.preventDefault(); if (busy) return; setBusy(true); setError('');
-    try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current, ...(named || p.namedOnly ? { named: true } : {}) }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care }); draft.current = secret(); setText(''); scrollTo(0, 0); }
+    try { const r = await api('POST', '/p/' + p.handle, { text, receipt: draft.current, ...(named || p.namedOnly ? { named: true } : {}) }); rememberSent({ r: draft.current, name: p.name, at: Math.floor(Date.now() / 1000) }); setSent({ id: draft.current, care: r.care, text, at: Date.now() }); draft.current = secret(); setText(''); scrollTo(0, 0); }
     catch (x) { setError(why(x)); } finally { setBusy(false); }
   }
   function idea() { setText(T(...STARTERS[start.current++ % STARTERS.length]) + ' '); box.current?.focus(); }
@@ -36,6 +36,7 @@ export function SendPage({ handle }) {
     <div className="folded" aria-hidden="true"><Mark size={180} /></div>
     <h1 className="big" role="status">{T(`وصلت لـ ${p.name}`, `Delivered to ${p.name}`)}</h1>
     <p>{T('اسمك ما اتبعتش. لو جالك رد هتلاقيه في اللينك ده، على الموبايل ده بس.', 'Your name wasn’t sent. If you get a reply it will be here, on this phone only.')}</p>
+    <Undo sent={sent} onUndo={() => { setText(sent.text); setSent(null); }} />
     <p><A to={'/r/' + sent.id} className="strong">{T('رسالتك والرد عليها', 'Your message and its reply')}</A></p>
     {sent.care && <p className="care">{T('لو بتفكر تأذي نفسك، كلّم حد بتثق فيه دلوقتي أو اتصل بالطوارئ. وهنا هتلاقي أرقام ناس بتسمع في بلدك:', 'If you’re thinking about hurting yourself, talk to someone you trust now or call emergency services. You can find people who listen in your country here:')} <a href="https://findahelpline.com" rel="noreferrer" target="_blank">findahelpline.com</a></p>}
     <div className="actions"><A to="/" className="btn">{T('اعمل لينك ليك', 'Make your own link')}</A><button className="btn line" onClick={() => setSent(null)}>{T('ابعت رسالة تانية', 'Send another')}</button></div>
@@ -83,4 +84,13 @@ export function SentNote({ id }) {
 export function SentLinks() {
   const list = sentList(); if (!list.length) return null;
   return <section className="mine"><h2>{T('رسايل بعتّها من الموبايل ده', 'Messages you sent from this phone')}</h2><ul>{list.slice(0, 10).map(x => <li key={x.r}><A to={'/r/' + x.r}>{T(`لـ ${x.name}`, `To ${x.name}`)}</A><span>{ago(x.at)}</span></li>)}</ul></section>;
+}
+
+// For five seconds after sending, the message can be taken back as if it was never sent.
+function Undo({ sent, onUndo }) {
+  const [left, setLeft] = useState(Math.max(0, 5 - Math.floor((Date.now() - sent.at) / 1000))), [busy, setBusy] = useState(false);
+  useEffect(() => { if (left <= 0) return; const t = setTimeout(() => setLeft(left - 1), 1000); return () => clearTimeout(t); }, [left]);
+  if (left <= 0) return null;
+  const undo = async () => { setBusy(true); try { await api('DELETE', '/r/' + sent.id, {}); forgetSent(sent.id); onUndo(); } catch { setBusy(false); } };
+  return <div className="undo" role="status"><button className="btn" disabled={busy} onClick={undo}>{T('تراجع', 'Undo')}</button><span className="undo-bar" style={{ '--t': left + 's' }} aria-hidden="true" /><span className="fine">{T(`عندك ${left} ثواني`, `${left}s left`)}</span></div>;
 }

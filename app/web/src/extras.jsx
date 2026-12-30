@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import { api, T, why, ago, copy, link, uploadPic, useConfig, toast, share } from './lib.mjs';
 import { A, Err, Sheet, Logo } from './parts.jsx';
-import { drawCard, shareCard, COLORS } from './card.mjs';
+import { drawCard, shareCard, COLORS, LOOKS, storyLook, setStoryLook } from './card.mjs';
 
 const n = x => (x || 0).toLocaleString('en');
 const on = (c, k) => c?.[k] !== false;
@@ -155,4 +155,84 @@ export function Support() {
     <ol className="chat">{s?.items.map(m => <li key={m.id} className={m.mine ? 'me' : 'team'}>{!m.mine && <span className="who"><Logo height={14} /></span>}<p dir="auto">{m.text}</p><span className="when">{ago(m.at)}</span></li>)}<li ref={end} className="end" /></ol>
     <form className="fields chat-box" onSubmit={e => { e.preventDefault(); send(); }}><textarea rows={3} maxLength={1000} dir="auto" value={text} onChange={e => setText(e.target.value)} aria-label={T('رسالتك', 'Your message')} placeholder={T('اكتب هنا…', 'Write here…')} />
       <button className="btn wide" disabled={busy || !text.trim()}>{T('ابعت', 'Send')}</button></form></main>;
+}
+
+// --- how the story picture looks: chosen once, used by every story button ---
+export function StoryLooks({ me }) {
+  const c = useConfig(), [pick, setPick] = useState(storyLook()), [shots, setShots] = useState({});
+  useEffect(() => {
+    if (c?.storyTemplates === false) return; let gone = false, urls = [];
+    (async () => { for (const look of LOOKS) { const u = URL.createObjectURL(await drawCard({ theme: me.theme, title: me.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think'), url: link(me.handle), look })); urls.push(u); if (!gone) setShots(s => ({ ...s, [look]: u })); } })();
+    return () => { gone = true; urls.forEach(u => URL.revokeObjectURL(u)); };
+  }, [me.theme, me.prompt, c?.storyTemplates]);
+  if (c?.storyTemplates === false) return null;
+  const names = { poster: T('بلون صفحتك', 'Your colour'), night: T('ليلي', 'Night'), frame: T('ورقة بإطار', 'Framed') };
+  return <fieldset><legend>{T('شكل صورة الستوري', 'Story picture style')}</legend><div className="story-looks">{LOOKS.map(k =>
+    <label key={k} className={pick === k ? 'on' : ''}><input type="radio" name="story" checked={pick === k} onChange={() => { setStoryLook(k); setPick(k); }} />{shots[k] ? <img src={shots[k]} alt="" /> : <i />}<span>{names[k]}</span></label>)}</div>
+    <p className="fine">{T('كل زراير الستوري هتستخدم الشكل ده.', 'Every story button uses this style.')}</p></fieldset>;
+}
+
+// --- birthday: month and day only, seen by nobody else ---
+const MONTHS = [['يناير', 'January'], ['فبراير', 'February'], ['مارس', 'March'], ['أبريل', 'April'], ['مايو', 'May'], ['يونيو', 'June'], ['يوليو', 'July'], ['أغسطس', 'August'], ['سبتمبر', 'September'], ['أكتوبر', 'October'], ['نوفمبر', 'November'], ['ديسمبر', 'December']];
+export function Birthday({ me, save }) {
+  const c = useConfig(); if (c?.birthdays === false) return null;
+  const [m, d] = (me.birthday || '-').split('-'), set = (mm, dd) => save({ birthday: mm && dd ? `${mm}-${dd}` : null });
+  return <fieldset><legend>{T('عيد ميلادك', 'Your birthday')}</legend><div className="bday">
+    <select aria-label={T('الشهر', 'Month')} value={m || ''} onChange={e => set(e.target.value, d || '01')}><option value="">{T('الشهر', 'Month')}</option>{MONTHS.map((x, i) => <option key={i} value={String(i + 1).padStart(2, '0')}>{T(...x)}</option>)}</select>
+    <select aria-label={T('اليوم', 'Day')} value={d || ''} disabled={!m} onChange={e => set(m, e.target.value)}><option value="">{T('اليوم', 'Day')}</option>{Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, '0')).map(x => <option key={x} value={x}>{Number(x)}</option>)}</select>
+    {me.birthday && <button className="btn small line" onClick={() => set(null)}>{T('امسحه', 'Remove')}</button>}</div>
+    <p className="fine">{T('اليوم والشهر بس، ومحدش بيشوفه غيرك. هنقولك كل سنة وإنت طيب في يومها.', 'Day and month only, and only you see it. We’ll wish you a happy birthday on the day.')}</p></fieldset>;
+}
+export function BirthdayCard({ me }) {
+  const [gone, setGone] = useState(sessionStorage.getItem('bday-seen') === me.birthday);
+  if (!me.birthdayToday || gone) return null;
+  const story = async () => { const r = await shareCard(await drawCard({ theme: me.theme, title: T('النهارده عيد ميلادي 🎂 قولّي كلمة حلوة', 'It’s my birthday 🎂 Say something nice'), url: link(me.handle) }), 'https://' + link(me.handle)); if (r === 'saved') toast(T('الصورة نزلت عندك', 'Picture saved')); };
+  return <section className={'bday-card t-' + me.theme}><h2>{T(`كل سنة وإنت طيب يا ${me.name}`, `Happy birthday, ${me.name}`)}</h2>
+    <p>{T('خلّي صحابك يبعتولك أمنياتهم من غير أسماء.', 'Let your friends send you wishes, names optional.')}</p>
+    <div className="actions"><button className="btn" onClick={story}>{T('صورة عيد ميلادك للستوري', 'Birthday picture for your story')}</button><button className="btn line" onClick={() => { sessionStorage.setItem('bday-seen', me.birthday); setGone(true); }}>{T('شكرًا', 'Thanks')}</button></div></section>;
+}
+
+// --- gifts on answers (off until payments exist) ---
+const GIFT = { rose: '🌹', coffee: '☕', star: '⭐', crown: '👑' };
+const GIFT_NAME = { rose: ['وردة', 'Rose'], coffee: ['قهوة', 'Coffee'], star: ['نجمة', 'Star'], crown: ['تاج', 'Crown'] };
+export function GiftSheet({ a, onClose }) {
+  const [w, setW] = useState(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { api('GET', '/gifts').then(setW, e => setError(why(e))); }, []);
+  const send = async kind => { setBusy(true); setError(''); try { const r = await api('POST', `/answers/${a.id}/gift`, { kind }); toast(T('الهدية وصلت', 'Gift sent')); setW({ ...w, coins: r.coins }); onClose(); } catch (e) { setError(e.code === 'no_coins' ? T('معندكش عملات كفاية.', 'You don’t have enough coins.') : why(e)); } finally { setBusy(false); } };
+  return <Sheet title={T('ابعت هدية', 'Send a gift')} onClose={onClose}>
+    <p className="fine">{T('صاحب الرد مش هيعرف إنها منك.', 'They won’t know it’s from you.')} {w && T(`معاك ${w.coins} عملة.`, `You have ${w.coins} coins.`)}</p>
+    {error && <Err>{error}</Err>}
+    <div className="gifts">{w?.catalog.map(g => <button key={g.kind} className="gift" disabled={busy || w.coins < g.coins} onClick={() => send(g.kind)}><b aria-hidden="true">{GIFT[g.kind] || '🎁'}</b><span>{T(...(GIFT_NAME[g.kind] || [g.kind, g.kind]))}</span><small>{g.coins}</small></button>)}</div>
+  </Sheet>;
+}
+export function GiftsRow({ me }) {
+  const c = useConfig(), [w, setW] = useState();
+  useEffect(() => { if (c?.gifts) api('GET', '/gifts').then(setW, () => {}); }, [c?.gifts]);
+  if (!c?.gifts || !w) return null;
+  const got = Object.entries(w.received);
+  return <section className="gifts-row"><h3>{T('هداياك', 'Your gifts')}</h3>{got.length ? <p>{got.map(([k, n]) => <span key={k} className="gift-count">{GIFT[k] || '🎁'} {n}</span>)}</p> : <p className="fine">{T('لما حد يبعتلك هدية على رد، هتظهر هنا. مش هتعرف مين.', 'Gifts people send on your answers show here. You won’t see who.')}</p>}
+    <p className="fine">{T(`معاك ${w.coins} عملة.`, `You have ${w.coins} coins.`)}</p></section>;
+}
+
+// --- put an answer at the top of Explore for a while (off until payments exist) ---
+export function BoostSheet({ a, onClose }) {
+  const [w, setW] = useState(), [hours, setHours] = useState(3), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => { api('GET', '/gifts').catch(() => ({ coins: 0, boostHour: 10, boostMaxHours: 24 })).then(setW); }, []);
+  const cost = (w?.boostHour || 10) * hours;
+  const go = async () => { setBusy(true); setError(''); try { await api('POST', '/boosts', { answer: a.id, hours }); toast(T('ردك فوق في استكشف دلوقتي', 'Your answer is at the top of Explore now')); onClose(); } catch (e) { setError(e.code === 'no_coins' ? T('معندكش عملات كفاية.', 'You don’t have enough coins.') : e.code === 'already_boosted' ? T('عندك رد مروَّج دلوقتي.', 'You already have a promoted answer.') : why(e)); } finally { setBusy(false); } };
+  return <Sheet title={T('روّج الرد في استكشف', 'Promote in Explore')} onClose={onClose}>
+    <p>{T('ردك هيظهر في أول استكشف مع علامة "مروَّج".', 'Your answer shows at the top of Explore, marked “Promoted”.')}</p>
+    <div className="sizes">{[1, 3, 6, 24].filter(h => h <= (w?.boostMaxHours || 24)).map(h => <label key={h} className={hours === h ? 'on' : ''}><input type="radio" name="hours" checked={hours === h} onChange={() => setHours(h)} /><span>{h}</span><small>{T('ساعة', h === 1 ? 'hour' : 'hours')}</small></label>)}</div>
+    <p className="fine">{T(`التكلفة ${cost} عملة. معاك ${w?.coins ?? 0}.`, `Costs ${cost} coins. You have ${w?.coins ?? 0}.`)}</p>
+    {error && <Err>{error}</Err>}
+    <button className="btn wide" disabled={busy || !w || w.coins < cost} onClick={go}>{T('روّج الرد', 'Promote it')}</button>
+  </Sheet>;
+}
+
+// --- write to someone at random ---
+export function RandomAsk() {
+  const c = useConfig(), [busy, setBusy] = useState(false);
+  if (c?.randomAsk === false) return null;
+  const go = async () => { setBusy(true); try { const r = await api('GET', '/random-person'); location.assign('/' + r.handle); } catch (e) { toast(why(e)); setBusy(false); } };
+  return <button className="btn line small" disabled={busy} onClick={go}>🎲 {T('اسأل حد عشوائي', 'Ask someone random')}</button>;
 }

@@ -25,7 +25,7 @@ export function Landing({ onIn }) {
   if (step) return <div className="poster t-yellow"><header className="ask"><h1 className="big">{T('فاضل حاجة بسيطة', 'Nearly there')}</h1></header>
     <main className="paper"><form onSubmit={create} className="fields">{field}
       <label htmlFor="n">{T('اسمك اللي هيظهر للناس', 'The name people will see')}</label><input id="n" maxLength={40} value={name} onChange={e => setName(e.target.value)} dir="auto" />
-      <label htmlFor="y">{T('سنة ميلادك (مش هتظهر لحد ومش هنحفظها)', 'Your birth year (never shown or saved)')}</label><input id="y" inputMode="numeric" maxLength={4} value={year} onChange={e => setYear(e.target.value.replace(/[٠-٩]/g, d => d.charCodeAt(0) - 0x660).replace(/\D/g, ''))} dir="ltr" />
+      <label htmlFor="y">{T('سنة ميلادك (مش هتظهر لحد ومش هنحفظها)', 'Your birth year (never shown or saved)')}</label><input id="y" inputMode="numeric" maxLength={4} value={year} onChange={e => setYear(e.target.value.replace(/[0-9]/g, d => d.charCodeAt(0) - 0x660).replace(/\D/g, ''))} dir="ltr" />
       <label className="check"><input type="checkbox" checked={terms} onChange={e => setTerms(e.target.checked)} /><span>{T('موافق على', 'I agree to the')} <a href="/terms" target="_blank">{T('القواعد', 'rules')}</a> {T('و', 'and')}<a href="/privacy" target="_blank">{T('الخصوصية', ' privacy policy')}</a></span></label>
       {error && <Err>{error}</Err>}<button className="btn wide" disabled={busy || free !== 'yes' || !name.trim() || year.length !== 4 || !terms}>{T('اعمل اللينك', 'Create my link')}</button></form></main></div>;
   return <div className="landing-page"><div className="poster t-yellow landing" id="top">

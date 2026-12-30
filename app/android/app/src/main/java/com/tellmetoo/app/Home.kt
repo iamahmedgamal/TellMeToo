@@ -101,7 +101,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                             Text(if (old) t("الأقدم الأول", "Oldest first") else t("الأحدث الأول", "Newest first"), style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                                 modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).border(1.5.dp, l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.Button) { old = !old }.padding(horizontal = 12.dp, vertical = 5.dp))
                         }
-                        if (box == "filtered") Text(t("شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد ٣٠ يوم.", "Insults, links, numbers and words you chose to hide. Deleted after 30 days."), style = fine, color = l.soft)
+                        if (box == "filtered") Text(t("شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد 30 يوم.", "Insults, links, numbers and words you chose to hide. Deleted after 30 days."), style = fine, color = l.soft)
                         if (error.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Err(error); Spacer(Modifier.width(10.dp)); Btn(t("حمّل تاني", "Reload"), { scope.launch { load() } }, small = true, line = true) }
                         if (page != null && page!!.items.isEmpty()) Text(
                             if (box == "inbox") t("لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.", "No messages yet. Put your link in your story or bio, and the first one will show up here.")

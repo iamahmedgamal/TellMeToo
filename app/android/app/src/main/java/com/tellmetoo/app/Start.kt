@@ -130,7 +130,7 @@ private fun Signup(g: Google, onIn: (Me) -> Unit) {
                     )
                 }
                 Field(name, { name = it.take(40) }, label = t("اسمك اللي هيظهر للناس", "The name people will see"))
-                Field(year, { year = it.map { c -> if (c in '٠'..'٩') '0' + (c - '٠') else c }.filter(Char::isDigit).joinToString("").take(4) },
+                Field(year, { year = it.map { c -> if (c in '0'..'9') '0' + (c - '0') else c }.filter(Char::isDigit).joinToString("").take(4) },
                     label = t("سنة ميلادك (مش هتظهر لحد ومش هنحفظها)", "Your birth year (never shown or saved)"), ltr = true,
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.Number))
                 Row(verticalAlignment = Alignment.CenterVertically) {

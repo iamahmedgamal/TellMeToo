@@ -25,8 +25,8 @@ data class Game(val id: String, val theme: String, val name: Pair<String, String
 val GAMES = listOf(
     Game("ama", "yellow", "اسألني أي حاجة" to "Ask me anything", "اسألني أي حاجة وهرد بصراحة" to "Ask me anything, I’ll answer honestly"),
     Game("confess", "red", "اعتراف" to "Confession", "اعترفلي بحاجة عمرك ما قلتهالي" to "Confess something you’ve never told me"),
-    Game("words", "blue", "٣ كلمات" to "3 words", "وصفني في ٣ كلمات بس" to "Describe me in just 3 words"),
-    Game("rate", "pink", "قيّمني" to "Rate me", "قيّمني من ١٠ وقول ليه" to "Rate me out of 10, and say why"),
+    Game("words", "blue", "3 كلمات" to "3 words", "وصفني في 3 كلمات بس" to "Describe me in just 3 words"),
+    Game("rate", "pink", "قيّمني" to "Rate me", "قيّمني من 10 وقول ليه" to "Rate me out of 10, and say why"),
     Game("never", "green", "عمري ما" to "Never have I ever", "قول حاجة تفتكر إني عمري ما عملتها" to "Name something you think I’ve never done"),
     Game("first", "yellow", "أول انطباع" to "First impression", "إيه أول انطباع خدته عني؟" to "What was your first impression of me?"),
     Game("secret", "red", "سر" to "A secret", "قولّي سر ومحدش هيعرف إنه منك" to "Tell me a secret, nobody will know it’s you"),

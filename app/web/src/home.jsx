@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, T, why, ago, copy, link, uploadPic, uploadVoice, useConfig, toast, mode, setMode } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Viewer, Voice, Recorder, canRecord } from './parts.jsx';
 import { Glyph } from './social.jsx';
-import { WeekCard } from './extras.jsx';
+import { WeekCard, BirthdayCard } from './extras.jsx';
 import { GAMES } from './games.mjs';
 import { drawCard, shareCard } from './card.mjs';
 import { today } from './daily.mjs';
@@ -35,6 +35,7 @@ export function Home({ me, setMe }) {
       <div className="actions"><button className="btn" onClick={story}><Glyph d="story" size={20} />{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
     </header>
     <main className="inbox">
+      <BirthdayCard me={me} />
       <WeekCard me={me} setMe={setMe} />
       <Questions setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />
       <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2><button className="btn small" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button></div>
@@ -43,7 +44,8 @@ export function Home({ me, setMe }) {
       <div className="filters">{[['', T('من الكل', 'Everyone')], ['anon', T('مجهول', 'Anonymous')], ['named', T('بأسماء', 'With names')]].map(([k, l]) =>
         <button key={k} aria-pressed={who === k} className={who === k ? 'chip small on' : 'chip small'} onClick={() => setWho(k)}>{l}</button>)}
         <button className="chip small sort" aria-pressed={old} onClick={() => setOld(!old)}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>{old ? T('الأقدم الأول', 'Oldest first') : T('الأحدث الأول', 'Newest first')}</button></div>
-      {box === 'filtered' && <p className="fine">{T('شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد ٣٠ يوم.', 'Insults, links, numbers and words you chose to hide. Deleted after 30 days.')}</p>}
+      {box === 'inbox' && list?.filtered > 0 && <div className="hidden-note"><p>{T(`خبّينا ${list.filtered} رسايل ممكن تكون مؤذية أو فيها كلمات إنت مخبّيها.`, `We hid ${list.filtered} messages that may be hurtful or contain words you hid.`)}</p><button className="btn small line" onClick={() => setBox('filtered')}>{T('وريني', 'Show them')}</button></div>}
+      {box === 'filtered' && <p className="fine">{T('شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد 30 يوم.', 'Insults, links, numbers and words you chose to hide. Deleted after 30 days.')}</p>}
       {error && <Err>{error} <button className="text" onClick={() => load()}>{T('حمّل تاني', 'Reload')}</button></Err>}
       {list && !list.items.length && box === 'starred' && <p className="none">{T('حط نجمة على الرسايل اللي عايز ترجعلها، هتلاقيها هنا.', 'Star the messages you want to come back to and they’ll be here.')}</p>}
       {list && !list.items.length && box === 'inbox' && <p className="none">{T('لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.', 'No messages yet. Put your link in your story or bio and the first one will show up here.')}</p>}

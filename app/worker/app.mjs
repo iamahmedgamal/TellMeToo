@@ -14,6 +14,7 @@ import * as looks from './looks.mjs';
 import { ROUTES, handles, taken } from './handles.mjs';
 import * as polls from './polls.mjs';
 import * as extras from './extras.mjs';
+import * as gifts from './gifts.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
 import { uploadVoice, claimVoice, dropVoices, dropAllVoices, dropUnusedVoices, serveVoice, voiceUrl } from './voices.mjs';
 import { bannedPhone, cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
@@ -129,7 +130,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       const days = await streak.brief(this, u); u.best_streak = Math.max(u.best_streak || 0, days.streak);
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
         answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: extras.weekReady(u), namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined,
-        avatarHeld: await looks.avatarHeld(this, u), actAs: u.acts || u.actor ? 'official' : undefined, acting: u.actor ? 'official' : undefined };
+        avatarHeld: await looks.avatarHeld(this, u), birthday: u.bday || undefined, birthdayToday: u.bday && u.bday === gifts.cairoDay() || undefined, coins: u.coins || undefined, actAs: u.acts || u.actor ? 'official' : undefined, acting: u.actor ? 'official' : undefined };
     }
     // How much happened since the owner last looked: likes from others and new followers, up to 99.
     async fresh(u) {
@@ -184,6 +185,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       if ('theme' in b) { need(THEMES.includes(b.theme) && (await settings(this.env)).themes.includes(b.theme), 400, 'bad_theme'); next.theme = b.theme; }
       if ('paused' in b) { need(typeof b.paused === 'boolean', 400, 'bad_value'); next.paused = +b.paused; }
       if ('namedOnly' in b) { need(typeof b.namedOnly === 'boolean', 400, 'bad_value'); next.named_only = +b.namedOnly; }
+      if ('birthday' in b) { need(b.birthday === null || gifts.BDAY.test(b.birthday), 400, 'bad_birthday'); next.bday = b.birthday; }
       if ('welcomed' in b) { need(b.welcomed === true, 400, 'bad_value'); next.welcomed = 1; }
       if ('hiddenWords' in b) {
         need(Array.isArray(b.hiddenWords) && b.hiddenWords.length <= 50, 400, 'bad_words');
@@ -192,6 +194,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       }
       if ('avatar' in b) { need(b.avatar === null, 400, 'bad_value'); next.avatar = null; }
       await this.q('UPDATE users SET name=?,bio=?,prompt=?,theme=?,paused=?,hidden_words=?,avatar=?,named_only=?,welcomed=? WHERE id=?', next.name, next.bio || '', next.prompt, next.theme, next.paused, next.hidden_words, next.avatar ?? null, next.named_only || 0, next.welcomed || 0, u.id).run();
+      if ('birthday' in b) await this.q('UPDATE users SET bday=? WHERE id=?', next.bday ?? null, u.id).run();
       if (u.avatar && !next.avatar) await drop(this.env, [u.avatar]);
       return this.me(next);
     }
@@ -199,7 +202,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       need(b.confirm === u.handle, 400, 'confirm_handle');
       await this.env.DB.batch([
         this.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await this.keys.hash('handle', u.handle), now() + 180 * DAY),
-        ...extras.forget(this, u.id), ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
+        ...extras.forget(this, u.id), ...gifts.forget(this, u.id), ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
         this.q('DELETE FROM follows WHERE follower=?1 OR followee=?1', u.id),
         this.q('UPDATE messages SET from_uid=NULL WHERE from_uid=?', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
@@ -300,9 +303,21 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
         rows = results.slice(0, PAGE); if (results.length > PAGE) next = rows.at(-1).replied;
       } else rows = (await this.q(`SELECT ${cols} ${from} AND m.replied>? ORDER BY random() LIMIT ?`, t - 30 * DAY, PAGE).all()).results;
       const first = !sp.get('page') && !sp.get('before');
-      return { items: await this.answers(rows, v), next, people: first ? await this.popular(v) : undefined };
+      const promo = tab === 'top' && first && (await settings(this.env)).boosts === true ? await gifts.promoted(this, cols, t) : [];
+      const items = await this.answers([...promo, ...rows.filter(r => !promo.some(x => x.id === r.id))], v);
+      for (const a of items) if (promo.some(x => x.id === a.id)) a.promoted = true;
+      return { items, next, people: first ? await this.popular(v) : undefined };
     }
     // Pages to follow: the ones staff feature, then the most followed. Counts are not shown.
+    // Someone to write to at random: an active page that takes messages, has answered lately, and isn't you.
+    async randomPerson() {
+      await this.feature('randomAsk');
+      const v = await this.viewer();
+      const r = await this.q(`SELECT u.handle FROM users u WHERE u.status='active' AND u.paused=0 AND u.explore>=0 AND (?1='' OR u.id<>?1) AND (?2=1 OR u.named_only=0)
+        AND EXISTS(SELECT 1 FROM messages m WHERE m.uid=u.id AND m.reply_public=1 AND m.replied>?3) ORDER BY random() LIMIT 1`, v?.id || '', v ? 1 : 0, now() - 30 * DAY).first();
+      need(r, 404, 'no_page');
+      return { handle: r.handle };
+    }
     async popular(v) {
       const { results } = await this.q(`SELECT u.handle,u.name,u.bio,u.theme,u.avatar,u.verified,u.plus_until,u.explore,(SELECT count(*) FROM follows f WHERE f.followee=u.id) AS n FROM users u
         WHERE u.status='active' AND u.explore>=0 AND (?1='' OR u.id<>?1) AND EXISTS(SELECT 1 FROM messages m WHERE m.uid=u.id AND m.reply_public=1) ORDER BY u.explore DESC, n DESC, u.created DESC LIMIT 12`, v?.id || '').all();
@@ -540,6 +555,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       if (m === 'GET' && (x = p.match(/^\/p\/([\w.]+)$/))) return this.publicPage(x[1]);
       if (m === 'GET' && (x = p.match(/^\/r\/([\w-]{43})$/))) return this.receipt(x[1]);
       if (m === 'GET' && p === '/explore') return this.explore();
+      if (m === 'GET' && p === '/random-person') return this.randomPerson();
       if (m === 'GET' && p === '/search') return this.search();
       if (m === 'GET' && (x = p.match(/^\/a\/(\d+)$/))) return this.answer(x[1]);
       if (m === 'GET' && (x = p.match(/^\/polls\/(\d+)$/))) return polls.one(this, x[1], await this.viewer(), need);
@@ -582,6 +598,13 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       if (m === 'GET' && p === '/feed') return this.feed(u);
       if (m === 'GET' && p === '/activity') return this.activity(u);
       if (m === 'GET' && p === '/streak') return streak.status(this, u);
+      if (p === '/gifts' || p === '/gifts/seen' || /^\/answers\/\d+\/gift$/.test(p)) {
+        await this.feature('gifts'); const s = await settings(this.env);
+        if (m === 'GET' && p === '/gifts') return gifts.wallet(this, u, s);
+        if (m === 'POST' && p === '/gifts/seen') return gifts.seen(this, u);
+        if (m === 'POST' && (x = p.match(/^\/answers\/(\d+)\/gift$/))) return gifts.give(this, u, x[1], b, s, { need, now });
+      }
+      if (m === 'POST' && p === '/boosts') { await this.feature('boosts'); return gifts.boost(this, u, b, await settings(this.env), { need, now }); }
       if (p.startsWith('/polls')) {
         await this.feature('polls');
         if (m === 'POST' && p === '/polls') return polls.make(this, u, b, { need, line, ownText });
