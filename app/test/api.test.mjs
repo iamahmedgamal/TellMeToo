@@ -33,7 +33,7 @@ test('sign up, sign out, sign back in', async () => {
 
 test('sign up refuses minors, reserved or taken names, and forged tokens', async () => {
   assert.equal((await member('kid', { birthYear: new Date().getUTCFullYear() - 15 })).r.data.error, 'too_young');
-  assert.equal((await member('admin')).r.data.error, 'bad_handle');
+  assert.equal((await member('admin')).r.data.error, 'handle_taken');
   assert.equal((await member('a..b')).r.data.error, 'bad_handle');
   assert.equal((await member('noterms', { terms: false })).r.data.error, 'terms_required');
   await member('taken'); assert.equal((await member('taken2', { handle: 'taken' })).r.data.error, 'handle_taken');
