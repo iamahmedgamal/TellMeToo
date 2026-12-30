@@ -4,10 +4,10 @@ import { face } from './insight.mjs';
 const DAY = 86400, PAGE = 50;
 const now = () => Math.floor(Date.now() / 1000);
 
-export const hold = (api, m) => api.q('INSERT INTO held(uid,body,sender,receipt,created,trace,from_uid) VALUES(?,?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING', m.uid, m.body, m.sender, m.receipt, m.created, m.trace, m.from).run();
+export const hold = (api, m) => api.q('INSERT INTO held(uid,body,sender,receipt,created,trace,from_uid,prompt) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING', m.uid, m.body, m.sender, m.receipt, m.created, m.trace, m.from, m.prompt ?? null).run();
 // Someone the owner blocked in the meantime is dropped, not delivered.
 const move = (run, where, box, ...p) => [
-  run(`INSERT INTO messages(uid,body,sender,receipt,box,created,trace,from_uid) SELECT h.uid,h.body,h.sender,h.receipt,'${box}',h.created,h.trace,h.from_uid FROM held h WHERE ${where}
+  run(`INSERT INTO messages(uid,body,sender,receipt,box,created,trace,from_uid,prompt) SELECT h.uid,h.body,h.sender,h.receipt,'${box}',h.created,h.trace,h.from_uid,h.prompt FROM held h WHERE ${where}
     AND NOT EXISTS(SELECT 1 FROM blocks b WHERE b.uid=h.uid AND b.sender=h.sender) ORDER BY h.id ON CONFLICT(receipt) DO NOTHING`, ...p),
   run(`DELETE FROM held AS h WHERE ${where}`, ...p)];
 export const overdue = (run, t) => move(run, 'h.created<?', 'filtered', t - DAY);

@@ -149,3 +149,13 @@ test('the banner can lead somewhere in the app and ends by itself', async () => 
   await put({ ...text, link: '/explore', until: t() + 1 }); assert.deepEqual(await now(), { ...text, link: '/explore' });
   await new Promise(r => setTimeout(r, 1500)); assert.equal(await now(), null); await put(null); assert.equal(await now(), null);
 });
+
+test('a message keeps the prompt link it came through, also after a review, and never one from another page', async () => {
+  const farah = await join('farah', '10.4.9.0'), send = async (from, text, more) => assert.equal((await from('POST', '/api/p/farah', { text, receipt: secret(), ...more })).status, 200);
+  const link = (await farah('POST', '/api/prompts', { text: 'إيه رأيك فيا؟' })).data, anon = browser(mf, '10.4.9.1'), find = async text => (await farah('GET', '/api/messages')).data.items.find(m => m.text === text);
+  await send(anon, 'لطيفة', { prompt: link.id }); assert.deepEqual((await find('لطيفة')).prompt, { id: link.id, text: 'إيه رأيك فيا؟' });
+  await send(anon, 'يا غبية جدا', { prompt: link.id }); const h = (await desk('GET', '/held')).data.items.at(-1); await desk('POST', '/held/' + h.id, { decision: 'inbox' }); assert.equal((await find('يا غبية جدا')).prompt.id, link.id);
+  for (const [i, prompt] of ['x', {}, 1.5, 999].entries()) { await send(browser(mf, '10.4.9.' + (10 + i)), 'غلط ' + i, { prompt }); assert.equal((await find('غلط ' + i)).prompt, undefined); }
+  await desk('PATCH', '/settings', { promptLinks: false }); assert.equal((await farah('POST', '/api/prompts', { text: 'تاني' })).data.error, 'feature_off');
+  assert.equal((await anon('GET', '/api/p/farah?q=' + link.id)).data.asked, undefined); await desk('PATCH', '/settings', { promptLinks: true });
+});

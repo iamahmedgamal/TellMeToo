@@ -149,6 +149,10 @@ test('push only accepts browser push services, and dead ones are dropped', async
   await say(guest(), 'pushy', 'أهلا');
   for (let i = 0; i < 20 && await db.prepare('SELECT 1 FROM push').first(); i++) await new Promise(r => setTimeout(r, 50));
   assert.equal(await db.prepare('SELECT 1 FROM push').first(), null);
+  // Taken back within the undo time: the owner is not called. The dead address would have been dropped if they were.
+  await call('POST', '/api/push', { endpoint: 'https://fcm.googleapis.com/fcm/send/gone' }); const g = guest(), key = secret();
+  await say(g, 'pushy', 'لأ خلاص', key); assert.equal((await g('DELETE', '/api/r/' + key, {})).status, 200); await new Promise(r => setTimeout(r, 500));
+  assert.ok(await db.prepare('SELECT 1 FROM push').first()); await db.prepare('DELETE FROM push').run();
 });
 
 test('shared links carry the owner\'s question, escaped; unknown ones are 404', async () => {

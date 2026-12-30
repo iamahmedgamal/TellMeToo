@@ -58,7 +58,7 @@ export function configProblems(env) {
   return bad;
 }
 
-export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } = {}) {
+export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, undoWait = 6000 } = {}) {
   let verify, verifyFor;
   const verifier = env => {
     if (verifyFor !== env.FIREBASE_PROJECT_ID) {
@@ -237,7 +237,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, namedOnly: !!u.named_only || undefined, ...marks(u), following, mine: v?.id === u.id || undefined,
         answerCount: s.answers, likes: s.likes, badges: await extras.badges(this, u, s, false), pinned: pin ? (await this.answers([pin], v, false))[0] : undefined, answers: await this.answers(rows, v, false), next: results.length > PAGE ? rows.at(-1).replied : null,
         polls: !this.url.searchParams.get('before') && (await settings(this.env)).polls !== false ? await polls.ofPage(this, u.id, v) : undefined,
-        asked: await prompts.forPage(this, u.id, this.url.searchParams.get('q')) };
+        asked: !(await settings(this.env)).promptLinks ? undefined : await prompts.forPage(this, u.id, this.url.searchParams.get('q')) };
     }
     // One shape for a published answer wherever it shows: a profile, the home feed, Explore.
     // Askers who chose to show their name; everyone else stays anonymous.
@@ -372,11 +372,12 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       const box = verdict.action === 'filter' || rude || matchesHidden(text, await this.words(u)) ? 'filtered' : 'inbox';
       // Asking with your name is a choice made per message, and only someone signed in can make it.
       const named = b.named === true || u.named_only ? await this.viewer() : null; need((b.named !== true && !u.named_only) || named, 401, 'sign_in');
-      const body = await this.keys.seal(text, 'msg:' + u.id), seen = await this.keys.seal(JSON.stringify(trace(this.req)), 'trace:' + u.id), from = named && named.id !== u.id ? named.id : null;
-      if (rude && app.holdFlagged) await held.hold(this, { uid: u.id, body, sender, receipt, created: now(), trace: seen, from });
-      else await this.q('INSERT INTO messages(uid,body,sender,receipt,box,created,trace,from_uid) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING', u.id, body, sender, receipt, box, now(), seen, from).run();
+      const body = await this.keys.seal(text, 'msg:' + u.id), seen = await this.keys.seal(JSON.stringify(trace(this.req)), 'trace:' + u.id), from = named && named.id !== u.id ? named.id : null, prompt = app.promptLinks && Number.isSafeInteger(b.prompt) ? await prompts.check(this, u.id, b.prompt) : null;
+      if (rude && app.holdFlagged) await held.hold(this, { uid: u.id, body, sender, receipt, created: now(), trace: seen, from, prompt });
+      else await this.q('INSERT INTO messages(uid,body,sender,receipt,box,created,trace,from_uid,prompt) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING', u.id, body, sender, receipt, box, now(), seen, from, prompt).run();
       sawMessage(this);
-      if (box === 'inbox') this.ctx?.waitUntil?.(notify(this.env, u.id, this.url.origin, pushFetcher));
+      // The sender has five seconds to take it back, and nobody should be called to a message that is no longer there.
+      if (box === 'inbox') this.ctx?.waitUntil?.(new Promise(done => setTimeout(done, undoWait)).then(async () => { if (await this.q('SELECT 1 FROM messages WHERE receipt=?', receipt).first()) await notify(this.env, u.id, this.url.origin, pushFetcher); }).catch(e => console.error('push error', e?.name)));
       return { ok: true, care: verdict.action === 'care' || undefined };
     }
     // A question the owner asks themselves, to answer as if someone had asked. It lands in their inbox like any other.
@@ -547,8 +548,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, storyTemplates, birthdays, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, storyTemplates, birthdays, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handle: { min: handleMin, max: handleMax, dots: false } };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handle: { min: handleMin, max: handleMax, dots: false } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -625,7 +626,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       if (m === 'POST' && p === '/notices/opened') return notices.opened(this, u, b.id, need);
       if (m === 'POST' && p === '/me/ask') return this.askSelf(u, b);
       if (m === 'GET' && p === '/prompts') return prompts.list(this, u);
-      if (m === 'POST' && p === '/prompts') return prompts.make(this, u, b, { need, line, ownText, now });
+      if (m === 'POST' && p === '/prompts') { await this.feature('promptLinks'); return prompts.make(this, u, b, { need, line, ownText, now }); }
       if (m === 'DELETE' && (x = p.match(/^\/prompts\/(\d+)$/))) return prompts.remove(this, u, x[1], { need, now });
       if (m === 'POST' && p === '/activity/seen') { await this.q('UPDATE users SET activity_seen=? WHERE id=?', now(), u.id).run(); return { ok: true }; }
       if ((x = p.match(/^\/answers\/(\d+)\/pin$/)) && (m === 'POST' || m === 'DELETE')) return this.pin(u, x[1], m === 'POST');
