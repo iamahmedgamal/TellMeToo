@@ -299,6 +299,8 @@ test('activity, one answer on its own page, reports on answers, pin and unpublis
   assert.deepEqual(act.map(i => [i.kind, i.n]).sort(), [['follow', 1], ['like', 1], ['message', 2]]);
   assert.equal(act.find(i => i.kind === 'like').text, 'أحلى أكلة؟');
   assert.ok(!JSON.stringify(act).includes('actfan'));
+  const old = (await owner.call('GET', '/api/activity', undefined, { 'X-App': '5 1.4' })).data.items;
+  assert.ok(!old.some(i => i.kind === 'message'), 'an older app would show it as a like');
   await owner.call('POST', '/api/activity/seen', {});
   assert.equal((await owner.call('GET', '/api/me')).data.activity, 0);
   // one answer is public on its own page; a private one is not

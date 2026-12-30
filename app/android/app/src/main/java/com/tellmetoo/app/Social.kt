@@ -167,8 +167,10 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
     val l = look
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    var gift by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp)) {
+        if (a.promoted) Text(t("مروَّج", "Promoted"), style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = l.soft, modifier = Modifier.padding(bottom = 8.dp))
         if (pinned) Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Glyph(PIN, 16.dp, l.soft); Text(t("رد مثبّت", "Pinned answer"), style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = l.soft)
         }
@@ -189,6 +191,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
             Box(Modifier.padding(start = 4.dp)) { ReactionsBar(a, onChange) }
             if (!showWho) Text(ago(a.at), style = fine, color = l.soft, modifier = Modifier.padding(start = 6.dp))
             Spacer(Modifier.weight(1f))
+            if (!mine && Api.opened("gifts")) IconBtn(t("ابعت هدية", "Send a gift"), { gift = true }) { Glyph(GIFTBOX, 21.dp, l.ink) }
             if (mine && !pinned && onPin != null) IconBtn(t("ثبّته فوق صفحتك", "Pin to the top of your page"), { scope.launch { runCatching { Api.pin(a.id, true); onPin() } } }) { Glyph(PIN, 21.dp, l.ink) }
             IconBtn(t("صورة للستوري", "Picture for your story"), { scope.launch {
                 val pic = a.pic?.let { runCatching { Api.bytes(it) }.getOrNull() }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
@@ -199,6 +202,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
         }
     }
     if (menu) AnswerMenu(a, mine, pinned, onAlone, onPin, onGone, onClose = { menu = false })
+    if (gift) GiftSheet(a, onClose = { gift = false })
 }
 
 @Composable
@@ -437,6 +441,7 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
                 }
                 WeekCard(me, setMe)
                 Visitors(me)
+                GiftsRow()
             }
             p?.let { x -> PollsSection(x.polls, mine = true) { list -> p = x.copy(polls = list) } }
             if (me.followers > 0) Text(t("محدش غيرك بيشوف عدد متابعينك.", "Only you see how many people follow you."), style = fine, color = l.soft, modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp))

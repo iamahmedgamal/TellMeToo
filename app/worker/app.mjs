@@ -133,12 +133,14 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: app.weekly ? extras.weekReady(u) : undefined, namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined,
         avatarHeld: await looks.avatarHeld(this, u), birthday: u.bday || undefined, birthdayToday: app.birthdays && u.bday && u.bday === gifts.cairoDay() || undefined, coins: u.coins || undefined, actAs: u.acts || u.actor ? 'official' : undefined, acting: u.actor ? 'official' : undefined };
     }
+    // Apps before 1.5 would draw a message line as a like, so they are not sent one.
+    linesMessages() { return !/^[1-5] /.test(this.req.headers.get('X-App') || ''); }
     // How much happened since the owner last looked: likes from others and new followers, up to 99.
     async fresh(u) {
       const seen = Math.max(u.activity_seen || 0, now() - 30 * DAY);
       return this.q(`SELECT (SELECT count(*) FROM (SELECT 1 FROM likes l JOIN messages m ON m.id=l.mid AND m.uid=?1 AND m.reply_public=1 WHERE l.created>?2 AND l.uid<>?1 LIMIT 99))
         + (SELECT count(*) FROM (SELECT 1 FROM follows WHERE followee=?1 AND created>?2 LIMIT 99))
-        + (SELECT count(*) FROM (SELECT 1 FROM messages WHERE uid=?1 AND box='inbox' AND sender<>'self' AND created>?2 LIMIT 99)) AS n`, u.id, seen).first('n');
+        + (SELECT count(*) FROM (SELECT 1 FROM messages WHERE uid=?1 AND box='inbox' AND sender<>'self' AND created>?2 AND ?3 LIMIT 99)) AS n`, u.id, seen, this.linesMessages() ? 1 : 0).first('n');
     }
     // Activity: who liked what is kept private like followers are, so each line is a count.
     async activity(u) {
@@ -152,7 +154,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const items = [
         ...await Promise.all(likes.results.map(async m => ({ kind: 'like', id: m.id, n: m.n, at: m.at, text: await this.keys.open(m.body, 'msg:' + m.uid), pic: picUrl(m.pic), new: m.at > seen || undefined }))),
         ...follows.results.map(f => ({ kind: 'follow', n: f.n, at: f.at, new: f.at > seen || undefined })),
-        ...msgs.results.map(f => ({ kind: 'message', n: f.n, at: f.at, new: f.at > seen || undefined })),
+        ...(this.linesMessages() ? msgs.results : []).map(f => ({ kind: 'message', n: f.n, at: f.at, new: f.at > seen || undefined })),
       ].sort((a, b) => b.at - a.at);
       return { items, seen };
     }

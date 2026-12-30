@@ -62,10 +62,10 @@ data class Person(val handle: String, val name: String, val avatar: String? = nu
     companion object { fun of(j: JSONObject) = Person(j.getString("handle"), j.getString("name"), j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus"), j.optBoolean("official"), j.optBoolean("staff")) }
 }
 data class Answer(val id: Long, val who: Person, val text: String, val reply: String, val pic: String?, val at: Long, val likes: Int = 0, val liked: Boolean = false, val theme: String = "yellow", val from: Person? = null,
-    val voice: String? = null, val secs: Int = 0, val reactions: Map<String, Int> = emptyMap(), val reaction: String? = null) {
+    val voice: String? = null, val secs: Int = 0, val reactions: Map<String, Int> = emptyMap(), val reaction: String? = null, val promoted: Boolean = false) {
     val handle get() = who.handle
     companion object { fun of(x: JSONObject, who: Person = Person.of(x), theme: String = x.optString("theme", "yellow")) = Answer(x.getLong("id"), who, x.getString("text"), x.optString("reply"), x.str("pic"), x.getLong("at"), x.optInt("likes"), x.optBoolean("liked"), theme, x.optJSONObject("from")?.let { Person.of(it) },
-        x.str("voice"), x.optInt("secs"), x.optJSONObject("reactions").counts(), x.str("reaction")) }
+        x.str("voice"), x.optInt("secs"), x.optJSONObject("reactions").counts(), x.str("reaction"), x.optBoolean("promoted")) }
 }
 /** Someone to follow, as Explore and search list them. */
 data class Somebody(val who: Person, val bio: String, val theme: String, val following: Boolean, val featured: Boolean) {
@@ -124,6 +124,8 @@ object Api {
     val pictures: Boolean get() = on("pictures")
     /** A feature staff can switch off from the dashboard. On until the server says otherwise. */
     fun on(feature: String): Boolean = config?.optBoolean(feature, true) ?: true
+    /** For what starts closed, such as gifts: off until the server says it is open. */
+    fun opened(feature: String): Boolean = config?.optBoolean(feature, false) ?: false
 
     /** Which phone this is, for staff when someone reports a problem. Plain ASCII, as HTTP headers need. */
     private val PHONE = "${android.os.Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}"
@@ -199,6 +201,9 @@ object Api {
     }
     suspend fun unfollow(handle: String) { call("DELETE", "/follow/$handle") }
     suspend fun follow(handle: String, on: Boolean) { call(if (on) "POST" else "DELETE", "/follow/$handle") }
+    suspend fun wallet(): JSONObject = call("GET", "/gifts")
+    suspend fun gift(answer: Long, kind: String): Int = call("POST", "/answers/$answer/gift", JSONObject().put("kind", kind)).optInt("coins")
+    suspend fun boost(answer: Long, hours: Int) { call("POST", "/boosts", JSONObject().put("answer", answer).put("hours", hours)) }
     suspend fun like(id: Long, on: Boolean): Pair<Boolean, Int> = call(if (on) "POST" else "DELETE", "/answers/$id/like").let { it.optBoolean("liked") to it.optInt("likes") }
     suspend fun profile(handle: String, before: Long? = null) = Profile.of(call("GET", "/p/$handle" + (before?.let { "?before=$it" } ?: "")))
     /** Explore: answers for a tab, the next page, and pages to follow on the first page. */

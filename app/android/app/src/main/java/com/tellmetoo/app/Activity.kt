@@ -156,6 +156,7 @@ fun AnswerMenu(a: Answer, mine: Boolean, pinned: Boolean, onOpen: ((Long) -> Uni
         Text(label, style = strong, color = if (red) l.red else l.ink, modifier = Modifier.fillMaxWidth().clickable(enabled = !busy, role = Role.Button, onClick = onClick).padding(vertical = 14.dp))
     }
     Sheet(onClose) {
+        if (step == "boost") { BoostForm(a, onClose); return@Sheet }
         if (done.isNotEmpty()) {
             Text(done, style = big.copy(fontSize = 26.sp, lineHeight = 32.sp))
             Btn(t("تمام", "OK"), onClose, wide = true, modifier = Modifier.padding(top = 16.dp)); return@Sheet
@@ -184,6 +185,7 @@ fun AnswerMenu(a: Answer, mine: Boolean, pinned: Boolean, onOpen: ((Long) -> Uni
                     Choice(if (pinned) t("شيل التثبيت", "Unpin") else t("ثبّته في أول صفحتك", "Pin to the top of your page")) {
                         run({ Api.pin(a.id, !pinned); onPin?.invoke() }, if (pinned) t("الرد مبقاش مثبّت.", "Unpinned.") else t("الرد اتثبّت في أول صفحتك.", "Pinned to the top of your page."))
                     }
+                    if (Api.opened("boosts")) Choice(t("روّج الرد في استكشف", "Promote in Explore")) { step = "boost" }
                     Choice(t("شيله من صفحتك", "Take off your page"), red = true) { step = "hide" }
                 } else Choice(t("بلّغ عن الرد", "Report this answer"), red = true) { step = "report" }
                 HorizontalDivider(color = l.rule, thickness = 1.dp)
