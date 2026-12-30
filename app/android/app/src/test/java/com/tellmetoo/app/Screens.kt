@@ -1,5 +1,6 @@
 package com.tellmetoo.app
 
+import androidx.compose.ui.test.assertIsSelected
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
@@ -68,7 +69,12 @@ class Screens {
 
     @Test fun start() { open(false); waitFor("كمّل بحساب جوجل"); shot("1-start") }
     /** Signed in, the app opens on Home; the inbox is the Messages tab. */
-    private fun messages(en: Boolean = false) { waitFor(if (en) "Messages" else "رسايلي"); rule.onNodeWithText(if (en) "Messages" else "رسايلي").performClick() }
+    private fun messages(en: Boolean = false) {
+        val tab = if (en) "Messages" else "رسايلي"
+        waitFor(tab)
+        // A tap made while Home is still arriving is sometimes lost, so tap until the tab is the chosen one.
+        rule.waitUntil(30_000) { rule.onNodeWithText(tab).performClick(); rule.waitForIdle(); runCatching { rule.onNodeWithText(tab).assertIsSelected() }.isSuccess }
+    }
     @Test fun inbox() { open(true); messages(); seek("بنجمة"); shot("2-inbox") }
     @Test fun feed() { open(true); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("2a-home") }
     @Test fun explore() { open(true); waitFor("استكشف"); rule.onNodeWithText("استكشف").performClick(); waitFor("ناس تتابعها"); shot("2b-explore") }
