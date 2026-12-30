@@ -4,6 +4,8 @@ export const PARTS = ['numbers', 'people', 'content', 'safety', 'support', 'noti
 
 // Which part an address belongs to. Anything that is not here, the log and the team included, is for owners only.
 const RULES = [
+  // Coins are worth money, so they are not part of looking after people.
+  [/^\/desk\/users\/[\w-]+\/coins$/, 'owner'],
   [/^\/desk\/(overview|daily|usage)$/, 'numbers'],
   [/^\/desk\/users\/[\w-]+\/support$|^\/desk\/support$/, 'support'],
   [/^\/desk\/users(\/|$)|^\/desk\/notes\//, 'people'],
