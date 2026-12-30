@@ -95,7 +95,8 @@ class Screens {
     @Test fun message() { open(true); messages(); seek("بنجمة"); seek("المدرج")
         rule.onNode(hasText("المدرج", substring = true) and hasClickAction()).performClick(); waitFor("انشر الرد"); shot("3-message") }
     @Test fun replied() { open(true); messages(); seek("بنجمة")
-        // The list is lazy: the message sits below the fold, so scroll the list to it before looking for it.
+        // Answered messages have their own chip. The list is lazy: scroll to the message before looking for it.
+        rule.onNodeWithText("رديت عليها").performClick()
         seek("شعر")
         rule.onNode(hasText("شعر", substring = true) and hasClickAction()).performClick(); waitFor("عدّل الرد"); shot("4-replied") }
     @Test fun settings() { open(true); messages(); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
