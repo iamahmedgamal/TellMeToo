@@ -197,10 +197,10 @@ fun BirthdayPicker(me: Me, save: (Pair<String, Any>) -> Unit) {
     val days = intArrayOf(31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
     Text(t("عيد ميلادك", "Your birthday"), style = strong)
     Text(t("اليوم والشهر بس. في اليوم ده هنفكّرك تحط لينكك في الستوري.", "Day and month only. On the day we’ll remind you to share your link."), style = fine, color = l.soft, modifier = Modifier.padding(bottom = 10.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         months.forEachIndexed { i, name -> Chip(name, month == i + 1) { month = i + 1; if (day > days[i]) day = days[i] } }
     }
-    if (month > 0) Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (month > 0) FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         (1..days[month - 1]).forEach { d -> Chip("$d", day == d) { day = d } }
     }
     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

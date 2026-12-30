@@ -346,7 +346,7 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
             }
             item { RandomAsk(onOpen) }
             item {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(Modifier.padding(horizontal = 22.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((k, label) in listOf("today" to t("الأشهر النهارده", "Top today"), "week" to t("الأشهر الأسبوع ده", "Top this week"), "new" to t("الجديد", "Newest"), "random" to t("عشوائي", "Random"))) {
                         val on = view == k
                         Text(label, style = strong, color = if (on) l.btnInk else l.ink, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) l.btn else Color.Transparent)

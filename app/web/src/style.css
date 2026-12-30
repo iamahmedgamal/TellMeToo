@@ -269,7 +269,7 @@ legend { font-weight: 600; padding-bottom: .5rem; float: inline-start; width: 10
 .person-card .btn { min-height: 42px; padding-inline: .8rem; }
 
 .search { margin: .4rem 0 .8rem; }
-.chips { display: flex; gap: .5rem; overflow-x: auto; padding: .2rem 0 .8rem; }
+.chips { display: flex; gap: .5rem; flex-wrap: wrap; padding: .2rem 0 .8rem; }
 .chip { flex: none; background: none; border: 2px solid var(--edge); border-radius: 20px; padding: .3rem .95rem; font-weight: 600; color: var(--ink); }
 .chip.on { background: var(--btn); border-color: var(--btn); color: var(--btn-ink); }
 .found li { display: flex; align-items: center; justify-content: space-between; gap: .8rem; border-top: 1px solid var(--rule); padding: .7rem 0; }
@@ -412,7 +412,7 @@ label.btn input[type=file] { display: none; }
 .welcome-slips .slip { margin: 0; color: #000; background: var(--c); padding: .6rem .9rem; width: fit-content; }
 .welcome-slips .slip:nth-child(2) { margin-inline-start: auto; transform: rotate(1.5deg); }
 .welcome-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 1.4rem; }
-.filters { display: flex; gap: .4rem; overflow-x: auto; padding: 0 0 .8rem; margin-top: -.3rem; }
+.filters { display: flex; gap: .4rem; flex-wrap: wrap; padding: 0 0 .8rem; margin-top: -.3rem; }
 .chip.small { padding: .15rem .75rem; font-size: .85rem; border-width: 1.5px; display: inline-flex; align-items: center; gap: .3em; }
 .chip.small.on { background: var(--c); border-color: var(--c); color: #000; }
 .chip.sort { margin-inline-start: auto; }

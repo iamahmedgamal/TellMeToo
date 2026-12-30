@@ -94,7 +94,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                                         .border(2.dp, if (on) l.btn else l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.Tab) { box = k }.padding(horizontal = 14.dp, vertical = 6.dp))
                             }
                         }
-                        if (box == "inbox") Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (box == "inbox") FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for ((k, label) in listOf("" to t("الكل", "Everyone"), "anon" to t("المجهول", "Anonymous"), "named" to t("بأسماء", "Named"))) {
                                 val on = from == k
                                 Text(label, style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = if (on) Color.Black else l.ink,
