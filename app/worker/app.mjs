@@ -15,6 +15,7 @@ import { ROUTES, handles, taken } from './handles.mjs';
 import * as polls from './polls.mjs';
 import * as extras from './extras.mjs';
 import * as gifts from './gifts.mjs';
+import * as prompts from './prompts.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
 import { uploadVoice, claimVoice, dropVoices, dropAllVoices, dropUnusedVoices, serveVoice, voiceUrl } from './voices.mjs';
 import { bannedPhone, cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
@@ -202,7 +203,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       need(b.confirm === u.handle, 400, 'confirm_handle');
       await this.env.DB.batch([
         this.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await this.keys.hash('handle', u.handle), now() + 180 * DAY),
-        ...extras.forget(this, u.id), ...gifts.forget(this, u.id), ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
+        ...extras.forget(this, u.id), ...gifts.forget(this, u.id), ...prompts.forget(this, u.id), ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
         this.q('DELETE FROM follows WHERE follower=?1 OR followee=?1', u.id),
         this.q('UPDATE messages SET from_uid=NULL WHERE from_uid=?', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
@@ -235,7 +236,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, namedOnly: !!u.named_only || undefined, ...marks(u), following, mine: v?.id === u.id || undefined,
         answerCount: s.answers, likes: s.likes, badges: await extras.badges(this, u, s, false), pinned: pin ? (await this.answers([pin], v, false))[0] : undefined, answers: await this.answers(rows, v, false), next: results.length > PAGE ? rows.at(-1).replied : null,
-        polls: !this.url.searchParams.get('before') && (await settings(this.env)).polls !== false ? await polls.ofPage(this, u.id, v) : undefined };
+        polls: !this.url.searchParams.get('before') && (await settings(this.env)).polls !== false ? await polls.ofPage(this, u.id, v) : undefined,
+        asked: await prompts.forPage(this, u.id, this.url.searchParams.get('q')) };
     }
     // One shape for a published answer wherever it shows: a profile, the home feed, Explore.
     // Askers who chose to show their name; everyone else stays anonymous.
@@ -427,10 +429,11 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
     }
 
     // --- inbox ---
-    async message(m, from) {
+    async message(m, from, asked) {
       from ??= await this.askers([m]);
+      asked ??= m.prompt ? await prompts.forMessages(this, m.uid, [m.prompt]) : new Map();
       return { id: m.id, text: await this.keys.open(m.body, 'msg:' + m.uid), read: !!m.read, at: m.created, reply: await this.keys.open(m.reply, 'reply:' + m.uid), public: !!m.reply_public, filtered: m.box === 'filtered' || undefined,
-        star: !!m.star || undefined, self: m.sender === 'self' || undefined, from: from.get(m.from_uid), ...(m.pic ? { pic: picUrl(m.pic) } : {}), ...voiceOf(m) };
+        star: !!m.star || undefined, self: m.sender === 'self' || undefined, from: from.get(m.from_uid), prompt: asked.get(m.prompt), ...(m.pic ? { pic: picUrl(m.pic) } : {}), ...voiceOf(m) };
     }
     async inbox(u) {
       const sp = this.url.searchParams, want = sp.get('box'), box = want === 'filtered' ? 'filtered' : 'inbox', old = sp.get('order') === 'old';
@@ -440,7 +443,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       const { results } = await this.q(`SELECT * FROM messages WHERE ${where} ORDER BY id ${old ? 'ASC' : 'DESC'} LIMIT ?`, ...(want === 'starred' ? [u.id] : [u.id, box]), cursor, PAGE + 1).all();
       const more = results.length > PAGE, rows = results.slice(0, PAGE), from = await this.askers(rows);
       const [filtered, starred] = await Promise.all(["box='filtered'", 'star=1'].map(w => this.q(`SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE uid=? AND ${w} LIMIT 100)`, u.id).first('n')));
-      return { items: await Promise.all(rows.map(m => this.message(m, from))), next: more ? rows.at(-1).id : null, filtered, starred };
+      const asked = await prompts.forMessages(this, u.id, rows.map(m => m.prompt));
+      return { items: await Promise.all(rows.map(m => this.message(m, from, asked))), next: more ? rows.at(-1).id : null, filtered, starred };
     }
     async own(u, id) { const m = await this.q('SELECT * FROM messages WHERE id=? AND uid=?', Number(id), u.id).first(); need(m, 404, 'no_message'); return m; }
     async act(u, id, action, b) {
@@ -620,6 +624,9 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
       if (m === 'POST' && p === '/notices/seen') return notices.saw(this, u, b.id, need);
       if (m === 'POST' && p === '/notices/opened') return notices.opened(this, u, b.id, need);
       if (m === 'POST' && p === '/me/ask') return this.askSelf(u, b);
+      if (m === 'GET' && p === '/prompts') return prompts.list(this, u);
+      if (m === 'POST' && p === '/prompts') return prompts.make(this, u, b, { need, line, ownText, now });
+      if (m === 'DELETE' && (x = p.match(/^\/prompts\/(\d+)$/))) return prompts.remove(this, u, x[1], { need, now });
       if (m === 'POST' && p === '/activity/seen') { await this.q('UPDATE users SET activity_seen=? WHERE id=?', now(), u.id).run(); return { ok: true }; }
       if ((x = p.match(/^\/answers\/(\d+)\/pin$/)) && (m === 'POST' || m === 'DELETE')) return this.pin(u, x[1], m === 'POST');
       if (m === 'GET' && p === '/messages') return this.inbox(u);

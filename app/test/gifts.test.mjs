@@ -54,3 +54,15 @@ test('a random page to write to is never your own', async () => {
   for (let i = 0; i < 5; i++) assert.notEqual((await mona('GET', '/api/random-person')).data.handle, 'mona_a');
   assert.equal((await omar('GET', '/api/random-person')).data.handle, 'mona_a');
 });
+
+test('prompt links: the owner makes them, the page shows the question, deleted ones stop showing', async () => {
+  const p = (await mona('POST', '/api/prompts', { text: 'قولي رأيك فيّا' })).data; assert.equal(p.text, 'قولي رأيك فيّا');
+  assert.equal((await mona('POST', '/api/prompts', { text: '' })).status, 400);
+  const guest = browser(mf, '10.7.9.9');
+  assert.deepEqual((await guest('GET', '/api/p/mona_a?q=' + p.id)).data.asked, { id: p.id, text: 'قولي رأيك فيّا' });
+  assert.equal((await guest('GET', '/api/p/omar_b?q=' + p.id)).data.asked, undefined);
+  assert.equal((await omar('GET', '/api/prompts')).data.items.length, 0);
+  assert.equal((await mona('GET', '/api/prompts')).data.items[0].messages, 0);
+  assert.equal((await mona('DELETE', '/api/prompts/' + p.id, {})).status, 200);
+  assert.equal((await guest('GET', '/api/p/mona_a?q=' + p.id)).data.asked, undefined);
+});
