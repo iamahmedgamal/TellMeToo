@@ -1,6 +1,6 @@
 import { settings } from './desk.mjs';
 // The name in a page's address. ROUTES are addresses of the app itself, so nobody can have them, whatever staff want.
-export const ROUTES = new Set(['api', 'assets', 'r', 'privacy', 'terms', 'delete-account', 'settings', 'login', 'logout', 'signup', 'support', 'about', 'inbox', 'following', 'feed', 'activity', 'a', 'home', 'explore',
+export const ROUTES = new Set(['api', 'assets', 'r', 'privacy', 'terms', 'delete-account', 'child-safety', 'settings', 'login', 'logout', 'signup', 'support', 'about', 'inbox', 'following', 'feed', 'activity', 'a', 'home', 'explore',
   'search', 'profile', 'messages', 'likes', 'me', 'follow', 'fonts', 'img', 'www', 'null', 'undefined', 'polls', 'notices', 'admin']);
 // Names that would let someone pass for the app or its team. An owner can still give one.
 const KEPT = ['official', 'staff', 'moderator', 'moderators', 'mod', 'mods', 'admins', 'administrator', 'security', 'app', 'help', 'helpdesk', 'team', 'root', 'system', 'owner', 'founder', 'ceo', 'press', 'news',

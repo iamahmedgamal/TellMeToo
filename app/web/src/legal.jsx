@@ -37,6 +37,22 @@ export function Missing({ error, title, retry }) {
   return <main className="poster t-yellow sent"><h1 className="big">{title || (gone ? T('مفيش صفحة بالاسم ده', 'There’s no page with this name') : T('الصفحة ما فتحتش', 'The page didn’t open'))}</h1><p>{gone ? T('ممكن اللينك مكتوب غلط أو صاحبه مسحه.', 'The link may be mistyped, or its owner deleted it.') : why(error)}</p><div className="actions">{!gone && <button className="btn" onClick={retry || (() => location.reload())}>{T('جرّب تاني', 'Try again')}</button>}<A to="/" className={gone ? 'btn' : 'btn line'}>{T('اعمل لينك ليك', 'Make your own link')}</A></div></main>;
 }
 
+// Google Play asks social apps for published child safety standards.
+export function ChildSafety() {
+  useLang();
+  return <Doc title={T('حماية الأطفال على TellMeToo', 'TellMeToo child safety standards')}>
+    <p>{T('TellMeToo للي سنهم 18 سنة أو أكبر، ومفيش أي تسامح مع استغلال الأطفال أو الاعتداء عليهم.', 'TellMeToo is for people aged 18 or over, and has zero tolerance for child sexual abuse and exploitation (CSAE).')}</p>
+    <h2>{T('ممنوع', 'Not allowed')}</h2>
+    <ul><li>{T('أي محتوى جنسي فيه قاصر (CSAM)، أو طلبه، أو مشاركة لينك له.', 'Child sexual abuse material (CSAM): posting it, asking for it or linking to it.')}</li><li>{T('استدراج طفل، أو التواصل معاه بشكل جنسي، أو ابتزازه.', 'Grooming, sexual contact with or sextortion of a child.')}</li><li>{T('أي كلام بيشجّع على استغلال الأطفال أو بيطبّعه، أو الاتجار بيهم.', 'Content that promotes or normalises the abuse or trafficking of children.')}</li></ul>
+    <h2>{T('تبلّغ إزاي', 'How to report')}</h2>
+    <p>{T('دوس "بلّغ" على أي رسالة وصلتك، أو أي رد منشور، أو أي صفحة (الرد والصفحة من غير حساب كمان). أو كلّم الدعم من الإعدادات، أو ابعت على الإيميل اللي تحت.', 'Use Report on any message you receive, any published answer or any page (answers and pages need no account). You can also contact support from Settings, or write to the address below.')}</p>
+    <h2>{T('اللي بنعمله', 'What we do')}</h2>
+    <p>{T('شخص من الإدارة بيراجع كل بلاغ. المحتوى بيتشال، والحساب بيتقفل، والجهاز بيتمنع من الإرسال. وبنبلّغ الجهات المختصة حسب القانون، ومنها المركز الأمريكي للأطفال المفقودين والمستغلين (NCMEC) وخط نجدة الطفل 16000 في مصر.', 'A person reviews every report. The content is removed, the account is closed and the device is blocked from sending. We report to the competent authorities as the law requires, including the National Center for Missing & Exploited Children (NCMEC) and Egypt’s child helpline 16000, and comply with applicable child safety laws.')}</p>
+    <h2>{T('مسؤول التواصل', 'Point of contact')}</h2>
+    <p><a href="mailto:tellmetoo.app@gmail.com">tellmetoo.app@gmail.com</a></p>
+  </Doc>;
+}
+
 // The address Google Play asks for: how to delete an account and what goes with it.
 export function DeleteAccount() {
   useLang();

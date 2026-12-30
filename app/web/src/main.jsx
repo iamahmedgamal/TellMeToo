@@ -12,7 +12,7 @@ import { Landing } from './landing.jsx';
 import { Home } from './home.jsx';
 import { SendPage, SentNote } from './send.jsx';
 import { Settings, Reports } from './settings.jsx';
-import { Privacy, Terms, Missing, DeleteAccount } from './legal.jsx';
+import { Privacy, Terms, Missing, DeleteAccount, ChildSafety } from './legal.jsx';
 import { Following } from './follow.jsx';
 import { Nav, Feed, Explore, Profile, Warning, Activity, AnswerPage } from './social.jsx';
 import { Toast, A, Mark } from './parts.jsx';
@@ -41,6 +41,7 @@ function App() {
   if (path === '/privacy') return <Privacy />;
   if (path === '/terms') return <Terms />;
   if (path === '/delete-account') return <DeleteAccount />;
+  if (path === '/child-safety') return <ChildSafety />;
   if (path.startsWith('/r/')) return <SentNote key={path} id={path.slice(3)} />;
   const one = path.match(/^\/a\/(\d+)\/?$/)?.[1];
   if (one) return <AnswerPage key={one} id={one} />;
