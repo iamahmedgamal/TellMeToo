@@ -172,6 +172,7 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
         Row_(if (Lang.ar) "English" else "العربية", { setLang(!Lang.ar) })
         Row_(t("القواعد", "Rules"), { openSite(context, "/terms") })
         Row_(t("الخصوصية", "Privacy"), { openSite(context, "/privacy") })
+        if (Ads.canChangeConsent(context)) Row_(t("اختيارات خصوصية الإعلانات", "Ad privacy choices"), { Ads.changeConsent(context) })
         Row_(t("نزّل بياناتك", "Download your data"), { download() })
         if (me.admin) Row_(t("البلاغات", "Reports"), { openSite(context, "/admin") })
         Text("TellMeToo ${BuildConfig.VERSION_NAME}", style = fine, color = l.soft, modifier = Modifier.padding(top = 10.dp))

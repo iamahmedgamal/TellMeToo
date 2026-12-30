@@ -17,6 +17,7 @@ import com.android.billingclient.api.*
 import com.google.android.gms.ads.*
 import com.google.android.gms.ads.rewarded.RewardedAd
 import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
+import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +40,11 @@ object Ads {
     // Test builds always show Google's sample ads: tapping our own real ads would get the account banned.
     val banner get() = if (BuildConfig.DEBUG) "ca-app-pub-3940256099942544/9214589741" else unit("adBanner")
     val rewarded get() = if (BuildConfig.DEBUG) "ca-app-pub-3940256099942544/5224354917" else unit("adRewarded")
+
+    /** Where the law asks for it (Europe), people must be able to change their answer later. */
+    fun canChangeConsent(context: Context) = UserMessagingPlatform.getConsentInformation(context).privacyOptionsRequirementStatus ==
+        ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED
+    fun changeConsent(context: Context) { context.activity()?.let { UserMessagingPlatform.showPrivacyOptionsForm(it) {} } }
 
     /** Asks where the law requires it, then starts the library. Only ever called when an ad is about to show. */
     fun start(activity: Activity) {
