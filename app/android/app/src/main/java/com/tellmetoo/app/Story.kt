@@ -28,7 +28,7 @@ private const val H = 1920
 object StoryLook {
     val all = listOf("poster", "night", "frame")
     var current: String
-        get() = Api.store.getString("storyLook", "poster")?.takeIf { it in all } ?: "poster"
+        get() = if (!Api.on("storyTemplates")) "poster" else Api.store.getString("storyLook", "poster")?.takeIf { it in all } ?: "poster"
         set(v) { Api.store.edit().putString("storyLook", v).apply() }
 }
 
@@ -140,7 +140,7 @@ suspend fun shareInstagram(context: Context, bmp: Bitmap, text: String) {
         else -> shareStory(context, bmp, text)
     }
 }
-val hasInstagram: Boolean get() = runCatching { appContext?.packageManager?.getPackageInfo("com.instagram.android", 0) != null }.getOrDefault(false)
+val hasInstagram: Boolean get() = Api.on("instagram") && runCatching { appContext?.packageManager?.getPackageInfo("com.instagram.android", 0) != null }.getOrDefault(false)
 var appContext: Context? = null
 
 fun shareText(context: Context, text: String) {

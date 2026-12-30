@@ -66,7 +66,8 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         fun set(context: Context, enabled: Boolean) {
             Api.store.edit().putBoolean("notify", enabled).apply()
             val wm = WorkManager.getInstance(context)
-            if (!enabled) { wm.cancelUniqueWork("check"); return }
+            if (!enabled) { wm.cancelUniqueWork("check"); Phone.forget(); return }
+            Phone.register(context)
             val work = PeriodicWorkRequestBuilder<Checker>(15, TimeUnit.MINUTES)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
             wm.enqueueUniquePeriodicWork("check", ExistingPeriodicWorkPolicy.KEEP, work)

@@ -17,8 +17,12 @@ class Unread : AppWidgetProvider() {
     companion object {
         private fun views(context: Context, n: Int) = RemoteViews(context.packageName, R.layout.widget_unread).apply {
             val ar = Api.store.getBoolean("ar", true)
+            // Staff can turn the count off: the widget then is only the logo that opens the app.
+            val on = Api.store.getBoolean("widgetOn", true)
+            setViewVisibility(R.id.count, if (on) android.view.View.VISIBLE else android.view.View.GONE)
+            if (!on) { setTextViewText(R.id.label, "TellMeToo") }
             setTextViewText(R.id.count, "$n")
-            setTextViewText(R.id.label, when {
+            if (on) setTextViewText(R.id.label, when {
                 n == 0 -> if (ar) "مفيش رسايل جديدة" else "No new messages"
                 n == 1 -> if (ar) "رسالة جديدة" else "new message"
                 else -> if (ar) "رسايل جديدة" else "new messages"

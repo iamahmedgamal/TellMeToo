@@ -35,6 +35,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         TextSize.load(this)
         Crashes.install(this)
         appContext = applicationContext
+        Phone.register(this)
         if (state == null) AppLock.start()
         opened(intent)
         setContent { Root() }
@@ -78,7 +79,7 @@ fun Root() {
 
     // A message from the team to everyone, set from the dashboard.
     var notice by remember { mutableStateOf<Pair<String, String>?>(null) }
-    LaunchedEffect(Unit) { notice = runCatching { Api.call("GET", "/config").also { Api.config = it }.optJSONObject("notice")?.let { it.optString("ar") to it.optString("en") } }.getOrNull() }
+    LaunchedEffect(Unit) { notice = runCatching { Api.call("GET", "/config").also { Api.config = it; Api.store.edit().putBoolean("widgetOn", it.optBoolean("widget", true)).apply(); Unread.update(appContext ?: return@also, Api.store.getInt("unread", 0)) }.optJSONObject("notice")?.let { it.optString("ar") to it.optString("en") } }.getOrNull() }
     val l = Look(dark, COLORS[me?.theme] ?: Yellow)
     val view = LocalView.current
     val context = LocalContext.current
@@ -114,7 +115,7 @@ fun Root() {
                     }
                 }
                 }
-                if (AppLock.locked && Api.token != null) LockScreen()
+                if (AppLock.locked && AppLock.on && Api.token != null) LockScreen()
             }
         }
     }

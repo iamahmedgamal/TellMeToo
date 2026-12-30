@@ -10,9 +10,10 @@ export function validEndpoint(raw) {
 // Pushes carry no payload: the browser only learns "there is a new message", so
 // nothing about it passes through Google's or Apple's servers.
 export async function notify(env, uid, origin, fetcher = fetch) {
-  if (!env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return;
-  const { results } = await env.DB.prepare('SELECT endpoint FROM push WHERE uid=? ORDER BY created DESC LIMIT 5').bind(uid).all();
-  if (!results.length) return;
+  const { results: all } = await env.DB.prepare('SELECT endpoint FROM push WHERE uid=? ORDER BY created DESC LIMIT 8').bind(uid).all();
+  const phones = all.filter(r => r.endpoint.startsWith('fcm:')), results = all.filter(r => !r.endpoint.startsWith('fcm:')).slice(0, 5);
+  if (phones.length && env.FCM_KEY) await toPhones(env, phones.map(r => r.endpoint), fetcher);
+  if (!results.length || !env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return;
   const key = await crypto.subtle.importKey('jwk', JSON.parse(env.VAPID_PRIVATE), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const part = o => b64u(new TextEncoder().encode(JSON.stringify(o)));
   await Promise.all(results.map(async ({ endpoint }) => {
@@ -24,6 +25,36 @@ export async function notify(env, uid, origin, fetcher = fetch) {
     } catch { /* the message is already in the inbox; a missed push is not an error */ }
   }));
 }
+
+// The Android app: Firebase Cloud Messaging, with the same empty knock as the web. The message only says "look";
+// the app then asks our server itself, so no text, name or count goes through Google.
+// FCM_KEY is the service account JSON, set as a Cloudflare secret by the owner; it is never in code or chat.
+let cached = null;
+async function googleToken(env, fetcher) {
+  if (cached && cached.until > Date.now()) return cached;
+  const sa = JSON.parse(env.FCM_KEY);
+  const pem = sa.private_key.replace(/-----[^-]+-----|\s/g, '');
+  const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const part = o => b64u(new TextEncoder().encode(JSON.stringify(o))), t = Math.floor(Date.now() / 1000);
+  const head = part({ alg: 'RS256', typ: 'JWT' }) + '.' + part({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: t, exp: t + 3600 });
+  const jwt = head + '.' + b64u(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(head)));
+  const res = await fetcher('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + jwt });
+  if (!res.ok) throw new Error('fcm token ' + res.status);
+  cached = { token: (await res.json()).access_token, project: sa.project_id, until: Date.now() + 50 * 60_000 };
+  return cached;
+}
+async function toPhones(env, endpoints, fetcher) {
+  try {
+    const g = await googleToken(env, fetcher);
+    await Promise.all(endpoints.map(async ep => {
+      const res = await fetcher(`https://fcm.googleapis.com/v1/projects/${g.project}/messages:send`, { method: 'POST', headers: { authorization: 'Bearer ' + g.token, 'content-type': 'application/json' },
+        body: JSON.stringify({ message: { token: ep.slice(4), data: { look: '1' }, android: { priority: 'HIGH', ttl: '86400s', collapse_key: 'new' } } }) });
+      if (res.status === 404 || res.status === 400) await env.DB.prepare('DELETE FROM push WHERE endpoint=?').bind(ep).run();
+    }));
+  } catch (e) { console.error('fcm error', e?.message); }
+}
+export const validPhone = t => typeof t === 'string' && /^[\w:-]{20,4096}$/.test(t);
 
 // A notice from the team (sent from the dashboard). For one person it wakes their browsers the same way a message does;
 // for everyone nothing is sent from here, because a free Worker may make only 50 outside requests per call:

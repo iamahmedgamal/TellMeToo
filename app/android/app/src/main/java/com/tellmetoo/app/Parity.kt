@@ -45,7 +45,10 @@ fun SectionHead(title: String, modifier: Modifier = Modifier, action: @Composabl
 fun UndoBar(receipt: String, onUndone: () -> Unit) {
     val l = look
     val scope = rememberCoroutineScope()
-    var left by remember(receipt) { mutableIntStateOf(5) }
+    // Staff can turn this off or change the seconds from the dashboard, without an app update.
+    if (Api.config?.optBoolean("undo", true) == false) return
+    val secs = (Api.config?.optInt("undoSeconds", 5) ?: 5).takeIf { it > 0 }?.coerceAtMost(15) ?: 5
+    var left by remember(receipt) { mutableIntStateOf(secs) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(receipt) { while (left > 0) { delay(1000); left-- } }
     if (left <= 0) return
@@ -53,7 +56,7 @@ fun UndoBar(receipt: String, onUndone: () -> Unit) {
         Btn(t("تراجع", "Undo"), { scope.launch { busy = true; try { Api.unsend(receipt); onUndone() } catch (_: Fail) { busy = false } } }, enabled = !busy, small = true)
         Column(Modifier.weight(1f)) {
             Text(t("عندك $left ثواني تلغي الرسالة", "$left seconds to take it back"), style = fine)
-            LinearProgressIndicator(progress = { left / 5f }, color = l.btn, trackColor = l.edge, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
+            LinearProgressIndicator(progress = { left / secs.toFloat() }, color = l.btn, trackColor = l.edge, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
         }
     }
 }
@@ -158,6 +161,7 @@ fun RandomAsk(onOpen: (String) -> Unit) {
 /** Settings: which look the story picture has, with a small preview of each. */
 @Composable
 fun StoryLookPicker(me: Me) {
+    if (!Api.on("storyTemplates")) return
     val l = look
     val context = LocalContext.current
     var on by remember { mutableStateOf(StoryLook.current) }

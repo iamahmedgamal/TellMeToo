@@ -113,7 +113,9 @@ export async function shrink(file, kind) {
 }
 // The public settings, asked once per visit: staff can set the question of the day and pause picture uploads.
 let cfg;
-export const config = () => cfg ||= api('GET', '/config').then(c => { setRule(c.handle); return c; }, e => { cfg = undefined; throw e; });
+// The last /config seen, for code that can't wait for it (a missing key means on).
+export let lastConfig = null;
+export const config = () => cfg ||= api('GET', '/config').then(c => { setRule(c.handle); lastConfig = c; return c; }, e => { cfg = undefined; throw e; });
 export function useConfig() { const [c, setC] = useState(null); useEffect(() => { config().then(setC, () => {}); }, []); return c; }
 export async function uploadPic(kind, file) {
   const blob = await shrink(file, kind);

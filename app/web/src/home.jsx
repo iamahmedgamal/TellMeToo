@@ -10,6 +10,7 @@ import { today } from './daily.mjs';
 const ask = me => me.prompt || T('قولّي اللي في بالك بصراحة', 'Tell me what you really think');
 
 export function Home({ me, setMe }) {
+  const cfg = useConfig();
   const [box, setBox] = useState('inbox'), [list, setList] = useState(), [error, setError] = useState(''), [open, setOpen] = useState(), [note, setNote] = useState(''), [edit, setEdit] = useState(false), [selfAsk, setSelfAsk] = useState(false), [who, setWho] = useState(''), [old, setOld] = useState(false);
   async function load(more) {
     setError('');
@@ -30,7 +31,7 @@ export function Home({ me, setMe }) {
         {me.streak > 0 && <span className="streak" title={T('أيام ورا بعض رديت فيها', 'Days in a row you answered')}><Glyph d="flame" size={18} filled />{T(me.streak === 1 ? 'يوم واحد' : `${me.streak} أيام ورا بعض`, me.streak === 1 ? '1 day' : `${me.streak} days in a row`)}</span>}</div>
       <p className="url" dir="ltr">{link(me.handle)}</p>
       <p className="counts">{me.followers === 0 ? T('لسه محدش بيتابعك', 'No followers yet') : T(me.followers === 1 ? 'شخص واحد بيتابعك' : `${me.followers.toLocaleString('en')} بيتابعوك`, me.followers === 1 ? '1 follower' : `${me.followers.toLocaleString('en')} followers`)}{T('، ', ', ')}<A to="/following" className="btn small line">{T('اللي بتتابعهم', 'People you follow')}</A></p>
-      {useConfig()?.question && <Daily me={me} setMe={setMe} onNote={setNote} />}
+      {cfg?.question && <Daily me={me} setMe={setMe} onNote={setNote} />}
       {me.paused && <p className="strong">{T('الاستقبال متوقف. شغّله من الإعدادات.', 'You’ve paused messages. Turn them back on in settings.')}</p>}
       <div className="actions"><button className="btn" onClick={story}><Glyph d="story" size={20} />{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
     </header>
@@ -39,7 +40,7 @@ export function Home({ me, setMe }) {
       <PromptLinks me={me} />
       <WeekCard me={me} setMe={setMe} />
       <Questions setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />
-      <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2><button className="btn small" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button></div>
+      <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2>{cfg?.selfAsk !== false && <button className="btn small" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button>}</div>
       <div className="chips" role="tablist">{[['inbox', T('الكل', 'All')], ['starred', T('بنجمة', 'Starred') + (list?.starred ? ` ${list.starred}` : '')], ['filtered', T('المتفلتر', 'Filtered') + (list?.filtered ? ` ${list.filtered}` : '')]].map(([k, l]) =>
         <button key={k} role="tab" aria-selected={box === k} className={box === k ? 'chip on' : 'chip'} onClick={() => setBox(k)}>{l}</button>)}</div>
       <div className="filters">{[['', T('من الكل', 'Everyone')], ['anon', T('مجهول', 'Anonymous')], ['named', T('بأسماء', 'With names')]].map(([k, l]) =>
@@ -68,9 +69,9 @@ function Question({ me, onClose, onSave }) {
   const allowed = g => !c?.themes || c.themes.includes(g.theme);
   return <Sheet title={T('السؤال اللي الناس هتشوفه', 'The question people will see')} onClose={onClose}><form className="fields" onSubmit={e => { e.preventDefault(); api('PATCH', '/me', { prompt: text, ...(theme !== me.theme ? { theme } : {}) }).then(onSave, x => setError(why(x))); }}>
     <textarea aria-label={T('السؤال', 'Question')} rows={2} maxLength={100} dir="auto" value={text} onChange={e => setText(e.target.value.replace(/\n/g, ' '))} />
-    <h3 className="games-title">{T('أو اختار كارت جاهز', 'Or pick a ready card')}</h3>
+    {c?.cards !== false && <><h3 className="games-title">{T('أو اختار كارت جاهز', 'Or pick a ready card')}</h3>
     <div className="games">{GAMES.filter(allowed).map(g => { const q = T(...g.ask); return <button type="button" key={g.id} className={'game t-' + g.theme + (text === q ? ' on' : '')} aria-pressed={text === q} onClick={() => { setText(q); setTheme(g.theme); }}>
-      <span className="game-name">{T(g.ar, g.en)}</span><span className="game-q" dir="auto">{q}</span></button>; })}</div>
+      <span className="game-name">{T(g.ar, g.en)}</span><span className="game-q" dir="auto">{q}</span></button>; })}</div></>}
     {theme !== me.theme && <p className="fine">{T('الكارت ده هيغيّر لون صفحتك كمان.', 'This card changes your page colour too.')}</p>}
     {error && <Err>{error}</Err>}<button className="btn wide">{T('احفظ السؤال', 'Save question')}</button></form></Sheet>;
 }

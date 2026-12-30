@@ -88,10 +88,12 @@ export function SentLinks() {
 }
 
 // For five seconds after sending, the message can be taken back as if it was never sent.
+// Staff can turn this off or change the seconds from the dashboard; until they do, it is on for 5 seconds.
 function Undo({ sent, onUndo }) {
-  const [left, setLeft] = useState(Math.max(0, 5 - Math.floor((Date.now() - sent.at) / 1000))), [busy, setBusy] = useState(false);
+  const c = useConfig(), secs = c?.undo === false ? 0 : Math.max(1, Math.min(15, c?.undoSeconds || 5));
+  const [left, setLeft] = useState(Math.max(0, secs - Math.floor((Date.now() - sent.at) / 1000))), [busy, setBusy] = useState(false);
   useEffect(() => { if (left <= 0) return; const t = setTimeout(() => setLeft(left - 1), 1000); return () => clearTimeout(t); }, [left]);
-  if (left <= 0) return null;
+  if (left <= 0 || !secs) return null;
   const undo = async () => { setBusy(true); try { await api('DELETE', '/r/' + sent.id, {}); forgetSent(sent.id); onUndo(); } catch { setBusy(false); } };
   return <div className="undo" role="status"><button className="btn" disabled={busy} onClick={undo}>{T('تراجع', 'Undo')}</button><span className="undo-bar" style={{ '--t': left + 's' }} aria-hidden="true" /><span className="fine">{T(`عندك ${left} ثواني`, `${left}s left`)}</span></div>;
 }

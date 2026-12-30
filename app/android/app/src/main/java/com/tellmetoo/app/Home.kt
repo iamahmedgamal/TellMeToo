@@ -193,7 +193,7 @@ private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: 
                 })
                 Btn(t("شارك اللينك", "Share link"), { shareText(context, "${me.ask}\nhttps://${me.link}") }, line = true)
             }
-            Btn(t("اسأل نفسك", "Ask yourself"), onAsk, small = true, line = true, icon = ASK, modifier = Modifier.padding(top = 10.dp))
+            if (Api.on("selfAsk")) Btn(t("اسأل نفسك", "Ask yourself"), onAsk, small = true, line = true, icon = ASK, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -350,8 +350,8 @@ private fun QuestionSheet(me: Me, onClose: () -> Unit, onSave: (Me) -> Unit) {
     Sheet(onClose) {
         Text(t("السؤال اللي الناس هتشوفه", "The question people will see"), style = big.copy(fontSize = 28.sp), modifier = Modifier.padding(bottom = 12.dp))
         Field(text, { text = it.replace("\n", " ").take(100) }, lines = 2)
-        Text(t("أو اختار كارت جاهز", "Or pick a ready card"), style = strong, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-        GAMES.filter { allowed == null || it.theme in allowed }.chunked(2).forEach { pair ->
+        if (Api.on("cards")) Text(t("أو اختار كارت جاهز", "Or pick a ready card"), style = strong, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        if (Api.on("cards")) GAMES.filter { allowed == null || it.theme in allowed }.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 pair.forEach { g -> GameCard(g, text == t(g.ask.first, g.ask.second), Modifier.weight(1f)) { text = t(g.ask.first, g.ask.second); theme = g.theme } }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))

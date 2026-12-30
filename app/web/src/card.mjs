@@ -1,11 +1,11 @@
 // Draws the picture people post to a story. Same poster as the page itself.
 import { WORD, BUBBLE, CORNER, QMARK, QDOT, QW } from './brand.mjs';
-import { T } from './lib.mjs';
+import { T, lastConfig } from './lib.mjs';
 export const COLORS = { yellow: '#FFC815', red: '#FF6B4A', green: '#2DBE7E', blue: '#7DB2FF', pink: '#FF9DC5' };
 const W = 1080, H = 1920;
 // Story looks: the page's own poster, a night one, and a white page with a coloured frame.
 export const LOOKS = ['poster', 'night', 'frame'];
-export const storyLook = () => LOOKS.includes(localStorage.getItem('story')) ? localStorage.getItem('story') : 'poster';
+export const storyLook = () => lastConfig?.storyTemplates === false ? 'poster' : LOOKS.includes(localStorage.getItem('story')) ? localStorage.getItem('story') : 'poster';
 export const setStoryLook = v => localStorage.setItem('story', v);
 const palette = (look, c) => look === 'night' ? { bg: '#000', ink: c, paper: c, text: '#000', mark: c, markQ: '#000' }
   : look === 'frame' ? { bg: '#fff', ink: '#000', paper: c, text: '#000', mark: '#000', markQ: c, frame: c }

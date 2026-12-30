@@ -1,0 +1,27 @@
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { start, browser, secret } from './harness.mjs';
+
+// Phones get an empty knock through Firebase Cloud Messaging; a token Google no longer knows is dropped.
+let mf, db, idToken;
+before(async () => {
+  const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const der = Buffer.from(await crypto.subtle.exportKey('pkcs8', pair.privateKey)).toString('base64');
+  const FCM_KEY = JSON.stringify({ project_id: 'p', client_email: 'x@p.iam.gserviceaccount.com', private_key: `-----BEGIN PRIVATE KEY-----\n${der.match(/.{1,64}/g).join('\n')}\n-----END PRIVATE KEY-----\n` });
+  ({ mf, db, idToken } = await start({ vars: { FCM_KEY } }));
+});
+after(() => mf.dispose());
+
+test('a phone token is kept, knocked on for a new message, and dropped once Google says it is gone', async () => {
+  const me = browser(mf, '10.9.0.1');
+  assert.equal((await me('POST', '/api/signup', { idToken: await idToken('g-phone'), handle: 'phone_a', name: 'Phone', birthYear: 1990, terms: true })).status, 200);
+  assert.equal((await me('POST', '/api/push', { fcm: 'short' })).status, 400);
+  assert.equal((await me('POST', '/api/push', { fcm: 'gone-' + 'a'.repeat(40) })).status, 200);
+  assert.equal((await db.prepare("SELECT count(*) n FROM push WHERE endpoint LIKE 'fcm:%'").first()).n, 1);
+  const anon = browser(mf, '10.9.1.1');
+  assert.equal((await anon('POST', '/api/p/phone_a', { text: 'أهلا', receipt: secret() })).status, 200);
+  for (let i = 0; i < 40 && (await db.prepare("SELECT count(*) n FROM push WHERE endpoint LIKE 'fcm:%'").first()).n; i++) await new Promise(r => setTimeout(r, 100));
+  assert.equal((await db.prepare("SELECT count(*) n FROM push WHERE endpoint LIKE 'fcm:%'").first()).n, 0);
+  assert.equal((await me('POST', '/api/push', { fcm: 'b'.repeat(40) })).status, 200);
+  assert.equal((await me('DELETE', '/api/push', { fcm: 'b'.repeat(40) })).status, 200);
+});

@@ -1,7 +1,7 @@
 import { createFirebaseVerifier } from './firebase-id-token.mjs';
 import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
-import { notify, validEndpoint } from './push.mjs';
+import { notify, validEndpoint, validPhone } from './push.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
 import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
@@ -592,6 +592,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         await this.env.DB.batch([this.q('DELETE FROM sessions WHERE hash=?', await this.keys.hash('session', token)), this.q('DELETE FROM push WHERE uid=? AND endpoint=?', u.id, String(b.endpoint || ''))]);
         this.setCookies.push(cookie('tmt_s', '', 0, this.secure)); return { ok: true };
       }
+      if (m === 'POST' && p === '/push' && b.fcm !== undefined) { need(validPhone(b.fcm), 400, 'bad_value'); await this.q('INSERT INTO push VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET uid=excluded.uid,created=excluded.created', 'fcm:' + b.fcm, u.id, now()).run(); return { ok: true }; }
+      if (m === 'DELETE' && p === '/push' && b.fcm !== undefined) { await this.q('DELETE FROM push WHERE uid=? AND endpoint=?', u.id, 'fcm:' + String(b.fcm)).run(); return { ok: true }; }
       if (m === 'POST' && p === '/push') { need(validEndpoint(b.endpoint), 400, 'bad_value'); await this.q('INSERT INTO push VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET uid=excluded.uid,created=excluded.created', b.endpoint, u.id, now()).run(); return { ok: true }; }
       if (m === 'DELETE' && p === '/push') { await this.q('DELETE FROM push WHERE uid=? AND endpoint=?', u.id, String(b.endpoint || '')).run(); return { ok: true }; }
       if ((x = p.match(/^\/follow\/([\w.]+)$/)) && (m === 'POST' || m === 'DELETE')) return this.follow(u, x[1], m === 'POST');

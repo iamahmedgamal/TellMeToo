@@ -25,12 +25,14 @@ import com.google.android.play.core.ktx.requestReview
 object AppLock {
     private const val AWAY = 60_000L
     var on: Boolean
-        get() = Api.store.getBoolean("lock", false)
+        get() = Api.store.getBoolean("lock", false) && Api.on("appLock")
         set(v) { Api.store.edit().putBoolean("lock", v).apply(); if (!v) locked = false }
     var locked by mutableStateOf(false)
     private var left = 0L
     fun start() { if (on) locked = true }
     fun away() { left = SystemClock.elapsedRealtime() }
+    // Staff can switch the lock off for everyone: a locked app then just opens.
+    val shown get() = Api.on("appLock")
     fun back() { if (on && left > 0 && SystemClock.elapsedRealtime() - left > AWAY) locked = true }
     fun can(context: Context) = BiometricManager.from(context).canAuthenticate(BIOMETRIC_WEAK or DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
     fun ask(activity: FragmentActivity, done: (Boolean) -> Unit) {
@@ -61,7 +63,7 @@ object Rating {
     suspend fun maybe(activity: FragmentActivity, me: Me) {
         val s = Api.store
         val first = s.getLong("firstOpen", 0L).takeIf { it > 0 } ?: System.currentTimeMillis().also { s.edit().putLong("firstOpen", it).apply() }
-        if (s.getBoolean("rated", false) || me.answers < 3 || System.currentTimeMillis() - first < 7 * 86_400_000L) return
+        if (!Api.on("ratePrompt") || s.getBoolean("rated", false) || me.answers < 3 || System.currentTimeMillis() - first < 7 * 86_400_000L) return
         s.edit().putBoolean("rated", true).apply()
         runCatching { val m = ReviewManagerFactory.create(activity); m.launchReview(activity, m.requestReview()) }
     }

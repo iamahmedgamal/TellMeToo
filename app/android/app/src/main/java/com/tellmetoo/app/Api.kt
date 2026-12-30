@@ -247,5 +247,5 @@ object Api {
     suspend fun weekSeen() { call("POST", "/week/seen", JSONObject()) }
     suspend fun visitors() = call("GET", "/visitors")
     suspend fun crash(title: String, stack: String) { runCatching { call("POST", "/crash", JSONObject().put("app", "android").put("version", BuildConfig.VERSION_CODE).put("title", title.take(200)).put("stack", stack.take(8000)).put("os", "Android ${android.os.Build.VERSION.RELEASE}").put("device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}".take(60))) } }
-    suspend fun logout() { runCatching { call("POST", "/logout") }; token = null }
+    suspend fun logout() { runCatching { call("POST", "/logout", JSONObject().apply { Phone.endpoint?.let { put("endpoint", it) } }) }; store.edit().remove("fcm").apply(); token = null }
 }

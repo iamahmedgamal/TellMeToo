@@ -100,7 +100,7 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
                 }
             }
         }
-        Part { BirthdayPicker(me) { save(it) } }
+        if (Api.on("birthdays")) Part { BirthdayPicker(me) { save(it) } }
 
         Group(t("الخصوصية والأمان", "Privacy and safety"))
         Part(first = true) {
@@ -113,12 +113,12 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
             }
             Text(if (me.namedOnly) t("اللي عايز يكتبلك لازم يدخل بحسابه، واسمه هيظهر عندك.", "People have to sign in to write to you, and you’ll see who they are.") else t("كل واحد بيختار يظهر اسمه أو يفضل مجهول.", "Each person chooses to show their name or stay anonymous."), style = fine, color = l.soft)
         }
-        Part {
+        if (Api.on("hiddenWords")) Part {
             Field(words, { words = it }, label = t("كلمات مش عايز تشوفها", "Words you don’t want to see"), lines = 3)
             Text(t("أي رسالة فيها كلمة منهم هتروح للمتفلتر. كلمة في كل سطر.", "Messages containing any of these go to Filtered. One word per line."), style = fine, color = l.soft, modifier = Modifier.padding(top = 6.dp))
             Btn(t("احفظ الكلمات", "Save words"), { save("hiddenWords" to words.split('\n', ',', '،').map { it.trim() }.filter { it.isNotEmpty() }) }, modifier = Modifier.padding(top = 10.dp))
         }
-        if (AppLock.can(context)) Part {
+        if (AppLock.shown && AppLock.can(context)) Part {
             var locked by remember { mutableStateOf(AppLock.on) }
             Toggle(t("اقفل التطبيق بالبصمة", "Lock the app with your fingerprint"), locked) { v ->
                 val a = context as? androidx.fragment.app.FragmentActivity
@@ -165,7 +165,7 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
                 }
             }
         }
-        Part { StoryLookPicker(me) }
+        if (Api.on("storyTemplates")) Part { StoryLookPicker(me) }
 
         Group(t("المساعدة وعن التطبيق", "Help and about"))
         if (Api.on("support")) Row_(t("كلّم فريق TellMeToo", "Talk to the TellMeToo team") + if (me.support > 0) " (${me.support})" else "", onSupport)
