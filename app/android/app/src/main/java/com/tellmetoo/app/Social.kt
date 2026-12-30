@@ -375,7 +375,7 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
 private fun Stat(n: Int, label: String, onClick: (() -> Unit)? = null) {
     Column(Modifier.then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier).padding(vertical = 4.dp, horizontal = 2.dp)) {
         Text(num(n.toLong()), style = big.copy(fontSize = 26.sp, lineHeight = 30.sp))
-        Text(label, style = fine)
+        Text(if (onClick != null) "$label ›" else label, style = if (onClick != null) fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else fine)
     }
 }
 

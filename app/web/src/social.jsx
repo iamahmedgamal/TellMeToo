@@ -184,7 +184,7 @@ export function Profile({ me, setMe }) {
       {me.bio && <p dir="auto" className="bio">{me.bio}</p>}
       <Badges list={me.badges} />
       <dl className="stats">
-        {on(c, 'follows') && <><div><dt>{T('متابع', 'followers')}</dt><dd>{n(me.followers)}</dd></div><div><dt><A to="/following" className="btn small line">{T('بتتابعهم', 'following')}</A></dt><dd>{n(me.following)}</dd></div></>}
+        {on(c, 'follows') && <><div><dt>{T('متابع', 'followers')}</dt><dd>{n(me.followers)}</dd></div><div className="stat-link"><A to="/following"><dt>{T('بتتابعهم', 'following')}</dt><dd>{n(me.following)}</dd></A></div></>}
         <div><dt>{T('رد منشور', 'answers')}</dt><dd>{n(me.answers)}</dd></div>{on(c, 'likes') && <div><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></div>}
       </dl>
       <div className="actions"><button className="btn" onClick={() => setEdit(true)}>{T('عدّل البروفايل', 'Edit profile')}</button>

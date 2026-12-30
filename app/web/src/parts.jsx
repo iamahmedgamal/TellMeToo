@@ -6,7 +6,7 @@ const Q = () => <><path d={QMARK} fill="none" stroke="#FFC815" strokeWidth={QW} 
 export const Mark = ({ size = 32 }) => <svg className="mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true"><path d={BUBBLE} /><path d={CORNER} fill="#fff" /><Q /></svg>;
 export const Logo = ({ height = 30 }) => <svg className="logo" height={height} width={height * (WORD_WIDTH + 104) / 100} viewBox={`0 0 ${WORD_WIDTH + 104} 100`} role="img" aria-label="TellMeToo"><path d={BUBBLE} /><path d={CORNER} fill="#fff" /><Q /><path d={WORD} transform="translate(100 4)" /></svg>;
 export const A = ({ to, children, ...p }) => <a href={to} onClick={e => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); go(to); }} {...p}>{children}</a>;
-export function LangSwitch() { const l = useLang(); return <button className="btn small line" lang={l === 'ar' ? 'en' : 'ar'} onClick={() => setLang(l === 'ar' ? 'en' : 'ar')}>{l === 'ar' ? 'English' : 'عربي'}</button>; }
+export function LangSwitch({ row }) { const l = useLang(); return <button className={row ? 'row-link' : 'btn small line'} lang={l === 'ar' ? 'en' : 'ar'} onClick={() => setLang(l === 'ar' ? 'en' : 'ar')}>{l === 'ar' ? 'English' : 'عربي'}</button>; }
 export const Err = ({ children }) => <p className="err" role="alert">{children}</p>;
 
 export function Sheet({ title, onClose, children }) {

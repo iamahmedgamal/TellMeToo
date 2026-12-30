@@ -214,7 +214,7 @@ private fun Part(first: Boolean = false, content: @Composable ColumnScope.() -> 
 private fun Row_(label: String, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(role = Role.Button, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = strong, modifier = Modifier.weight(1f))
-        Text(if (Lang.ar) "‹" else "›", style = strong.copy(fontSize = 24.sp), color = look.soft)
+        Text("›", style = strong.copy(fontSize = 24.sp), color = look.soft)
     }
     HorizontalDivider(color = look.rule, thickness = 1.dp)
 }
