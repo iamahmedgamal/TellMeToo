@@ -181,9 +181,9 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
         if (a.reply.isNotEmpty()) Text(a.reply, style = bodyStyle.copy(fontSize = 18.sp, lineHeight = 28.sp), modifier = Modifier.padding(top = 10.dp))
         a.voice?.let { VoicePlayer(it, a.secs) }
         a.pic?.let { ReplyPic(it, t("صورة رد بيها ${a.who.name}", "A picture ${a.who.name} replied with"), Modifier.padding(top = 10.dp)) }
-        Row(Modifier.padding(top = 8.dp)) { ReactionsBar(a, onChange) }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             LikeButton(a, onChange)
+            Box(Modifier.padding(start = 4.dp)) { ReactionsBar(a, onChange) }
             if (!showWho) Text(ago(a.at), style = fine, color = l.soft, modifier = Modifier.padding(start = 6.dp))
             Spacer(Modifier.weight(1f))
             if (mine && !pinned && onPin != null) IconBtn(t("ثبّته فوق صفحتك", "Pin to the top of your page"), { scope.launch { runCatching { Api.pin(a.id, true); onPin() } } }) { Glyph(PIN, 21.dp, l.ink) }
