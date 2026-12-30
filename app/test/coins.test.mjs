@@ -51,6 +51,6 @@ test('a boost can be stopped once, with or without its coins back', async () => 
 test('coins and prices are for owners only', async () => {
   await desk('POST', '/team', { email: 'sara@example.com', name: 'سارة', can: ['numbers', 'people', 'content', 'safety', 'support', 'notices', 'app'] });
   const sara = await as('sara', { email: 'sara@example.com', email_verified: true });
-  for (const [m, p, b] of [['GET', '/coins'], ['GET', '/coins/moves'], ['GET', `/users/${id.mona}/coins`], ['POST', `/users/${id.mona}/coins`, { delta: 5 }], ['POST', '/boosts/1/stop', { refund: true }], ['PATCH', '/settings', { gifts: true }], ['PATCH', '/settings', { boostHour: 1 }]]) assert.equal((await sara(m, p, b)).status, 403, p);
+  for (const [m, p, b] of [['GET', '/coins'], ['GET', '/coins/moves'], ['GET', `/users/${id.mona}/coins`], ['POST', `/users/${id.mona}/coins`, { delta: 5 }], ['POST', '/boosts/1/stop', { refund: true }], ['PATCH', '/settings', { gifts: true }], ['PATCH', '/settings', { boostHour: 1 }], ['PATCH', '/settings', { ads: true }], ['PATCH', '/settings', { plusSale: true }], ['PATCH', '/settings', { adBanner: 'ca-app-pub-1111111111111111/2222222222' }], ['PATCH', '/settings', { adRewarded: 'ca-app-pub-1111111111111111/2222222222' }]]) assert.equal((await sara(m, p, b)).status, 403, p);
   assert.equal((await sara('PATCH', '/settings', { birthdays: true })).status, 200);
 });

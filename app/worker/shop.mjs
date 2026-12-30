@@ -5,8 +5,8 @@ const now = () => Math.floor(Date.now() / 1000), DAY = 86400, SPAN = 30, PAGE = 
 const KINDS = ['rose', 'coffee', 'star', 'crown'];
 // A coin pack is only the product's name in Google Play and the coins it gives: its price in money lives in Google Play.
 export const SHOP = { giftItems: [{ kind: 'rose', coins: 5 }, { kind: 'coffee', coins: 10 }, { kind: 'star', coins: 20 }, { kind: 'crown', coins: 50 }], boostHour: 10, boostMaxHours: 24, coinPacks: [] };
-// Only an owner touches anything to do with money.
-export const MONEY = ['gifts', 'boosts', ...Object.keys(SHOP)];
+// Only an owner touches anything to do with money, the ad codes above all: whoever sets them is who Google pays.
+export const MONEY = ['gifts', 'boosts', 'ads', 'plusSale', 'adBanner', 'adRewarded', ...Object.keys(SHOP)];
 
 const whole = (v, low, high) => Number.isInteger(v) && v >= low && v <= high;
 const LISTS = {
