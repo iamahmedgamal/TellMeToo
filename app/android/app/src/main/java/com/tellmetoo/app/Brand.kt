@@ -145,12 +145,12 @@ fun Btn(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabl
     }
 }
 
+/** Going somewhere else, or closing: still a button you can see the edges of, never bare underlined words. */
 @Composable
 fun Link(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    Text(
-        label, style = bodyStyle.copy(textDecoration = TextDecoration.Underline, fontWeight = if (look.dark) FontWeight.SemiBold else null), color = if (color == Color.Unspecified) look.link else color,
-        modifier = modifier.heightIn(min = 44.dp).clickable(role = Role.Button, onClick = onClick).wrapContentHeight(Alignment.CenterVertically),
-    )
+    CompositionLocalProvider(LocalContentColor provides if (color == Color.Unspecified) look.ink else color) {
+        Btn(label, onClick, modifier, line = true, small = true)
+    }
 }
 
 @Composable

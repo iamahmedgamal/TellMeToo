@@ -597,7 +597,7 @@ fun Visitors(me: Me) {
                 Column { Text(num(n.toLong()), style = big.copy(fontSize = 26.sp, lineHeight = 28.sp)); Text(label, style = fine, color = l.soft) }
             }
         }
-        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (days.any { it > 0 }) Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             days.forEach { n -> Box(Modifier.weight(1f).height((4 + 44f * n / top).dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(l.c)) }
         }
         Text(t("مفيش حد بيعرف إنه اتعد، ولا إنت بتعرف مين.", "Nobody knows they were counted, and you don’t see who."), style = fine, color = l.soft, modifier = Modifier.padding(top = 6.dp))
