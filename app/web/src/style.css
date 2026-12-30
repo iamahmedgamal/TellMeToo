@@ -55,7 +55,7 @@ textarea { resize: vertical; display: block; }
 .answers article { border-top: 2px solid var(--rule); padding: 1rem 0 1.4rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .answers h2 { margin-bottom: .8rem; }
 .reply { font-weight: 600; font-size: 1.15rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.foot { display: flex; align-items: center; gap: 1.4rem; padding: 1rem 1.4rem calc(1rem + env(safe-area-inset-bottom)); font-size: .9rem; }
+.foot { display: flex; align-items: center; gap: .7rem 1rem; flex-wrap: wrap; padding: 1rem 1.4rem calc(1rem + env(safe-area-inset-bottom)); font-size: .9rem; }
 .foot > :first-child { margin-inline-end: auto; }
 .landing .foot > :first-child { margin-inline-end: 0; }
 .landing > .top { padding: 1.1rem 1.4rem 0; }
