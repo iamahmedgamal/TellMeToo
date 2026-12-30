@@ -36,8 +36,9 @@ object Ads {
 
     fun wanted(me: Me) = Api.opened("ads") && !me.plus
     private fun unit(key: String) = Api.config?.optString(key).orEmpty()
-    val banner get() = unit("adBanner")
-    val rewarded get() = unit("adRewarded")
+    // Test builds always show Google's sample ads: tapping our own real ads would get the account banned.
+    val banner get() = if (BuildConfig.DEBUG) "ca-app-pub-3940256099942544/9214589741" else unit("adBanner")
+    val rewarded get() = if (BuildConfig.DEBUG) "ca-app-pub-3940256099942544/5224354917" else unit("adRewarded")
 
     /** Asks where the law requires it, then starts the library. Only ever called when an ad is about to show. */
     fun start(activity: Activity) {

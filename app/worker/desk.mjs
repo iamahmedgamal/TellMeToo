@@ -21,7 +21,7 @@ const now = () => Math.floor(Date.now() / 1000);
 const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, question: null, blockWords: [], filterWords: [],
   explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500, voice: true, voiceSeconds: 30, polls: true, support: true, crashes: true, gifts: false, boosts: false, photoCheck: true, handleMin: 5, handleMax: 20, reservedNames: [], updateText: null,
   // Money: both stay closed until the accounts behind them exist. The ad units are Google's public test ones.
-  ads: false, adBanner: 'ca-app-pub-3940256099942544/9214589741', adRewarded: 'ca-app-pub-3940256099942544/5224354917', plusSale: false,
+  ads: false, adBanner: 'ca-app-pub-5861917371724466/9428658528', adRewarded: 'ca-app-pub-5861917371724466/8768458175', plusSale: false,
   randomAsk: true, promptLinks: true, storyTemplates: true, birthdays: true, ...shop.SHOP,
   // How long a sender can take a message back from the page that says it was sent. The owner's push waits for the same time.
   undo: true, undoSeconds: 5, hiddenWords: true, selfAsk: true, cards: true, weekly: true, instagram: true,

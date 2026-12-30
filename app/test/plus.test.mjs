@@ -36,7 +36,7 @@ test('a confirmed purchase gives Plus to one account only', async () => {
 
 test('ads and selling start closed, with test ad units, and no ad can mend a day while they are', async () => {
   const c = (await (await member('adless', '10.8.0.3'))('GET', '/api/config')).data;
-  assert.equal(c.ads, false); assert.equal(c.plusSale, false); assert.match(c.adBanner, /^ca-app-pub-3940256099942544\//);
+  assert.equal(c.ads, false); assert.equal(c.plusSale, false); assert.match(c.adBanner, /^ca-app-pub-5861917371724466\//);
   const d = await member('streaker', '10.8.0.4');
   assert.equal((await d('POST', '/api/streak/restore', {})).data.error, 'feature_off');
 });
