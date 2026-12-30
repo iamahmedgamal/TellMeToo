@@ -110,7 +110,7 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
                     Tab.Profile -> ProfileTab(me, setMe, open, onSettings, onFollowing, onBell = bell)
                 }
             }
-            if (activity) ActivityScreen(me, setMe, onAnswer = { answer = it }, onBack = { activity = false })
+            if (activity) ActivityScreen(me, setMe, onAnswer = { answer = it }, onInbox = { activity = false; tab = Tab.Messages }, onBack = { activity = false })
             people.lastOrNull()?.let { h -> key(h, people.size) { Box(Modifier.fillMaxSize().background(l.page)) { PersonScreen(h, me, open, onBack = { people = people.dropLast(1) }) } } }
             answer?.let { id -> key(id) { AnswerScreen(id, open, onBack = { answer = null }) } }
         }

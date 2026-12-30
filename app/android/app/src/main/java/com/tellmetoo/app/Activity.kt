@@ -46,6 +46,7 @@ val BELL = icon("M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2.2H4.4zM10 21h4")
 val SHARE = icon("M12 14.5V3.8M7.8 7.8 12 3.6l4.2 4.2M5 12.5v8h14v-8")
 val PIN = icon("M9.2 3.5h5.6l-.9 5.6 3.6 3.9H6.5l3.6-3.9zM12 13v7.5")
 private val FOLLOWER = icon("M12 3.5a4 4 0 1 1 0 8a4 4 0 0 1 0-8zM4.5 20.5c0-4.2 3.4-6.5 7.5-6.5s7.5 2.3 7.5 6.5z")
+private val NOTE = icon("M3 5.5h18v13H3zM3.5 6l8.5 7 8.5-7")
 private val LOVE = icon("M12 20.3s-7.6-4.7-9.4-9.4C1.4 7.7 3.5 4.4 6.9 4.4c2.1 0 3.7 1.2 5.1 3.1 1.4-1.9 3-3.1 5.1-3.1 3.4 0 5.5 3.3 4.3 6.5-1.8 4.7-9.4 9.4-9.4 9.4z")
 
 /** Opened from a shared link: tellmetoo.pages.dev/a/123 lands on that answer. */
@@ -194,7 +195,7 @@ fun AnswerMenu(a: Answer, mine: Boolean, pinned: Boolean, onOpen: ((Long) -> Uni
 // --- Activity: what happened around your answers. Counts only, like followers. ---
 
 @Composable
-fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onBack: () -> Unit) {
+fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onInbox: () -> Unit = {}, onBack: () -> Unit) {
     val l = look
     var list by remember { mutableStateOf<List<Happening>?>(null) }
     var error by remember { mutableStateOf("") }
@@ -220,17 +221,18 @@ fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onBack
             if (error.isNotEmpty()) Column(Modifier.padding(horizontal = 22.dp)) { Err(error) }
             if (list == null && error.isEmpty()) Ghosts(2)
             if (list?.isEmpty() == true) Empty("activity", t("لسه مفيش جديد.", "Nothing new yet."),
-                t("لما حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.", "When someone likes your answers or follows you, it shows here. Nobody sees who liked or who follows."))
+                t("لما توصلك رسالة، أو حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.", "New messages, likes on your answers and new followers show here. Nobody sees who liked or who follows."))
         }
         items(list.orEmpty(), key = { it.kind + it.at + (it.id ?: 0) }) { h ->
             HorizontalDivider(color = l.rule, thickness = 1.dp)
-            val line = if (h.kind == "follow") (if (h.n == 1) t("حد جديد بدأ يتابعك", "Someone new followed you") else t("${num(h.n.toLong())} ناس جداد بدأوا يتابعوك", "${num(h.n.toLong())} new people followed you"))
+            val line = if (h.kind == "message") (if (h.n == 1) t("وصلتك رسالة جديدة", "You got a new message") else t("وصلك ${num(h.n.toLong())} رسايل جديدة", "You got ${num(h.n.toLong())} new messages"))
+                else if (h.kind == "follow") (if (h.n == 1) t("حد جديد بدأ يتابعك", "Someone new followed you") else t("${num(h.n.toLong())} ناس جداد بدأوا يتابعوك", "${num(h.n.toLong())} new people followed you"))
                 else (if (h.n == 1) t("حد عمل لايك على ردك", "Someone liked your answer") else t("${num(h.n.toLong())} عملوا لايك على ردك", "${num(h.n.toLong())} people liked your answer"))
             Row(Modifier.fillMaxWidth().animateItem().background(if (h.new) Brush.horizontalGradient(listOf(l.c.copy(alpha = .28f), Color.Transparent)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
-                .then(if (h.id != null) Modifier.clickable(role = Role.Button) { onAnswer(h.id) } else Modifier).padding(horizontal = 22.dp, vertical = 14.dp),
+                .then(if (h.kind == "message") Modifier.clickable(role = Role.Button) { onInbox() } else if (h.id != null) Modifier.clickable(role = Role.Button) { onAnswer(h.id) } else Modifier).padding(horizontal = 22.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(40.dp).clip(PaperShape(14.dp)).background(if (h.kind == "follow") l.c else COLORS.getValue("pink")).border(2.dp, Color.Black, PaperShape(14.dp)), contentAlignment = Alignment.Center) {
-                    Glyph(if (h.kind == "follow") FOLLOWER else LOVE, 20.dp, Color.Black, filled = true)
+                Box(Modifier.size(40.dp).clip(PaperShape(14.dp)).background(when (h.kind) { "follow" -> l.c; "message" -> Yellow; else -> COLORS.getValue("pink") }).border(2.dp, Color.Black, PaperShape(14.dp)), contentAlignment = Alignment.Center) {
+                    if (h.kind == "message") Glyph(NOTE, 20.dp, Color.Black) else Glyph(if (h.kind == "follow") FOLLOWER else LOVE, 20.dp, Color.Black, filled = true)
                 }
                 Column(Modifier.weight(1f)) {
                     Text(line, style = strong)

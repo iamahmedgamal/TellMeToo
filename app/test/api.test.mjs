@@ -293,9 +293,10 @@ test('activity, one answer on its own page, reports on answers, pin and unpublis
   assert.ok(Array.isArray((await fan.call('GET', '/api/feed')).data.people));
   await fan.call('POST', '/api/follow/actpage', {}); await fan.call('POST', `/api/answers/${a}/like`, {});
   await owner.call('POST', `/api/answers/${a}/like`, {}); // the owner's own like is not news
-  assert.equal((await owner.call('GET', '/api/me')).data.activity, 2);
+  // the two new messages count too, as one line with a number and no sender
+  assert.equal((await owner.call('GET', '/api/me')).data.activity, 4);
   const act = (await owner.call('GET', '/api/activity')).data.items;
-  assert.deepEqual(act.map(i => [i.kind, i.n]).sort(), [['follow', 1], ['like', 1]]);
+  assert.deepEqual(act.map(i => [i.kind, i.n]).sort(), [['follow', 1], ['like', 1], ['message', 2]]);
   assert.equal(act.find(i => i.kind === 'like').text, 'أحلى أكلة؟');
   assert.ok(!JSON.stringify(act).includes('actfan'));
   await owner.call('POST', '/api/activity/seen', {});

@@ -240,7 +240,9 @@ export function Activity({ me, setMe }) {
   // Notices from the TellMeToo team, newest first; opening Activity marks them read.
   useEffect(() => { api('GET', '/notices').then(r => { setNews(r.items || []); if (r.items?.[0]) api('POST', '/notices/seen', { id: r.items[0].id }).catch(() => {}); }, () => {}); }, []);
   useEffect(() => { api('GET', '/activity').then(r => { setList(r.items); if (me.activity) api('POST', '/activity/seen', {}).then(() => setMe({ ...me, activity: 0 }), () => {}); }, e => setError(why(e))); }, []);
-  const line = i => i.kind === 'follow'
+  const line = i => i.kind === 'message'
+    ? (i.n === 1 ? T('وصلتك رسالة جديدة', 'You got a new message') : T(`وصلك ${n(i.n)} رسايل جديدة`, `You got ${n(i.n)} new messages`))
+    : i.kind === 'follow'
     ? (i.n === 1 ? T('حد جديد بدأ يتابعك', 'Someone new followed you') : T(`${n(i.n)} ناس جداد بدأوا يتابعوك`, `${n(i.n)} new people followed you`))
     : (i.n === 1 ? T('حد عمل لايك على ردك', 'Someone liked your answer') : T(`${n(i.n)} عملوا لايك على ردك`, `${n(i.n)} people liked your answer`));
   return <Page title={T('النشاط', 'Activity')}>
@@ -248,11 +250,12 @@ export function Activity({ me, setMe }) {
     {!list && !error && <Loading n={2} />}
     {news.length > 0 && <ul className="news">{news.slice(0, 5).map(x => <li key={x.id} className={x.seen ? '' : 'new'}><p className="when">{T('من فريق TellMeToo', 'From the TellMeToo team')} · {ago(x.at)}</p>
       {x.title && <p className="strong" dir="auto">{x.title}</p>}<p dir="auto">{x.text}</p>{x.link && <A to={x.link} className="btn small line" onClick={() => api('POST', '/notices/opened', { id: x.id }).catch(() => {})}>{T('افتح', 'Open')}</A>}</li>)}</ul>}
-    {list && !list.length && <div className="empty"><Art kind="activity" /><p className="strong">{T('لسه مفيش جديد.', 'Nothing new yet.')}</p><p className="fine">{T('لما حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.', 'When someone likes your answers or follows you, it shows here. Nobody sees who liked or who follows.')}</p>
+    {list && !list.length && <div className="empty"><Art kind="activity" /><p className="strong">{T('لسه مفيش جديد.', 'Nothing new yet.')}</p><p className="fine">{T('لما توصلك رسالة، أو حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.', 'New messages, likes on your answers and new followers show here. Nobody sees who liked or who follows.')}</p>
       <A to="/" className="btn line">{T('رد على رسايلك', 'Answer your messages')}</A></div>}
     {list?.length > 0 && <ul className="activity">{list.map(i => <li key={i.kind + i.at + (i.id || '')} className={i.new ? 'new' : ''}>
-      <span className={'act-icon k-' + i.kind}><Glyph d={i.kind === 'follow' ? 'self' : 'heart'} filled size={20} /></span>
+      <span className={'act-icon k-' + i.kind}><Glyph d={i.kind === 'follow' ? 'self' : i.kind === 'message' ? 'mail' : 'heart'} filled={i.kind !== 'message'} size={20} /></span>
       {i.kind === 'like' ? <A to={'/a/' + i.id} className="act-body"><span className="strong">{line(i)}</span><span dir="auto" className="act-q">{i.text}</span><span className="when">{ago(i.at)}</span></A>
+        : i.kind === 'message' ? <A to="/" className="act-body"><span className="strong">{line(i)}</span><span className="when">{ago(i.at)}</span></A>
         : <span className="act-body"><span className="strong">{line(i)}</span><span className="when">{ago(i.at)}</span></span>}</li>)}</ul>}
     {list?.length > 0 && <p className="fine">{T('محدش غيرك بيشوف النشاط ده، ومحدش بيعرف مين عمل لايك.', 'Only you see this, and nobody sees who liked.')}</p>}
   </Page>;
