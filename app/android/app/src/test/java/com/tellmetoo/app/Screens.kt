@@ -83,7 +83,9 @@ class Screens {
         rule.onNodeWithText("اسأله").performClick(); waitFor("اسمك مش هيظهر"); shot("2e-ask") }
     @Test fun activity() { open(true); waitFor("ناس ممكن تعجبك"); rule.onAllNodesWithContentDescription("النشاط", substring = true)[0].performClick(); waitFor("على ردك"); shot("2f-activity") }
     @Test fun menu() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة")
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("اختيارات تانية")); rule.onAllNodesWithContentDescription("اختيارات تانية")[0].performClick(); waitFor("ثبّته في أول صفحتك"); shot("2g-menu") }
+        // The answers arrive after their heading, so keep scrolling until the first one is there.
+        rule.waitUntil(30_000) { runCatching { rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("اختيارات تانية")) }.isSuccess }
+        rule.onAllNodesWithContentDescription("اختيارات تانية")[0].performClick(); waitFor("ثبّته في أول صفحتك"); shot("2g-menu") }
     @Test fun answer() { Links.answer = 1; open(true); waitFor("كشكول"); shot("2h-answer") }
     @Test fun games() { open(true); messages(); waitFor("غيّر السؤال"); rule.onNodeWithText("غيّر السؤال").performClick(); waitFor("أو اختار كارت جاهز"); shot("2i-games") }
     @Test fun darkHome() { open(true, "dark"); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("6a-home-dark") }
