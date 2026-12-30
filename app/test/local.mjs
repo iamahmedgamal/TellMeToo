@@ -16,25 +16,25 @@ await fetch(base + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'app
 // A few other pages with published answers and likes, so Home, Explore and profiles have something in them.
 const rid = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
 const others = [
-  ['sara', 'سارة', 'طالبة طب، وبرسم في وقتي الفاضي', [['إيه أكتر حاجة بتخوفك في الكلية؟', 'التشريح أول سنة، دلوقتي بقيت أحبه'], ['بتسمعي إيه وإنتي بتذاكري؟', 'مزيكا من غير كلام، غير كده بتشتت']]],
-  ['omar.k', 'عمر خالد', 'كورة وبرمجة وقهوة', [['مين أحسن لاعب في الدوري دلوقتي؟', 'من غير تفكير إمام عاشور'], ['ليه بطلت تنزل صور؟', 'مفيش سبب، بس قلت أريّح شوية']]],
-  ['nour', 'نور', '', [['لو هتسافري بلد واحدة بس، هتختاري إيه؟', 'اليابان، وأقعد فيها شهر']]],
+  ['sara_m', 'سارة', 'طالبة طب، وبرسم في وقتي الفاضي', [['إيه أكتر حاجة بتخوفك في الكلية؟', 'التشريح أول سنة، دلوقتي بقيت أحبه'], ['بتسمعي إيه وإنتي بتذاكري؟', 'مزيكا من غير كلام، غير كده بتشتت']]],
+  ['omar_k', 'عمر خالد', 'كورة وبرمجة وقهوة', [['مين أحسن لاعب في الدوري دلوقتي؟', 'من غير تفكير إمام عاشور'], ['ليه بطلت تنزل صور؟', 'مفيش سبب، بس قلت أريّح شوية']]],
+  ['nour_a', 'نور', '', [['لو هتسافري بلد واحدة بس، هتختاري إيه؟', 'اليابان، وأقعد فيها شهر']]],
 ];
 const cookies = {};
 for (const [handle, name, bio, qa] of others) {
   const r = await post('/api/signup', { idToken: await idToken('local-' + handle), handle, name, birthYear: 1999, terms: true });
   const c = cookies[handle] = r.headers.getSetCookie().find(c => c.startsWith('tmt_s=')).split(';')[0];
-  await fetch(base + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: c }, body: JSON.stringify({ bio, theme: { sara: 'pink', 'omar.k': 'blue', nour: 'green' }[handle] }) });
+  await fetch(base + '/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: c }, body: JSON.stringify({ bio, theme: { sara_m: 'pink', omar_k: 'blue', nour_a: 'green' }[handle] }) });
   for (const [q, a] of qa) {
     await post('/api/p/' + handle, { text: q, receipt: rid() });
     const got = await (await fetch(base + '/api/messages', { headers: { Cookie: c } })).json(); if (!got.items) { console.error(handle, got); process.exit(1); } const id = got.items[0].id;
     await post(`/api/messages/${id}/reply`, { text: a, public: true }, { Cookie: c });
   }
 }
-for (const h of ['sara', 'omar.k']) await post('/api/follow/' + h, {}, { Cookie: session });
+for (const h of ['sara_m', 'omar_k']) await post('/api/follow/' + h, {}, { Cookie: session });
 await post('/api/follow/boss', {}, { Cookie: cookies.sara }); await post('/api/follow/boss', {}, { Cookie: cookies.nour });
 // One message with a name on it, and a starred one, so both show up when the screens are checked.
-await post('/api/p/boss', { text: 'أنا عمر، فاكرة لما اتقابلنا في معرض الكتاب؟', receipt: rid(), named: true }, { Cookie: cookies['omar.k'] });
+await post('/api/p/boss', { text: 'أنا عمر، فاكرة لما اتقابلنا في معرض الكتاب؟', receipt: rid(), named: true }, { Cookie: cookies['omar_k'] });
 await db.prepare("UPDATE messages SET star=1 WHERE id=2").run();
 const { results: pub } = await db.prepare('SELECT id FROM messages WHERE reply_public=1').all();
 for (const [i, m] of pub.entries()) for (const c of Object.values(cookies).slice(0, 1 + (i % 3))) await post(`/api/answers/${m.id}/like`, {}, { Cookie: c });
