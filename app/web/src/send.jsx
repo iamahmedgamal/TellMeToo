@@ -40,7 +40,7 @@ export function SendPage({ handle }) {
     <p>{named || p.namedOnly ? T('اتبعتت باسمك.', 'It was sent with your name.') : T('اتبعتت من غير اسمك.', 'It was sent without your name.')} {T(`لو ${p.name} رد هتلاقي الرد في لينك رسالتك على الموبايل ده بس، ولو نشر الرد هيبان على الصفحة.`, `If ${p.name} replies you’ll find it at your message’s link, on this phone only. A published reply also shows on their page.`)}</p>
     <SenderNote />
     <Undo sent={sent} onUndo={() => { setText(sent.text); setSent(null); }} />
-    <p><A to={'/r/' + sent.id} className="strong">{T('رسالتك والرد عليها', 'Your message and its reply')}</A></p>
+    <div className="actions"><A to={'/r/' + sent.id} className="btn line">{T('رسالتك والرد عليها', 'Your message and its reply')}</A></div>
     <NotifyMe id={sent.id} />
     <GetApp />
     {sent.care && <p className="care">{T('لو بتفكر تأذي نفسك، كلّم حد بتثق فيه دلوقتي أو اتصل بالطوارئ. وهنا هتلاقي أرقام ناس بتسمع في بلدك:', 'If you’re thinking about hurting yourself, talk to someone you trust now or call emergency services. You can find people who listen in your country here:')} <a href="https://findahelpline.com" rel="noreferrer" target="_blank">findahelpline.com</a></p>}
