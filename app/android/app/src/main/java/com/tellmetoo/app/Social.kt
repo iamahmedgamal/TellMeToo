@@ -330,7 +330,8 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
         if (q.trim().length < 2) { found = null; return@LaunchedEffect }
         delay(300); found = try { Api.search(q.trim()) } catch (e: Fail) { error = why(e); null }
     }
-    PullToRefreshBox(refreshing, { scope.launch { refreshing = true; load(); refreshing = false } }, Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+    PullToRefreshBox(refreshing, { scope.launch { refreshing = true; load(); refreshing = false } }, Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
                 TopBar(t("استكشف", "Explore")) { Bell(me.activity, look.ink, onBell) }
@@ -370,6 +371,8 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
                 Spacer(Modifier.height(30.dp))
             }
         }
+    }
+    AdBanner(me)
     }
 }
 
@@ -434,6 +437,7 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
                     }
                 })
             Column(Modifier.padding(horizontal = 22.dp)) {
+                PlusOffer(me, setMe)
                 BadgesRow(me.badges)
                 Row(Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Btn(t("كود صفحتك", "Your QR code"), { qr = true }, small = true, line = true, icon = QRI)

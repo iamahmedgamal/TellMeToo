@@ -29,24 +29,27 @@ export async function notify(env, uid, origin, fetcher = fetch) {
 // The Android app: Firebase Cloud Messaging, with the same empty knock as the web. The message only says "look";
 // the app then asks our server itself, so no text, name or count goes through Google.
 // FCM_KEY is the service account JSON, set as a Cloudflare secret by the owner; it is never in code or chat.
-let cached = null;
-async function googleToken(env, fetcher) {
-  if (cached && cached.until > Date.now()) return cached;
-  const sa = JSON.parse(env.FCM_KEY);
+const cached = new Map();
+// A short-lived Google access token for a service account, signed here; no Google library needed.
+export async function serviceToken(json, scope, fetcher) {
+  const had = cached.get(scope);
+  if (had && had.until > Date.now()) return had;
+  const sa = JSON.parse(json);
   const pem = sa.private_key.replace(/-----[^-]+-----|\s/g, '');
   const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
   const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
   const part = o => b64u(new TextEncoder().encode(JSON.stringify(o))), t = Math.floor(Date.now() / 1000);
-  const head = part({ alg: 'RS256', typ: 'JWT' }) + '.' + part({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: t, exp: t + 3600 });
+  const head = part({ alg: 'RS256', typ: 'JWT' }) + '.' + part({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/' + scope, aud: 'https://oauth2.googleapis.com/token', iat: t, exp: t + 3600 });
   const jwt = head + '.' + b64u(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(head)));
   const res = await fetcher('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=' + jwt });
-  if (!res.ok) throw new Error('fcm token ' + res.status);
-  cached = { token: (await res.json()).access_token, project: sa.project_id, until: Date.now() + 50 * 60_000 };
-  return cached;
+  if (!res.ok) throw new Error('google token ' + res.status);
+  const made = { token: (await res.json()).access_token, project: sa.project_id, until: Date.now() + 50 * 60_000 };
+  cached.set(scope, made);
+  return made;
 }
 async function toPhones(env, endpoints, fetcher) {
   try {
-    const g = await googleToken(env, fetcher);
+    const g = await serviceToken(env.FCM_KEY, 'firebase.messaging', fetcher);
     await Promise.all(endpoints.map(async ep => {
       const res = await fetcher(`https://fcm.googleapis.com/v1/projects/${g.project}/messages:send`, { method: 'POST', headers: { authorization: 'Bearer ' + g.token, 'content-type': 'application/json' },
         body: JSON.stringify({ message: { token: ep.slice(4), data: { look: '1' }, android: { priority: 'HIGH', ttl: '86400s', collapse_key: 'new' } } }) });

@@ -73,6 +73,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
             LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
                 item { MyLink(me, setMe, onSettings, onEdit = { editing = true }, onNote = { note = it }, onFollowing = onFollowing, onAsk = { asking = true }) }
                 item { QuestionsRow(setMe, onAnswered = { m -> note = if (m.public) t("اتنشر على صفحتك", "Published on your page") else t("اتحفظ", "Saved"); scope.launch { load() } }) }
+                item { StreakMend(me, setMe) }
                 item { BirthdayCard(me) }
                 item { PromptLinks(me) }
                 item {

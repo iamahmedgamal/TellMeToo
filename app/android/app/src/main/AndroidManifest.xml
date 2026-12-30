@@ -12,6 +12,8 @@
         android:allowBackup="false"
         android:supportsRtl="true"
         android:enableOnBackInvokedCallback="true">
+        <!-- Google's public test AdMob app id. The real one goes here once the AdMob account exists. -->
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID" android:value="ca-app-pub-3940256099942544~3347511713" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -15,6 +15,7 @@ import { ROUTES, handles, taken } from './handles.mjs';
 import * as polls from './polls.mjs';
 import * as extras from './extras.mjs';
 import * as gifts from './gifts.mjs';
+import * as plus from './plus.mjs';
 import * as prompts from './prompts.mjs';
 import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.mjs';
 import { uploadVoice, claimVoice, dropVoices, dropAllVoices, dropUnusedVoices, serveVoice, voiceUrl } from './voices.mjs';
@@ -211,7 +212,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       need(b.confirm === u.handle, 400, 'confirm_handle');
       await this.env.DB.batch([
         this.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await this.keys.hash('handle', u.handle), now() + 180 * DAY),
-        ...extras.forget(this, u.id), ...gifts.forget(this, u.id), ...prompts.forget(this, u.id), ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
+        ...extras.forget(this, u.id), ...gifts.forget(this, u.id), ...plus.forget(this, u.id), ...prompts.forget(this, u.id), ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
         this.q('DELETE FROM follows WHERE follower=?1 OR followee=?1', u.id),
         this.q('UPDATE messages SET from_uid=NULL WHERE from_uid=?', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
@@ -556,8 +557,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handle: { min: handleMin, max: handleMax, dots: false } };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, ads, adBanner, adRewarded, plusSale } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, handle: { min: handleMin, max: handleMax, dots: false } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -613,6 +614,13 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if (m === 'GET' && p === '/feed') return this.feed(u);
       if (m === 'GET' && p === '/activity') return this.activity(u);
       if (m === 'GET' && p === '/streak') return streak.status(this, u);
+      // After a rewarded ad in the app. An ad watched is taken on the app's word, so it mends at most one recent day at a time.
+      if (m === 'POST' && p === '/streak/restore') {
+        await this.feature('ads'); await this.feature('streakAds'); await this.limit('restore', u.id, 7, DAY);
+        need((await streak.status(this, u)).lost, 409, 'nothing_lost');
+        return streak.restore(this, u, 'ad');
+      }
+      if (m === 'POST' && p === '/plus/play') return plus.claim(this, u, b, { need, now });
       if (p === '/gifts' || p === '/gifts/seen' || /^\/answers\/\d+\/gift$/.test(p)) {
         await this.feature('gifts'); const s = await settings(this.env);
         if (m === 'GET' && p === '/gifts') return gifts.wallet(this, u, s);

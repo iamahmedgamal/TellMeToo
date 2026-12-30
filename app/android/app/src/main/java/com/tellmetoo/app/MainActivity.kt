@@ -38,6 +38,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         Phone.register(this)
         if (state == null) AppLock.start()
         opened(intent)
+        if (Api.token != null) Store.restore(applicationContext)
         setContent { Root() }
     }
     override fun onStop() { super.onStop(); AppLock.away() }

@@ -201,6 +201,9 @@ object Api {
     }
     suspend fun unfollow(handle: String) { call("DELETE", "/follow/$handle") }
     suspend fun follow(handle: String, on: Boolean) { call(if (on) "POST" else "DELETE", "/follow/$handle") }
+    suspend fun streak(): JSONObject = call("GET", "/streak")
+    suspend fun mendStreak() { call("POST", "/streak/restore") }
+    suspend fun claimPlus(token: String) { call("POST", "/plus/play", JSONObject().put("token", token)) }
     suspend fun wallet(): JSONObject = call("GET", "/gifts")
     suspend fun gift(answer: Long, kind: String): Int = call("POST", "/answers/$answer/gift", JSONObject().put("kind", kind)).optInt("coins")
     suspend fun boost(answer: Long, hours: Int) { call("POST", "/boosts", JSONObject().put("answer", answer).put("hours", hours)) }
