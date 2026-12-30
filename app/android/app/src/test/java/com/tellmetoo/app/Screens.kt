@@ -82,11 +82,11 @@ class Screens {
     @Test fun games() { open(true); messages(); waitFor("غيّر السؤال"); rule.onNodeWithText("غيّر السؤال").performClick(); waitFor("أو اختار كارت جاهز"); shot("2i-games") }
     @Test fun darkHome() { open(true, "dark"); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("6a-home-dark") }
     @Test fun darkProfile() { open(true, "dark"); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); shot("6b-profile-dark") }
-    @Test fun message() { open(true); messages(); seek("بنجمة"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("المدرج", substring = true))
+    @Test fun message() { open(true); messages(); seek("بنجمة"); seek("المدرج")
         rule.onNode(hasText("المدرج", substring = true) and hasClickAction()).performClick(); waitFor("انشر الرد"); shot("3-message") }
     @Test fun replied() { open(true); messages(); seek("بنجمة")
         // The list is lazy: the message sits below the fold, so scroll the list to it before looking for it.
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("شعر", substring = true))
+        seek("شعر")
         rule.onNode(hasText("شعر", substring = true) and hasClickAction()).performClick(); waitFor("عدّل الرد"); shot("4-replied") }
     @Test fun settings() { open(true); messages(); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
     @Test fun dark() { open(true, "dark"); messages(); seek("بنجمة"); shot("6-inbox-dark") }
