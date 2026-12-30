@@ -14,10 +14,10 @@ export async function taken(api, h) {
   // As a word of its own too: support_team, ali_admin.
   return p.includes(OURS) || kept.has(p) || h.split(/[_.]/).some(w => ROLES.has(plain(w))) || (await settings(api.env)).reservedNames.some(name => plain(name) === p);
 }
-// What someone may choose for themselves. Names from before these rules keep working.
+// What someone may choose for themselves. Names from before these rules keep working. Reserved names pass here and answer as taken: every caller asks taken() next.
 export async function handles(api, v, need) {
   const h = String(v ?? '').toLowerCase(), { handleMin, handleMax } = await settings(api.env);
-  need(/^[a-z0-9_]+$/.test(h) && /[a-z]/.test(h) && h.length >= handleMin && h.length <= handleMax && !ROUTES.has(h), 400, 'bad_handle'); return h;
+  need(/^[a-z0-9_]+$/.test(h) && /[a-z]/.test(h) && h.length >= handleMin && h.length <= handleMax, 400, 'bad_handle'); return h;
 }
 // What staff may give: shorter ones, and dots.
 export function byStaff(v, need) {

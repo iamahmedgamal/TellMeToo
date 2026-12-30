@@ -22,8 +22,8 @@ after(() => mf.dispose());
 const people = async () => { id = Object.fromEntries((await desk('GET', '/users')).data.items.map(u => [u.handle, u.id])); };
 
 test('a new name is 5 to 20 letters, digits and underscores, and nobody can pass for the app', async () => {
-  const b = browser(mf, '10.6.0.1'), ask = async h => (await b('GET', '/api/handle/' + h)).data, bad = ['mona', 'mona.samy', 'a'.repeat(21), '12345', 'mo na1', 'settings', 'admin'];
-  for (const h of bad) assert.equal((await ask(encodeURIComponent(h))).error, 'bad_handle', h);
+  const b = browser(mf, '10.6.0.1'), ask = async h => (await b('GET', '/api/handle/' + h)).data, bad = ['mona', 'mona.samy', 'a'.repeat(21), '12345', 'mo na1'];
+  for (const h of bad) assert.equal((await ask(encodeURIComponent(h))).error, 'bad_handle', h); for (const h of ['settings', 'admin', 'support']) assert.equal((await ask(h)).free, false, h);
   for (const h of ['official', 'TellMeToo', 'tellmetoo_support', 'te11metoo', 'tell_me_t00', 'm0derator', 'adm1n', 'support_team', 'ali_admin']) assert.equal((await ask(h)).free, false, h);
   for (const h of ['mona_samy', '_mona_', 'mona1', 'teammate']) assert.equal((await ask(h)).free, true, h);
   assert.equal((await b('POST', '/api/signup', { idToken: await idToken('g-x'), handle: 'supporter', name: 'x', birthYear: 1990, terms: true })).status, 200); assert.equal((await browser(mf, '10.6.0.9')('POST', '/api/signup', { idToken: await idToken('g-y'), handle: '0fficial', name: 'x', birthYear: 1990, terms: true })).data.error, 'handle_taken');
