@@ -543,8 +543,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel } =
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, updateText, handleMin, handleMax } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, updateText, handle: { min: handleMin, max: handleMax, dots: false } };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, storyTemplates, birthdays, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, storyTemplates, birthdays, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handle: { min: handleMin, max: handleMax, dots: false } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
