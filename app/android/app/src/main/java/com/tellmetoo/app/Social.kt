@@ -85,6 +85,9 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
     var activity by remember { mutableStateOf(false) }
     var answer by remember { mutableStateOf(Links.answer) }
     LaunchedEffect(Links.answer) { Links.answer?.let { answer = it; Links.answer = null } }
+    val host = LocalContext.current
+    // Once, after a week of real use, Google Play's own rating card.
+    LaunchedEffect(me.answers) { delay(4000); (host as? androidx.fragment.app.FragmentActivity)?.let { Rating.maybe(it, me) } }
     LaunchedEffect(Links.place) {
         when (val x = Links.place) { null -> {}; "activity" -> activity = true; "explore" -> tab = Tab.Explore; "home" -> tab = Tab.Home; else -> if (x.startsWith("@")) people = people + x.drop(1) }
         Links.place = null
@@ -336,6 +339,7 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
                 items(f, key = { "s" + it.handle }) { s -> PersonRow(s, onOpen) { x -> found = found?.map { if (it.handle == x.handle) x else it } } }
                 return@LazyColumn
             }
+            item { RandomAsk(onOpen) }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((k, label) in listOf("today" to t("الأشهر النهارده", "Top today"), "week" to t("الأشهر الأسبوع ده", "Top this week"), "new" to t("الجديد", "Newest"), "random" to t("عشوائي", "Random"))) {
@@ -551,11 +555,14 @@ fun AskSheet(p: Profile, onClose: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var sent by remember { mutableStateOf<Boolean?>(null) }
     var named by remember { mutableStateOf(p.namedOnly) }
+    var receipt by remember { mutableStateOf<String?>(null) }
+    var sentText by remember { mutableStateOf("") }
     val max = Api.config?.optInt("maxMessage", 500)?.takeIf { it > 0 } ?: 500
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = l.paper, contentColor = l.ink, shape = RoundedCornerShape(0.dp)) {
         Column(Modifier.padding(horizontal = 22.dp).padding(bottom = 30.dp).imePadding()) {
             if (sent != null) {
                 Text(t("وصلت.", "Sent."), style = big)
+                receipt?.let { r -> UndoBar(r, onUndone = { text = sentText; sent = null; receipt = null }) }
                 Text(if (named) t("${p.who.name} هيشوف إنها منك. لو رد ونشر الرد، هيظهر على صفحته باسمك.", "${p.who.name} will see it’s from you. If they publish a reply, it shows on their page with your name.")
                     else t("${p.who.name} مش هيعرف إنها منك. لو رد ونشر الرد، هيظهر على صفحته.", "${p.who.name} won’t know it’s from you. If they publish a reply, it shows on their page."), modifier = Modifier.padding(vertical = 10.dp))
                 if (sent == true) Text(t("لو إنت مضايق أو محتاج حد تكلمه، كلّم حد بتثق فيه.", "If you’re going through something, talk to someone you trust."), style = fine, color = l.soft)
@@ -577,7 +584,7 @@ fun AskSheet(p: Profile, onClose: () -> Unit) {
             }
             if (error.isNotEmpty()) Err(error)
             Btn(t("ابعت", "Send"), {
-                scope.launch { busy = true; error = ""; try { sent = Api.ask(p.handle, text.trim(), named) } catch (e: Fail) { error = why(e) } finally { busy = false } }
+                scope.launch { busy = true; error = ""; try { val (care, r) = Api.ask(p.handle, text.trim(), named); sentText = text.trim(); receipt = r; sent = care } catch (e: Fail) { error = why(e) } finally { busy = false } }
             }, enabled = !busy && text.isNotBlank(), wide = true, modifier = Modifier.padding(top = 12.dp))
         }
     }

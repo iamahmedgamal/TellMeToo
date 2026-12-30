@@ -2,6 +2,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <queries><package android:name="com.instagram.android" /></queries>
     <application
         android:label="TellMeToo"
         android:icon="@mipmap/ic_launcher"
@@ -34,5 +35,9 @@
             android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/files" />
         </provider>
+        <receiver android:name=".Unread" android:exported="false" android:label="TellMeToo">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_unread" />
+        </receiver>
     </application>
 </manifest>

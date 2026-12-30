@@ -23,6 +23,7 @@ data class Me(
     val streak: Int = 0, val streakToday: Boolean = false, val namedOnly: Boolean = false, val welcome: Boolean = false,
     val badges: List<Badge> = emptyList(), val week: Boolean = false, val support: Int = 0,
     val official: Boolean = false, val staff: Boolean = false, val actAs: Boolean = false, val acting: Boolean = false, val avatarHeld: Boolean = false,
+    val birthday: String? = null, val birthdayToday: Boolean = false, val coins: Int = 0,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val who get() = Person(handle, name, avatar, verified, plus, official, staff)
@@ -37,6 +38,7 @@ data class Me(
             j.optInt("streak"), j.optBoolean("streakToday"), j.optBoolean("namedOnly"), j.optBoolean("welcome"),
             j.optJSONArray("badges").objects().map { Badge.of(it) }, j.optBoolean("week"), j.optInt("support"),
             j.optBoolean("official"), j.optBoolean("staff"), j.has("actAs"), j.has("acting"), j.optBoolean("avatarHeld"),
+            j.str("birthday"), j.optBoolean("birthdayToday"), j.optInt("coins"),
         )
     }
 }
@@ -44,13 +46,13 @@ data class Me(
 data class Message(
     val id: Long, val text: String, val read: Boolean, val at: Long,
     val reply: String?, val public: Boolean, val filtered: Boolean, val pic: String? = null,
-    val star: Boolean = false, val from: Person? = null, val self: Boolean = false, val voice: String? = null, val secs: Int = 0,
+    val star: Boolean = false, val from: Person? = null, val self: Boolean = false, val voice: String? = null, val secs: Int = 0, val asked: String? = null,
 ) {
     companion object {
         fun of(j: JSONObject) = Message(
             j.getLong("id"), j.getString("text"), j.optBoolean("read"), j.getLong("at"),
             j.str("reply"), j.optBoolean("public"), j.optBoolean("filtered"), j.str("pic"),
-            j.optBoolean("star"), j.optJSONObject("from")?.let { Person.of(it) }, j.optBoolean("self"), j.str("voice"), j.optInt("secs"),
+            j.optBoolean("star"), j.optJSONObject("from")?.let { Person.of(it) }, j.optBoolean("self"), j.str("voice"), j.optInt("secs"), j.optJSONObject("prompt")?.optString("text"),
         )
     }
 }
@@ -207,12 +209,14 @@ object Api {
     }
     suspend fun search(q: String) = call("GET", "/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")).optJSONArray("items").objects().map { Somebody.of(it) }
     /** Writes to someone without a name. The device id lets the owner block a sender without learning who it is. */
-    suspend fun ask(handle: String, text: String, named: Boolean = false): Boolean {
+    /** Sends a message; returns whether to show the care note, and the receipt that can still undo it for a few seconds. */
+    suspend fun ask(handle: String, text: String, named: Boolean = false, prompt: Long? = null): Pair<Boolean, String> {
         val receipt = randomId()
-        val r = call("POST", "/p/$handle", JSONObject().put("text", text).put("receipt", receipt).apply { if (named) put("named", true) }, device = device())
+        val r = call("POST", "/p/$handle", JSONObject().put("text", text).put("receipt", receipt).apply { if (named) put("named", true); if (prompt != null) put("prompt", prompt) }, device = device())
         store.edit().putString("sent", (store.getString("sent", "")!!.split(',').filter { it.isNotEmpty() }.takeLast(49) + "$handle:$receipt").joinToString(",")).apply()
-        return r.optBoolean("care")
+        return r.optBoolean("care") to receipt
     }
+    suspend fun unsend(receipt: String) { call("DELETE", "/r/$receipt", JSONObject()) }
     /** This phone's own random id. Staff see when several accounts sign in from one phone; the server hashes it apart from message senders. */
     fun device(): String = store.getString("device", null) ?: randomId().also { store.edit().putString("device", it).apply() }
     private fun randomId(): String = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }.let { android.util.Base64.encodeToString(it, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP) }

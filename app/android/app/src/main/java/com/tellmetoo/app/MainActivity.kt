@@ -27,16 +27,20 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onCreate(state: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT))
         super.onCreate(state)
         Api.init(this)
         TextSize.load(this)
         Crashes.install(this)
+        appContext = applicationContext
+        if (state == null) AppLock.start()
         opened(intent)
         setContent { Root() }
     }
+    override fun onStop() { super.onStop(); AppLock.away() }
+    override fun onStart() { super.onStart(); AppLock.back() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); opened(intent) }
     // Shared links and notifications open the right place: an answer, Activity, Explore or someone's page.
     private fun opened(intent: Intent?) {
@@ -110,6 +114,7 @@ fun Root() {
                     }
                 }
                 }
+                if (AppLock.locked && Api.token != null) LockScreen()
             }
         }
     }

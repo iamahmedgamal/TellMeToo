@@ -68,15 +68,42 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).safeDrawingPadding().padding(horizontal = 22.dp, vertical = 10.dp)) {
-        Link(t("رجوع لرسايلك", "Back to your messages"), onBack)
+        Btn(t("رجوع", "Back"), onBack, small = true, line = true)
         Text(t("الإعدادات", "Settings"), style = big, color = if (l.dark) l.c else l.ink, modifier = Modifier.padding(top = 8.dp))
         if (saved.isNotEmpty()) Text(saved, style = strong)
         if (error.isNotEmpty()) Err(error)
-
         ActAsCard(me, setMe)
-        if (me.avatarHeld) Text(t("صورتك الجديدة بتتراجع قبل ما تظهر للناس. لحد ما تخلص، هيظهر أول حرف من اسمك.", "Your new picture is being reviewed before people see it. Until then, your initial shows."), style = fine, modifier = Modifier.padding(top = 14.dp).fillMaxWidth().then(Modifier.background(look.off, androidx.compose.foundation.shape.RoundedCornerShape(6.dp))).padding(12.dp))
-        if (Api.on("support")) Btn(t("كلّم فريق TellMeToo", "Talk to the TellMeToo team") + if (me.support > 0) " (${me.support})" else "", onSupport, line = true, wide = true, modifier = Modifier.padding(top = 14.dp))
-        Section {
+
+        Group(t("حسابك", "Your account"))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Face(me.who, 76.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (Api.pictures) Btn(if (me.avatar == null) t("حط صورة ليك", "Add your picture") else t("غيّر صورتك", "Change your picture"),
+                    { pickFace.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, small = true, icon = PICTURE)
+                if (me.avatar != null) Btn(t("شيل الصورة", "Remove picture"), { save("avatar" to JSONObject.NULL) }, small = true, line = true)
+            }
+        }
+        if (me.avatarHeld) Text(t("صورتك الجديدة بتتراجع قبل ما تظهر للناس. لحد ما تخلص، هيظهر أول حرف من اسمك.", "Your new picture is being reviewed before people see it. Until then, your initial shows."), style = fine, modifier = Modifier.padding(top = 14.dp).fillMaxWidth().background(look.off, androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(12.dp))
+        Part {
+            Field(name, { name = it.take(40) }, label = t("اسمك", "Your name"))
+            Btn(t("احفظ الاسم", "Save name"), { save("name" to name.trim()) }, enabled = name.isNotBlank() && name.trim() != me.name, small = true, modifier = Modifier.padding(top = 10.dp))
+        }
+        Part {
+            Text(t("لون صفحتك", "Your page colour"), style = strong, modifier = Modifier.padding(bottom = 10.dp))
+            val names = mapOf("yellow" to t("أصفر", "Yellow"), "red" to t("أحمر", "Red"), "green" to t("أخضر", "Green"), "blue" to t("أزرق", "Blue"), "pink" to t("بمبي", "Pink"))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                COLORS.forEach { (k, c) ->
+                    val on = me.theme == k
+                    Text(names.getValue(k), color = Color.Black, style = if (on) strong else bodyStyle,
+                        modifier = Modifier.background(c).border(2.dp, if (on) Color.Black else Color.Transparent)
+                            .selectable(on, role = Role.RadioButton) { save("theme" to k) }.padding(horizontal = 16.dp, vertical = 10.dp))
+                }
+            }
+        }
+        Part { BirthdayPicker(me) { save(it) } }
+
+        Group(t("الخصوصية والأمان", "Privacy and safety"))
+        Part(first = true) {
             Text(t("مين يقدر يكتبلك", "Who can write to you"), style = strong)
             listOf(false to t("أي حد، مجهول أو باسمه", "Anyone, anonymous or with their name"), true to t("اللي يكتب باسمه بس", "Only people who show their name")).forEach { (k, label) ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(me.namedOnly == k, role = Role.RadioButton) { save("namedOnly" to k) }, verticalAlignment = Alignment.CenterVertically) {
@@ -86,7 +113,22 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
             }
             Text(if (me.namedOnly) t("اللي عايز يكتبلك لازم يدخل بحسابه، واسمه هيظهر عندك.", "People have to sign in to write to you, and you’ll see who they are.") else t("كل واحد بيختار يظهر اسمه أو يفضل مجهول.", "Each person chooses to show their name or stay anonymous."), style = fine, color = l.soft)
         }
-        Section {
+        Part {
+            Field(words, { words = it }, label = t("كلمات مش عايز تشوفها", "Words you don’t want to see"), lines = 3)
+            Text(t("أي رسالة فيها كلمة منهم هتروح للمتفلتر. كلمة في كل سطر.", "Messages containing any of these go to Filtered. One word per line."), style = fine, color = l.soft, modifier = Modifier.padding(top = 6.dp))
+            Btn(t("احفظ الكلمات", "Save words"), { save("hiddenWords" to words.split('\n', ',', '،').map { it.trim() }.filter { it.isNotEmpty() }) }, modifier = Modifier.padding(top = 10.dp))
+        }
+        if (AppLock.can(context)) Part {
+            var locked by remember { mutableStateOf(AppLock.on) }
+            Toggle(t("اقفل التطبيق بالبصمة", "Lock the app with your fingerprint"), locked) { v ->
+                val a = context as? androidx.fragment.app.FragmentActivity
+                if (a != null) AppLock.ask(a) { ok -> if (ok) { AppLock.on = v; locked = v } }
+            }
+            Text(t("لما تسيب التطبيق أكتر من دقيقة، هيطلب بصمتك أو رقمك السري عشان يفتح.", "After a minute away, the app asks for your fingerprint or PIN to open."), style = fine, color = l.soft)
+        }
+
+        Group(t("الإشعارات", "Notifications"))
+        Column {
             if (me.paused) Toggle(t("استقبال رسايل جديدة", "Accept new messages"), !me.paused) { save("paused" to !it) }
             Toggle(t("إشعار لما توصل رسالة", "Notify me about new messages"), notify) { toggleNotify(it) }
             if (notify) {
@@ -99,33 +141,9 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
                 Text(t("التطبيق بيبص على الجديد كل ربع ساعة تقريبًا. محتوى رسايلك عمره ما بيظهر في الإشعار.", "The app checks about every 15 minutes. What a message says never shows in the notification."), style = fine, color = l.soft)
             }
         }
-        Section {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Face(me.who, 88.dp)
-                Column {
-                    if (Api.pictures) Link(if (me.avatar == null) t("حط صورة ليك", "Add your picture") else t("غيّر صورتك", "Change your picture"),
-                        { pickFace.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
-                    if (me.avatar != null) Link(t("شيل الصورة", "Remove picture"), { save("avatar" to JSONObject.NULL) })
-                }
-            }
-        }
-        Section {
-            Field(name, { name = it.take(40) }, label = t("اسمك", "Your name"))
-            Btn(t("احفظ", "Save"), { save("name" to name.trim()) }, enabled = name.isNotBlank() && name.trim() != me.name, modifier = Modifier.padding(top = 10.dp))
-        }
-        Section {
-            Text(t("لون صفحتك", "Your page colour"), style = strong, modifier = Modifier.padding(bottom = 10.dp))
-            val names = mapOf("yellow" to t("أصفر", "Yellow"), "red" to t("أحمر", "Red"), "green" to t("أخضر", "Green"), "blue" to t("أزرق", "Blue"), "pink" to t("بمبي", "Pink"))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                COLORS.forEach { (k, c) ->
-                    val on = me.theme == k
-                    Text(names.getValue(k), color = Color.Black, style = if (on) strong else bodyStyle,
-                        modifier = Modifier.background(c).border(2.dp, if (on) Color.Black else Color.Transparent)
-                            .selectable(on, role = Role.RadioButton) { save("theme" to k) }.padding(horizontal = 16.dp, vertical = 10.dp))
-                }
-            }
-        }
-        Section {
+
+        Group(t("الشكل", "Appearance"))
+        Part(first = true) {
             Text(t("شكل التطبيق عندك", "How the app looks to you"), style = strong)
             listOf("auto" to t("زي إعدادات الجهاز", "Same as your device"), "light" to t("فاتح", "Light"), "dark" to t("غامق", "Dark")).forEach { (k, label) ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(mode == k, role = Role.RadioButton) { setMode(k) }, verticalAlignment = Alignment.CenterVertically) {
@@ -134,7 +152,7 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
                 }
             }
         }
-        Section {
+        Part {
             Text(t("حجم الكلام", "Text size"), style = strong, modifier = Modifier.padding(bottom = 10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf("small" to (t("صغير", "Small") to 15), "normal" to (t("عادي", "Normal") to 17), "large" to (t("كبير", "Large") to 20)).forEach { (k, v) ->
@@ -147,23 +165,21 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
                 }
             }
         }
-        Section {
-            Field(words, { words = it }, label = t("كلمات مش عايز تشوفها", "Words you don’t want to see"), lines = 3)
-            Text(t("أي رسالة فيها كلمة منهم هتروح للمتفلتر. كلمة في كل سطر.", "Messages containing any of these go to Filtered. One word per line."), style = fine, color = l.soft, modifier = Modifier.padding(top = 6.dp))
-            Btn(t("احفظ الكلمات", "Save words"), { save("hiddenWords" to words.split('\n', ',', '،').map { it.trim() }.filter { it.isNotEmpty() }) }, modifier = Modifier.padding(top = 10.dp))
-        }
-        Section {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Link(if (Lang.ar) "English" else "العربية", { setLang(!Lang.ar) })
-                Link(t("القواعد", "Rules"), { openSite(context, "/terms") })
-                Link(t("الخصوصية", "Privacy"), { openSite(context, "/privacy") })
-                Link(t("نزّل بياناتك", "Download your data"), { download() })
-                if (me.admin) Link(t("البلاغات", "Reports"), { openSite(context, "/admin") })
-                Link(t("اخرج", "Sign out"), { scope.launch { Checker.set(context, false); Api.logout(); onOut() } })
-            }
-        }
-        Section {
-            if (bye == null) Link(t("امسح حسابك", "Delete your account"), { bye = "" }, color = l.red)
+        Part { StoryLookPicker(me) }
+
+        Group(t("المساعدة وعن التطبيق", "Help and about"))
+        if (Api.on("support")) Row_(t("كلّم فريق TellMeToo", "Talk to the TellMeToo team") + if (me.support > 0) " (${me.support})" else "", onSupport)
+        Row_(if (Lang.ar) "English" else "العربية", { setLang(!Lang.ar) })
+        Row_(t("القواعد", "Rules"), { openSite(context, "/terms") })
+        Row_(t("الخصوصية", "Privacy"), { openSite(context, "/privacy") })
+        Row_(t("نزّل بياناتك", "Download your data"), { download() })
+        if (me.admin) Row_(t("البلاغات", "Reports"), { openSite(context, "/admin") })
+        Text("TellMeToo ${BuildConfig.VERSION_NAME}", style = fine, color = l.soft, modifier = Modifier.padding(top = 10.dp))
+
+        Group(t("الدخول", "Sign in"))
+        Btn(t("اخرج من حسابك", "Sign out"), { scope.launch { Checker.set(context, false); Api.logout(); onOut() } }, line = true, wide = true)
+        Part {
+            if (bye == null) Btn(t("امسح حسابك", "Delete your account"), { bye = "" }, line = true, wide = true, danger = true)
             else {
                 Field(bye!!, { bye = it }, label = t("كل رسايلك وردودك هتتمسح ومش هترجع. اكتب اسم اللينك بتاعك (${me.handle}) عشان تأكد.",
                     "All your messages and replies will be deleted for good. Type your link name (${me.handle}) to confirm."), ltr = true)
@@ -179,10 +195,28 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
     }
 }
 
+/** A titled group of settings, like the sections of a phone's own settings. */
 @Composable
-private fun Section(content: @Composable ColumnScope.() -> Unit) {
-    HorizontalDivider(color = look.ink, thickness = 1.dp, modifier = Modifier.padding(top = 20.dp))
-    Column(Modifier.padding(top = 16.dp), content = content)
+private fun Group(title: String) {
+    Text(title, style = strong.copy(fontSize = 21.sp), color = if (look.dark) look.c else look.ink, modifier = Modifier.padding(top = 34.dp, bottom = 4.dp))
+    HorizontalDivider(color = look.ink, thickness = 2.dp, modifier = Modifier.padding(bottom = 6.dp))
+}
+
+/** One setting inside a group; a thin line keeps it apart from the one above. */
+@Composable
+private fun Part(first: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    if (!first) HorizontalDivider(color = look.rule, thickness = 1.dp, modifier = Modifier.padding(top = 16.dp))
+    Column(Modifier.padding(top = if (first) 6.dp else 16.dp), content = content)
+}
+
+/** A row that opens something: the whole width is the button. */
+@Composable
+private fun Row_(label: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clickable(role = Role.Button, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, style = strong, modifier = Modifier.weight(1f))
+        Text(if (Lang.ar) "‹" else "›", style = strong.copy(fontSize = 24.sp), color = look.soft)
+    }
+    HorizontalDivider(color = look.rule, thickness = 1.dp)
 }
 
 @Composable

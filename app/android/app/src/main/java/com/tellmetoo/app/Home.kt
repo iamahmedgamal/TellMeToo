@@ -73,6 +73,8 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
             LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
                 item { MyLink(me, setMe, onSettings, onEdit = { editing = true }, onNote = { note = it }, onFollowing = onFollowing, onAsk = { asking = true }) }
                 item { QuestionsRow(setMe, onAnswered = { m -> note = if (m.public) t("اتنشر على صفحتك", "Published on your page") else t("اتحفظ", "Saved"); scope.launch { load() } }) }
+                item { BirthdayCard(me) }
+                item { PromptLinks(me) }
                 item {
                     Column(Modifier.padding(horizontal = 22.dp).padding(top = 22.dp)) {
                         if (bell) Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -101,6 +103,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                             Text(if (old) t("الأقدم الأول", "Oldest first") else t("الأحدث الأول", "Newest first"), style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
                                 modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).border(1.5.dp, l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.Button) { old = !old }.padding(horizontal = 12.dp, vertical = 5.dp))
                         }
+                        if (box == "inbox" && from.isEmpty()) HiddenNote(page?.filtered ?: 0) { box = "filtered" }
                         if (box == "filtered") Text(t("شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد 30 يوم.", "Insults, links, numbers and words you chose to hide. Deleted after 30 days."), style = fine, color = l.soft)
                         if (error.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Err(error); Spacer(Modifier.width(10.dp)); Btn(t("حمّل تاني", "Reload"), { scope.launch { load() } }, small = true, line = true) }
                         if (page != null && page!!.items.isEmpty()) Text(
@@ -118,6 +121,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                         HorizontalDivider(color = l.rule, thickness = 1.dp)
                         Column(Modifier.padding(horizontal = 22.dp, vertical = 14.dp)) {
                             if (m.self) Text(t("سألت نفسك", "You asked yourself"), style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Color.Black, modifier = Modifier.padding(bottom = 4.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(l.c).padding(horizontal = 8.dp))
+                            m.asked?.let { q -> Text(t("من لينك: ", "From link: ") + q, style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = l.soft, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp)) }
                             m.from?.let { f -> Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Face(f, 22.dp); Who(f, style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)) } }
                             Text(m.text, style = if (m.read) bodyStyle else strong, maxLines = 4, overflow = TextOverflow.Ellipsis)
                             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -294,10 +298,14 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
             m.voice?.let { VoicePlayer(it, m.secs) }
             m.pic?.let { ReplyPic(it, t("الصورة اللي رديت بيها", "The picture you replied with"), Modifier.padding(vertical = 8.dp)) }
             Text(if (m.public) t("منشور على صفحتك", "Published on your page") else t("رد خاص", "Private reply"), style = fine, color = l.soft)
-            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(t("صورة للستوري", "Picture for your story"), icon = STORY, onClick = { scope.launch {
                     val pic = m.pic?.let { Api.bytes(it) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
                     shareStory(context, drawStory(context, me.theme, m.text, note = m.reply, url = me.link, pic = pic), "https://${me.link}")
+                } })
+                if (hasInstagram) Btn("Instagram", line = true, onClick = { scope.launch {
+                    val pic = m.pic?.let { Api.bytes(it) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    shareInstagram(context, drawStory(context, me.theme, m.text, note = m.reply, url = me.link, pic = pic), "https://${me.link}")
                 } })
                 Btn(t("عدّل الرد", "Edit reply"), { writing = true }, line = true)
             }

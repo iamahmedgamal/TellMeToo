@@ -27,6 +27,7 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         val lastActivity = Api.store.getInt("seenActivity", 0)
         Api.store.edit().putInt("seen", me.unread).putInt("seenActivity", me.activity).apply()
         if (me.unread > seen) notify(applicationContext, me.unread)
+        Api.store.edit().putInt("unread", me.unread).apply(); Unread.update(applicationContext, me.unread)
         // Likes and new followers, as a count: who did it stays private, as in the app.
         if (activityOn && me.activity > lastActivity) activity(applicationContext, me.activity)
         // Announcements from the TellMeToo team, to everyone or to this person.
@@ -73,7 +74,7 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
 
         /** Called whenever the app shows the inbox, so messages already seen don't notify again. */
         fun seen(context: Context, unread: Int) {
-            Api.store.edit().putInt("seen", unread).apply()
+            Api.store.edit().putInt("seen", unread).putInt("unread", unread).apply(); Unread.update(context, unread)
             NotificationManagerCompat.from(context).cancel(1)
         }
 
