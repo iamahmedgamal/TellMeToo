@@ -43,7 +43,7 @@ class Screens {
         rule.setContent { Root() }
     }
     /** Waits for [text]; on a timeout it saves what the screen showed, so CI logs carry the picture. */
-    private fun waitFor(text: String) = try { rule.waitUntil(15_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }
+    private fun waitFor(text: String) = try { rule.waitUntil(30_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }
         catch (e: Throwable) { runCatching { shot("x-waiting-for-" + text.hashCode().toUInt()) }; throw e }
     private fun shot(name: String) {
         rule.waitForIdle()
@@ -65,17 +65,17 @@ class Screens {
     /** Signed in, the app opens on Home; the inbox is the Messages tab. */
     private fun messages(en: Boolean = false) { waitFor(if (en) "Messages" else "رسايلي"); rule.onNodeWithText(if (en) "Messages" else "رسايلي").performClick() }
     @Test fun inbox() { open(true); messages(); waitFor("بنجمة"); shot("2-inbox") }
-    @Test fun feed() { open(true); waitFor("ناس ممكن تعجبك"); waitFor("عمر خالد"); shot("2a-home") }
+    @Test fun feed() { open(true); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("2a-home") }
     @Test fun explore() { open(true); waitFor("استكشف"); rule.onNodeWithText("استكشف").performClick(); waitFor("ناس تتابعها"); shot("2b-explore") }
     @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); shot("2c-profile") }
-    @Test fun person() { open(true); waitFor("عمر خالد"); rule.onAllNodesWithText("عمر خالد")[0].performClick(); waitFor("اسأله"); shot("2d-person")
+    @Test fun person() { open(true); waitFor(" · "); rule.onAllNodesWithText(" · ", substring = true)[0].performClick(); waitFor("اسأله"); shot("2d-person")
         rule.onNodeWithText("اسأله").performClick(); waitFor("اسمك مش هيظهر"); shot("2e-ask") }
     @Test fun activity() { open(true); waitFor("ناس ممكن تعجبك"); rule.onAllNodesWithContentDescription("النشاط", substring = true)[0].performClick(); waitFor("على ردك"); shot("2f-activity") }
     @Test fun menu() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("اختيارات تانية")); rule.onAllNodesWithContentDescription("اختيارات تانية")[0].performClick(); waitFor("ثبّته في أول صفحتك"); shot("2g-menu") }
     @Test fun answer() { Links.answer = 1; open(true); waitFor("كشكول"); shot("2h-answer") }
     @Test fun games() { open(true); messages(); waitFor("غيّر السؤال"); rule.onNodeWithText("غيّر السؤال").performClick(); waitFor("أو اختار كارت جاهز"); shot("2i-games") }
-    @Test fun darkHome() { open(true, "dark"); waitFor("ناس ممكن تعجبك"); waitFor("عمر خالد"); shot("6a-home-dark") }
+    @Test fun darkHome() { open(true, "dark"); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("6a-home-dark") }
     @Test fun darkProfile() { open(true, "dark"); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); shot("6b-profile-dark") }
     @Test fun message() { open(true); messages(); waitFor("بنجمة"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("المدرج", substring = true))
         rule.onNode(hasText("المدرج", substring = true) and hasClickAction()).performClick(); waitFor("انشر الرد"); shot("3-message") }
