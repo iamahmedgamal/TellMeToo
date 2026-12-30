@@ -518,7 +518,9 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
 
     // --- the project dashboard ---
     async staff() {
-      await this.limit('desk', this.net(), 600, HOUR);
+      // One page of the dashboard asks for up to six things, and a team can share an office network,
+      // so this only stops someone hammering it, never a busy afternoon of moderation.
+      await this.limit('desk', this.net(), 3000, HOUR);
       const token = (this.req.headers.get('Authorization') || '').match(/^Bearer ([\w.-]+)$/)?.[1]; need(token, 401, 'sign_in');
       let who; try { who = await deskVerifier(this.env)(token); } catch (e) { throw new Fail(e.code === 'keys-unavailable' ? 503 : 401, e.code === 'keys-unavailable' ? 'try_later' : 'sign_in'); }
       // By account number, or by an address the sign-in provider has verified.
