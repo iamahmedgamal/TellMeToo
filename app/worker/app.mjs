@@ -2,6 +2,7 @@ import { createFirebaseVerifier } from './firebase-id-token.mjs';
 import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
 import { notify, validEndpoint, validPhone } from './push.mjs';
+import * as watch from './watch.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
 import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
@@ -132,7 +133,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const app = await settings(this.env), days = await streak.brief(this, u); u.best_streak = Math.max(u.best_streak || 0, days.streak);
       const renaming = app.handleDays > 0 && !this.fixedHandle(u);
       return { handleFixed: renaming ? undefined : true, handleNext: renaming && u.handle_at > now() ? u.handle_at : undefined, handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
-        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: app.weekly ? extras.weekReady(u) : undefined, namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined,
+        answers: s.answers, likes: s.likes, activity: await this.fresh(u), ...await this.news(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: app.weekly ? extras.weekReady(u) : undefined, namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined,
         avatarHeld: await looks.avatarHeld(this, u), birthday: u.bday || undefined, birthdayToday: app.birthdays && u.bday && u.bday === gifts.cairoDay() || undefined, coins: u.coins || undefined, actAs: u.acts || u.actor ? 'official' : undefined, acting: u.actor ? 'official' : undefined };
     }
     // Apps before 1.5 would draw a message line as a like, so they are not sent one.
@@ -143,6 +144,16 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       return this.q(`SELECT (SELECT count(*) FROM (SELECT 1 FROM likes l JOIN messages m ON m.id=l.mid AND m.uid=?1 AND m.reply_public=1 WHERE l.created>?2 AND l.uid<>?1 LIMIT 99))
         + (SELECT count(*) FROM (SELECT 1 FROM follows WHERE followee=?1 AND created>?2 LIMIT 99))
         + (SELECT count(*) FROM (SELECT 1 FROM messages WHERE uid=?1 AND box='inbox' AND sender<>'self' AND created>?2 AND ?3 LIMIT 99)) AS n`, u.id, seen, this.linesMessages() ? 1 : 0).first('n');
+    }
+    // What a notification has to say: the newest unread message, and likes and follows told apart. Never who liked or followed.
+    async news(u) {
+      const seen = Math.max(u.activity_seen || 0, now() - 30 * DAY);
+      const [msg, likes, follows] = await this.env.DB.batch([
+        this.q("SELECT m.id,w.name FROM messages m LEFT JOIN users w ON w.id=m.from_uid AND w.status='active' WHERE m.uid=? AND m.box='inbox' AND m.read=0 AND m.sender<>'self' ORDER BY m.id DESC LIMIT 1", u.id),
+        this.q('SELECT count(*) OVER () AS n,m.id FROM likes l JOIN messages m ON m.id=l.mid AND m.uid=?1 AND m.reply_public=1 WHERE l.created>?2 AND l.uid<>?1 ORDER BY l.created DESC LIMIT 1', u.id, seen),
+        this.q('SELECT count(*) AS n FROM follows WHERE followee=? AND created>?', u.id, seen)]);
+      const m = msg.results[0], l = likes.results[0];
+      return { newest: m ? { id: m.id, from: m.name || undefined } : undefined, newLikes: l?.n || 0, likedAnswer: l?.id, newFollows: follows.results[0].n };
     }
     // Activity: who liked what is kept private like followers are, so each line is a count.
     async activity(u) {
@@ -427,7 +438,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       return { text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), at: m.created, repliedAt: m.replied, pic: picUrl(m.pic), name: m.name, handle: m.handle, theme: m.theme, ...marks(m) };
     }
     async unsend(raw) {
-      const key = await this.keys.hash('receipt', raw), [r, h] = await this.env.DB.batch([this.q('DELETE FROM messages WHERE receipt=? RETURNING pic', key), this.q('DELETE FROM held WHERE receipt=? RETURNING id', key)]);
+      const key = await this.keys.hash('receipt', raw), [r, h] = await this.env.DB.batch([this.q('DELETE FROM messages WHERE receipt=? RETURNING pic', key), this.q('DELETE FROM held WHERE receipt=? RETURNING id', key), this.q('DELETE FROM reply_watch WHERE receipt=?', key)]);
       need(r.results.length + h.results.length, 404, 'no_message'); await drop(this.env, r.results.map(x => x.pic)); return { ok: true };
     }
     async reportPage(handle, b) {
@@ -473,12 +484,14 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const sp = this.url.searchParams, want = sp.get('box'), box = want === 'filtered' ? 'filtered' : 'inbox', old = sp.get('order') === 'old';
       // Filters: who wrote (anonymous or with a name), and newest or oldest first. The cursor is the last id shown.
       const cursor = Number(sp.get('before')) || (old ? 0 : Number.MAX_SAFE_INTEGER), who = { anon: " AND from_uid IS NULL AND sender<>'self'", named: ' AND from_uid IS NOT NULL' }[sp.get('from')] || '';
-      const where = (want === 'starred' ? 'uid=? AND star=1' : 'uid=? AND box=?') + who + (old ? ' AND id>?' : ' AND id<?');
+      // In the messages box: what still waits for a reply, or what was answered. Without it (older apps), both.
+      const state = box === 'inbox' && want !== 'starred' ? { open: ' AND replied IS NULL', done: ' AND replied IS NOT NULL' }[sp.get('state')] || '' : '';
+      const where = (want === 'starred' ? 'uid=? AND star=1' : 'uid=? AND box=?') + who + state + (old ? ' AND id>?' : ' AND id<?');
       const { results } = await this.q(`SELECT * FROM messages WHERE ${where} ORDER BY id ${old ? 'ASC' : 'DESC'} LIMIT ?`, ...(want === 'starred' ? [u.id] : [u.id, box]), cursor, PAGE + 1).all();
       const more = results.length > PAGE, rows = results.slice(0, PAGE), from = await this.askers(rows);
-      const [filtered, starred] = await Promise.all(["box='filtered'", 'star=1'].map(w => this.q(`SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE uid=? AND ${w} LIMIT 100)`, u.id).first('n')));
+      const [filtered, starred, waiting] = await Promise.all(["box='filtered'", 'star=1', "box='inbox' AND replied IS NULL"].map(w => this.q(`SELECT count(*) AS n FROM (SELECT 1 FROM messages WHERE uid=? AND ${w} LIMIT 100)`, u.id).first('n')));
       const asked = await prompts.forMessages(this, u.id, rows.map(m => m.prompt));
-      return { items: await Promise.all(rows.map(m => this.message(m, from, asked))), next: more ? rows.at(-1).id : null, filtered, starred };
+      return { items: await Promise.all(rows.map(m => this.message(m, from, asked))), next: more ? rows.at(-1).id : null, filtered, starred, waiting };
     }
     async own(u, id) { const m = await this.q('SELECT * FROM messages WHERE id=? AND uid=?', Number(id), u.id).first(); need(m, 404, 'no_message'); return m; }
     async act(u, id, action, b) {
@@ -497,6 +510,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         await this.q("UPDATE messages SET reply=?,reply_public=?,replied=?,read=1,box='inbox',pic=?,voice=?,voice_secs=? WHERE id=?", await this.keys.seal(text, 'reply:' + u.id), +b.public, now(), pic || null, voice || null, secs, m.id).run();
         if (pic && b.public) await looks.check(this, u.id, 'reply', [pic], m.id);
         await streak.answered(this, u).run(); await extras.settled(this, u);
+        await watch.answered(this, m.id, this.url.origin);
         if (m.pic && m.pic !== pic) await drop(this.env, [m.pic]);
         if (m.voice && m.voice !== voice) await dropVoices(this.env, [m.voice]);
       } else if (action === 'delete') { await this.env.DB.batch([this.q('DELETE FROM likes WHERE mid=?', m.id), this.q('DELETE FROM messages WHERE id=?', m.id)]); await drop(this.env, [m.pic]); await dropVoices(this.env, [m.voice]); }
@@ -583,8 +597,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, handleDays, ads, adBanner, adRewarded, plusSale } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, handle: { min: handleMin, max: handleMax, dots: false, days: handleDays } };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, handleDays, ads, adBanner, adRewarded, plusSale, replyPush, appPrompt, appUrl, senderNote } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, replyPush, appPrompt, appUrl, senderNote, handle: { min: handleMin, max: handleMax, dots: false, days: handleDays } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -594,6 +608,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if (m === 'GET' && (x = p.match(/^\/handle\/([^/]+)$/))) { await this.limit('handle', this.net(), 200, HOUR); const h = await handles(this, x[1], need); return { free: !await taken(this, h) && await this.freeHandle(h) }; }
       if (m === 'GET' && (x = p.match(/^\/p\/([\w.]+)$/))) return this.publicPage(x[1]);
       if (m === 'GET' && (x = p.match(/^\/r\/([\w-]{43})$/))) return this.receipt(x[1]);
+      if (m === 'POST' && (x = p.match(/^\/r\/([\w-]{43})\/notify$/))) { await this.feature('replyPush'); return watch.ask(this, x[1], await this.body(), { need }); }
+      if (m === 'POST' && p === '/reply-news') return watch.news(this, await this.body(), { need });
       if (m === 'GET' && p === '/explore') return this.explore();
       if (m === 'GET' && p === '/random-person') return this.randomPerson();
       if (m === 'GET' && p === '/search') return this.search();
@@ -760,7 +776,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         run("DELETE FROM reports WHERE status='closed' AND closed<?", t - 90 * DAY),
         run('UPDATE messages SET trace=NULL WHERE trace IS NOT NULL AND created<?', t - 90 * DAY), run('DELETE FROM bans WHERE until<?', t),
         run('DELETE FROM desk_log WHERE at<?', t - 365 * DAY),
-        ...cleanup(run, t), ...extras.cleanup(run, t), ...held.overdue(run, t), ...support.cleanup(run, t), ...crashes.cleanup(run, t),
+        ...cleanup(run, t), ...extras.cleanup(run, t), ...held.overdue(run, t), ...support.cleanup(run, t), ...crashes.cleanup(run, t), ...watch.cleanup(run, t),
         run("DELETE FROM messages WHERE box='filtered' AND created<?", t - 30 * DAY),
         // Likes left behind by messages removed in other ways (blocks, reports, unsend).
         run('DELETE FROM likes WHERE mid IN (SELECT l.mid FROM likes l LEFT JOIN messages m ON m.id=l.mid WHERE m.id IS NULL LIMIT 500)'),

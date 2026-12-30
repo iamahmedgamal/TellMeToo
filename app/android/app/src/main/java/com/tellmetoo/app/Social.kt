@@ -89,7 +89,7 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
     // Once, after a week of real use, Google Play's own rating card.
     LaunchedEffect(me.answers) { delay(4000); (host as? androidx.fragment.app.FragmentActivity)?.let { Rating.maybe(it, me) } }
     LaunchedEffect(Links.place) {
-        when (val x = Links.place) { null -> {}; "activity" -> activity = true; "explore" -> tab = Tab.Explore; "home" -> tab = Tab.Home; else -> if (x.startsWith("@")) people = people + x.drop(1) }
+        when (val x = Links.place) { null -> {}; "activity" -> activity = true; "explore" -> tab = Tab.Explore; "home" -> tab = Tab.Home; "messages" -> { activity = false; answer = null; people = emptyList(); tab = Tab.Messages }; else -> if (x.startsWith("@")) people = people + x.drop(1) }
         Links.place = null
     }
     val open: (String) -> Unit = { h -> answer = null; activity = false; if (h == me.handle) { people = emptyList(); tab = Tab.Profile } else people = people + h }
@@ -110,7 +110,7 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
                     Tab.Profile -> ProfileTab(me, setMe, open, onSettings, onFollowing, onBell = bell)
                 }
             }
-            if (activity) ActivityScreen(me, setMe, onAnswer = { answer = it }, onInbox = { activity = false; tab = Tab.Messages }, onBack = { activity = false })
+            if (activity) ActivityScreen(me, setMe, onAnswer = { answer = it }, onInbox = { activity = false; tab = Tab.Messages }, onProfile = { activity = false; tab = Tab.Profile }, onBack = { activity = false })
             people.lastOrNull()?.let { h -> key(h, people.size) { Box(Modifier.fillMaxSize().background(l.page)) { PersonScreen(h, me, open, onBack = { people = people.dropLast(1) }) } } }
             answer?.let { id -> key(id) { AnswerScreen(id, open, onBack = { answer = null }) } }
         }

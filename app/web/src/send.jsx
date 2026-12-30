@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, T, why, secret, rememberSent, forgetSent, sentList, ago, useLang, useConfig } from './lib.mjs';
+import { pushState, pushOn } from './home.jsx';
 import { A, Err, Face, LangSwitch, Logo, Mark, ReportForm, Sheet, Who } from './parts.jsx';
 import { Missing } from './legal.jsx';
 import { Answer } from './social.jsx';
@@ -36,9 +37,12 @@ export function SendPage({ handle }) {
   if (sent) return <main className={'poster sent t-' + p.theme}>
     <div className="folded" aria-hidden="true"><Mark size={180} /></div>
     <h1 className="big" role="status">{T(`وصلت لـ ${p.name}`, `Delivered to ${p.name}`)}</h1>
-    <p>{T('اسمك ما اتبعتش. لو جالك رد هتلاقيه في اللينك ده، على الموبايل ده بس.', 'Your name wasn’t sent. If you get a reply it will be here, on this phone only.')}</p>
+    <p>{named || p.namedOnly ? T('اتبعتت باسمك.', 'It was sent with your name.') : T('اتبعتت من غير اسمك.', 'It was sent without your name.')} {T(`لو ${p.name} رد هتلاقي الرد في لينك رسالتك على الموبايل ده بس، ولو نشر الرد هيبان على الصفحة.`, `If ${p.name} replies you’ll find it at your message’s link, on this phone only. A published reply also shows on their page.`)}</p>
+    <SenderNote />
     <Undo sent={sent} onUndo={() => { setText(sent.text); setSent(null); }} />
     <p><A to={'/r/' + sent.id} className="strong">{T('رسالتك والرد عليها', 'Your message and its reply')}</A></p>
+    <NotifyMe id={sent.id} />
+    <GetApp />
     {sent.care && <p className="care">{T('لو بتفكر تأذي نفسك، كلّم حد بتثق فيه دلوقتي أو اتصل بالطوارئ. وهنا هتلاقي أرقام ناس بتسمع في بلدك:', 'If you’re thinking about hurting yourself, talk to someone you trust now or call emergency services. You can find people who listen in your country here:')} <a href="https://findahelpline.com" rel="noreferrer" target="_blank">findahelpline.com</a></p>}
     <div className="actions"><A to="/" className="btn">{T('اعمل لينك ليك', 'Make your own link')}</A><button className="btn line" onClick={() => setSent(null)}>{T('ابعت رسالة تانية', 'Send another')}</button></div>
   </main>;
@@ -56,6 +60,7 @@ export function SendPage({ handle }) {
       {error && <Err>{error}</Err>}
       <button className="btn wide" disabled={busy || !text.trim() || left < 0}>{busy ? T('بتتبعت…', 'Sending…') : T('ابعت', 'Send')}</button>
       <p className="fine">{named || p.namedOnly ? T('اسمك هيظهر مع الرسالة، وكمان مع الرد لو اتنشر.', 'Your name shows with the message, and with the reply if it is published.') : T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
+      <SenderNote />
     </form></main>}
     {p.polls?.length > 0 && <div className="answers"><Polls list={p.polls} onChange={l => setP(x => ({ ...x, polls: l }))} /></div>}
     {(p.answers.length > 0 || p.pinned) && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</span></h2>
@@ -67,6 +72,30 @@ export function SendPage({ handle }) {
   </div>;
 }
 
+// Text staff may add from the dashboard, for people sending from the website.
+function SenderNote() {
+  const note = useConfig()?.senderNote;
+  return note ? <p className="fine" dir="auto">{T(note.ar, note.en)}</p> : null;
+}
+// "Tell me when they reply": a browser notification, only if they ask. The push says nothing but that there is a reply.
+function NotifyMe({ id }) {
+  const c = useConfig(), [s, setS] = useState(), [done, setDone] = useState(false), [error, setError] = useState('');
+  useEffect(() => { pushState().then(setS, () => {}); }, []);
+  if (!s || c?.replyPush === false) return null;
+  const go = async () => {
+    setError('');
+    try { const sub = s.sub || await pushOn(s, false); if (!sub) return setS(null); await api('POST', `/r/${id}/notify`, { endpoint: sub.endpoint }); setDone(true); }
+    catch (e) { setError(why(e)); }
+  };
+  if (done) return <p className="strong" role="status">{T('تمام، هنبعتلك إشعار لما يتردّ عليك.', 'Done. We’ll notify you when there’s a reply.')}</p>;
+  return <div className="actions">{error && <Err>{error}</Err>}<button type="button" className="btn" onClick={go}>{T('بلّغني لما يرد', 'Tell me when they reply')}</button></div>;
+}
+function GetApp() {
+  const c = useConfig();
+  if (!c?.appPrompt || !c.appUrl) return null;
+  return <div className="actions"><a className="btn line" href={c.appUrl}>{T('حمّل التطبيق واستقبل رسايلك', 'Get the app and receive your own messages')}</a></div>;
+}
+
 export function SentNote({ id }) {
   useLang();
   const [m, setM] = useState(), [failed, setFailed] = useState(), [sure, setSure] = useState(false);
@@ -76,6 +105,8 @@ export function SentNote({ id }) {
   return <main className={'poster t-' + m.theme}>
     <header className="ask"><p>{T(`رسالتك لـ ${m.name}`, `Your message to ${m.name}`)}، {ago(m.at)}</p><h1 className="big" dir="auto">{m.reply || (m.pic ? T('رد عليك بصورة', 'Replied with a picture') : T('لسه مفيش رد', 'No reply yet'))}</h1>{m.pic && <img className="note-pic" src={m.pic} alt={T(`صورة رد بيها ${m.name}`, `A picture ${m.name} replied with`)} />}</header>
     <section className="paper"><p dir="auto" className="body">{m.text}</p>
+      {!m.reply && !m.pic && <NotifyMe id={id} />}
+      <GetApp />
       {sure ? <div className="actions"><button className="btn danger" onClick={() => api('DELETE', '/r/' + id, {}).then(() => { forgetSent(id); setFailed({ code: 'no_message' }); }, setFailed)}>{T('امسحها من عندهم', 'Delete it for them too')}</button><button className="btn line" onClick={() => setSure(false)}>{T('سيبها', 'Keep it')}</button></div>
         : <div className="actions"><A to={'/' + m.handle} className="btn">{T('ابعت تاني', 'Write again')}</A><button className="btn line" onClick={() => setSure(true)}>{T('امسح الرسالة', 'Delete message')}</button></div>}
     </section>

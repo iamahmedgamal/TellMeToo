@@ -268,7 +268,7 @@ export function Activity({ me, setMe }) {
       <span className={'act-icon k-' + i.kind}><Glyph d={i.kind === 'follow' ? 'self' : i.kind === 'message' ? 'mail' : 'heart'} filled={i.kind !== 'message'} size={20} /></span>
       {i.kind === 'like' ? <A to={'/a/' + i.id} className="act-body"><span className="strong">{line(i)}</span><span dir="auto" className="act-q">{i.text}</span><span className="when">{ago(i.at)}</span></A>
         : i.kind === 'message' ? <A to="/" className="act-body"><span className="strong">{line(i)}</span><span className="when">{ago(i.at)}</span></A>
-        : <span className="act-body"><span className="strong">{line(i)}</span><span className="when">{ago(i.at)}</span></span>}</li>)}</ul>}
+        : <A to="/profile" className="act-body"><span className="strong">{line(i)}</span><span className="when">{ago(i.at)}</span></A>}</li>)}</ul>}
     {list?.length > 0 && <p className="fine">{T('محدش غيرك بيشوف النشاط ده، ومحدش بيعرف مين عمل لايك.', 'Only you see this, and nobody sees who liked.')}</p>}
   </Page>;
 }

@@ -25,6 +25,7 @@ data class Me(
     val official: Boolean = false, val staff: Boolean = false, val actAs: Boolean = false, val acting: Boolean = false, val avatarHeld: Boolean = false,
     val birthday: String? = null, val birthdayToday: Boolean = false, val coins: Int = 0,
     val handleNext: Long = 0, val handleFixed: Boolean = false,
+    val newest: Long = 0, val newestFrom: String? = null, val newLikes: Int = 0, val likedAnswer: Long = 0, val newFollows: Int = 0,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val who get() = Person(handle, name, avatar, verified, plus, official, staff)
@@ -41,6 +42,7 @@ data class Me(
             j.optBoolean("official"), j.optBoolean("staff"), j.has("actAs"), j.has("acting"), j.optBoolean("avatarHeld"),
             j.str("birthday"), j.optBoolean("birthdayToday"), j.optInt("coins"),
             j.optLong("handleNext"), j.optBoolean("handleFixed"),
+            j.optJSONObject("newest")?.optLong("id") ?: 0, j.optJSONObject("newest")?.str("from"), j.optInt("newLikes"), j.optLong("likedAnswer"), j.optInt("newFollows"),
         )
     }
 }
@@ -114,7 +116,7 @@ data class Happening(val kind: String, val n: Int, val at: Long, val id: Long?, 
 }
 data class Followed(val who: Person, val prompt: String) { val handle get() = who.handle }
 
-data class Page(val items: List<Message>, val next: Long?, val filtered: Int, val starred: Int = 0)
+data class Page(val items: List<Message>, val next: Long?, val filtered: Int, val starred: Int = 0, val waiting: Int = 0)
 
 fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k).takeIf { it.isNotEmpty() }
 fun JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { getString(it) }
@@ -177,10 +179,10 @@ object Api {
     private fun own(method: String, path: String) = Regex("^/(push|logout|me/export)$").matches(path) || (path == "/me" && method == "DELETE")
     suspend fun me(background: Boolean = false) = Me.of(call("GET", "/me", background = background))
     suspend fun update(vararg pairs: Pair<String, Any>) = Me.of(call("PATCH", "/me", JSONObject().apply { pairs.forEach { (k, v) -> put(k, if (v is List<*>) JSONArray(v) else v) } }))
-    suspend fun messages(box: String, before: Long? = null, from: String = "", old: Boolean = false): Page {
-        val j = call("GET", "/messages?box=$box" + (if (from.isNotEmpty()) "&from=$from" else "") + (if (old) "&order=old" else "") + (before?.let { "&before=$it" } ?: ""))
+    suspend fun messages(box: String, before: Long? = null, from: String = "", old: Boolean = false, state: String = ""): Page {
+        val j = call("GET", "/messages?box=$box" + (if (from.isNotEmpty()) "&from=$from" else "") + (if (old) "&order=old" else "") + (if (state.isNotEmpty()) "&state=$state" else "") + (before?.let { "&before=$it" } ?: ""))
         val items = j.getJSONArray("items")
-        return Page(List(items.length()) { Message.of(items.getJSONObject(it)) }, if (j.isNull("next")) null else j.getLong("next"), j.optInt("filtered"), j.optInt("starred"))
+        return Page(List(items.length()) { Message.of(items.getJSONObject(it)) }, if (j.isNull("next")) null else j.getLong("next"), j.optInt("filtered"), j.optInt("starred"), j.optInt("waiting"))
     }
     /** Returns the changed message, or null when it no longer exists (deleted, blocked, reported). */
     suspend fun act(id: Long, action: String, body: JSONObject = JSONObject()): Message? =

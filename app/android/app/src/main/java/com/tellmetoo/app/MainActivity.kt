@@ -48,7 +48,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private fun opened(intent: Intent?) {
         val path = intent?.data?.path ?: return
         Regex("^/a/(\\d+)/?$").find(path)?.let { Links.answer = it.groupValues[1].toLong(); return }
-        when (path.trimEnd('/')) { "/activity" -> Links.place = "activity"; "/explore" -> Links.place = "explore"; "/feed" -> Links.place = "home"; "", "/" -> {}
+        Regex("^/m/(\\d+)/?$").find(path)?.let { Links.message = it.groupValues[1].toLong(); Links.place = "messages"; return }
+        when (path.trimEnd('/')) { "/messages" -> Links.place = "messages"; "/activity" -> Links.place = "activity"; "/explore" -> Links.place = "explore"; "/feed" -> Links.place = "home"; "", "/" -> {}
             else -> Regex("^/([a-z0-9][a-z0-9_.]{1,22}[a-z0-9])$").find(path.trimEnd('/').lowercase())?.let { Links.place = "@" + it.groupValues[1] } }
     }
 }

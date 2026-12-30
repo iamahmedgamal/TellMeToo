@@ -37,6 +37,8 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var box by remember { mutableStateOf("inbox") }
+    // Inside the messages box: waiting for a reply (first), or already answered.
+    var state by remember { mutableStateOf("open") }
     var page by remember { mutableStateOf<Page?>(null) }
     var error by remember { mutableStateOf("") }
     var refreshing by remember { mutableStateOf(false) }
@@ -51,12 +53,20 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
     suspend fun load(more: Boolean = false) {
         error = ""
         try {
-            val r = Api.messages(box, if (more) page?.next else null, from, old)
+            val r = Api.messages(box, if (more) page?.next else null, from, old, if (box == "inbox") state else "")
             page = if (more && page != null) r.copy(items = page!!.items + r.items) else r
-            if (!more && box == "inbox") { val m = Api.me(); setMe(m); Checker.seen(context, m.unread) }
+            if (!more && box == "inbox") { val m = Api.me(); setMe(m); Checker.seen(context, m.unread, m.newest) }
         } catch (e: Fail) { if (Api.token == null) onOut() else error = why(e) }
     }
-    LaunchedEffect(box, from, old) { page = null; load() }
+    LaunchedEffect(box, state, from, old) { page = null; load() }
+    // A tapped notification opens its message, wherever it is listed now.
+    LaunchedEffect(Links.message) {
+        val id = Links.message ?: return@LaunchedEffect
+        box = "inbox"; state = "open"; from = ""; old = false; load()
+        if (page?.items?.none { it.id == id } == true) { state = "done"; load() }
+        page?.items?.find { it.id == id }?.let { m -> open = id; if (!m.read) runCatching { Api.act(id, "read") }.getOrNull()?.let { x -> page = page?.let { p -> p.copy(items = p.items.map { if (it.id == id) x else it }) } } }
+        Links.message = null
+    }
     LifecycleResumeEffect(box) { scope.launch { if (page != null) load() }; onPauseOrDispose {} }
     LaunchedEffect(note) { if (note.isNotEmpty()) { delay(3000); note = "" } }
     fun change(id: Long, m: Message?) {
@@ -83,15 +93,15 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                             Btn(t("شغّل الإشعارات", "Turn on notifications"), { bellOn() }, small = true)
                         }
                         Text(t("رسايلك", "Your messages"), style = big.copy(fontSize = 30.sp))
-                        // All, starred, filtered: one row of chips, like Explore.
-                        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            val counts = mapOf("starred" to (page?.starred ?: 0), "filtered" to (page?.filtered ?: 0))
-                            for ((k, label) in listOf("inbox" to t("الكل", "All"), "starred" to t("بنجمة", "Starred"), "filtered" to t("المتفلتر", "Filtered"))) {
-                                val on = box == k
+                        // Waiting, answered, starred, filtered: one row of chips that scrolls on a narrow phone.
+                        Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val counts = mapOf("open" to (page?.waiting ?: 0), "starred" to (page?.starred ?: 0), "filtered" to (page?.filtered ?: 0))
+                            for ((k, label) in listOf("open" to t("مستني ردك", "To answer"), "done" to t("رديت عليها", "Answered"), "starred" to t("بنجمة", "Starred"), "filtered" to t("المتفلتر", "Filtered"))) {
+                                val on = if (k == "open" || k == "done") box == "inbox" && state == k else box == k
                                 val n = counts[k] ?: 0
                                 Text(label + if (n > 0) " ${num(n.toLong())}" else "", style = strong, color = if (on) l.btnInk else l.ink,
                                     modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(if (on) l.btn else Color.Transparent)
-                                        .border(2.dp, if (on) l.btn else l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.Tab) { box = k }.padding(horizontal = 14.dp, vertical = 6.dp))
+                                        .border(2.dp, if (on) l.btn else l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.Tab) { if (k == "open" || k == "done") { state = k; box = "inbox" } else box = k }.padding(horizontal = 14.dp, vertical = 6.dp))
                             }
                         }
                         if (box == "inbox") FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -108,7 +118,9 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                         if (box == "filtered") Text(t("شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد 30 يوم.", "Insults, links, numbers and words you chose to hide. Deleted after 30 days."), style = fine, color = l.soft)
                         if (error.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Err(error); Spacer(Modifier.width(10.dp)); Btn(t("حمّل تاني", "Reload"), { scope.launch { load() } }, small = true, line = true) }
                         if (page != null && page!!.items.isEmpty()) Text(
-                            if (box == "inbox") t("لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.", "No messages yet. Put your link in your story or bio, and the first one will show up here.")
+                            if (box == "inbox" && state == "done") t("الرسايل اللي ترد عليها هتلاقيها هنا.", "Messages you answer move here.")
+                            else if (box == "inbox" && (me.answers > 0)) t("مفيش حاجة مستنية ردك.", "Nothing is waiting for your reply.")
+                            else if (box == "inbox") t("لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.", "No messages yet. Put your link in your story or bio, and the first one will show up here.")
                             else if (box == "starred") t("حط نجمة على الرسايل اللي عايز ترجعلها، هتلاقيها هنا.", "Star the messages you want to come back to and they’ll be here.")
                             else t("مفيش حاجة هنا.", "Nothing here."), modifier = Modifier.padding(vertical = 20.dp))
                         Spacer(Modifier.height(10.dp))
@@ -144,7 +156,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
     }
 
     page?.items?.find { it.id == open }?.let { m ->
-        MessageSheet(m, me, onClose = { open = null }, onChange = { x ->
+        MessageSheet(m, me, onClose = { open = null; if (box == "inbox" && (m.reply != null || m.pic != null) != (state == "done")) scope.launch { load() } }, onChange = { x ->
             change(m.id, x)
             if (x == null || x.filtered != m.filtered || (box == "starred" && !x.star)) { open = null; scope.launch { load() } }
         })

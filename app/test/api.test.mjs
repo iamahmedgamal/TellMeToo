@@ -294,7 +294,10 @@ test('activity, one answer on its own page, reports on answers, pin and unpublis
   await fan.call('POST', '/api/follow/actpage', {}); await fan.call('POST', `/api/answers/${a}/like`, {});
   await owner.call('POST', `/api/answers/${a}/like`, {}); // the owner's own like is not news
   // the two new messages count too, as one line with a number and no sender
-  assert.equal((await owner.call('GET', '/api/me')).data.activity, 4);
+  const fresh = (await owner.call('GET', '/api/me')).data;
+  assert.equal(fresh.activity, 4);
+  // a notification can say which it was; the two messages are already read by replying to them
+  assert.deepEqual([fresh.newLikes, fresh.newFollows, fresh.likedAnswer, fresh.newest], [1, 1, a, undefined]);
   const act = (await owner.call('GET', '/api/activity')).data.items;
   assert.deepEqual(act.map(i => [i.kind, i.n]).sort(), [['follow', 1], ['like', 1], ['message', 2]]);
   assert.equal(act.find(i => i.kind === 'like').text, 'أحلى أكلة؟');
@@ -303,6 +306,14 @@ test('activity, one answer on its own page, reports on answers, pin and unpublis
   assert.ok(!old.some(i => i.kind === 'message'), 'an older app would show it as a like');
   await owner.call('POST', '/api/activity/seen', {});
   assert.equal((await owner.call('GET', '/api/me')).data.activity, 0);
+  // the messages box keeps what waits for a reply apart from what was answered
+  await say(g, 'actpage', 'سؤال لسه');
+  const box = async q => (await owner.call('GET', '/api/messages' + q)).data;
+  assert.deepEqual((await box('?state=open')).items.map(m => m.text), ['سؤال لسه']);
+  assert.deepEqual((await box('?state=done')).items.map(m => m.id).sort(), [a, b].sort());
+  assert.equal((await box('')).items.length, 3); assert.equal((await box('?state=done')).waiting, 1);
+  const newest = (await owner.call('GET', '/api/me')).data.newest;
+  assert.equal(newest.id, (await box('?state=open')).items[0].id); assert.equal(newest.from, undefined);
   // one answer is public on its own page; a private one is not
   const one = (await g('GET', `/api/a/${a}`)).data;
   assert.equal(one.handle, 'actpage'); assert.equal(one.reply, 'كشري'); assert.equal(one.likes, 2);

@@ -12,11 +12,20 @@ const ask = me => me.prompt || T('قولّي اللي في بالك بصراحة
 export function Home({ me, setMe }) {
   const cfg = useConfig();
   const [box, setBox] = useState('inbox'), [list, setList] = useState(), [error, setError] = useState(''), [open, setOpen] = useState(), [note, setNote] = useState(''), [edit, setEdit] = useState(false), [selfAsk, setSelfAsk] = useState(false), [who, setWho] = useState(''), [old, setOld] = useState(false);
+  // Inside the messages box: waiting for a reply (first), or already answered.
+  const [state, setState] = useState('open');
   async function load(more) {
     setError('');
-    try { const r = await api('GET', `/messages?box=${box}${who ? '&from=' + who : ''}${old ? '&order=old' : ''}${more ? '&before=' + list.next : ''}`); setList(l => ({ ...r, items: more ? [...l.items, ...r.items] : r.items })); } catch (e) { setError(why(e)); }
+    try { const r = await api('GET', `/messages?box=${box}${who ? '&from=' + who : ''}${old ? '&order=old' : ''}${box === 'inbox' ? '&state=' + state : ''}${more ? '&before=' + list.next : ''}`); setList(l => ({ ...r, items: more ? [...l.items, ...r.items] : r.items })); } catch (e) { setError(why(e)); }
   }
-  useEffect(() => { setList(undefined); load(); const f = () => { if (!document.hidden) load(); }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, [box, who, old]);
+  useEffect(() => { setList(undefined); load(); const f = () => { if (!document.hidden) load(); }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, [box, state, who, old]);
+  // A tapped notification (/?m=12) opens its message, wherever it is listed now.
+  useEffect(() => {
+    const id = Number(new URLSearchParams(location.search).get('m')); if (!id) return;
+    history.replaceState(null, '', '/');
+    const find = s => api('GET', '/messages?box=inbox&state=' + s).then(r => r.items.find(x => x.id === id) && { r, s });
+    find('open').then(x => x || find('done')).then(x => { if (!x) return; setState(x.s); setList(x.r); setOpen(id); api('POST', `/messages/${id}/read`, {}).then(m => change(id, m), () => {}); }, () => {});
+  }, []);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(''), 3000); return () => clearTimeout(t); }, [note]);
   const change = (id, m) => setList(l => ({ ...l, items: m.id ? l.items.map(x => x.id === id ? m : x) : l.items.filter(x => x.id !== id) }));
   function read(m) { setOpen(m.id); if (!m.read) api('POST', `/messages/${m.id}/read`, {}).then(x => change(m.id, x), () => {}); }
@@ -41,8 +50,8 @@ export function Home({ me, setMe }) {
       <WeekCard me={me} setMe={setMe} />
       <Questions setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />
       <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2>{cfg?.selfAsk !== false && <button className="btn small" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button>}</div>
-      <div className="chips" role="tablist">{[['inbox', T('الكل', 'All')], ['starred', T('بنجمة', 'Starred') + (list?.starred ? ` ${list.starred}` : '')], ['filtered', T('المتفلتر', 'Filtered') + (list?.filtered ? ` ${list.filtered}` : '')]].map(([k, l]) =>
-        <button key={k} role="tab" aria-selected={box === k} className={box === k ? 'chip on' : 'chip'} onClick={() => setBox(k)}>{l}</button>)}</div>
+      <div className="chips" role="tablist">{[['open', T('مستني ردك', 'To answer') + (list?.waiting ? ` ${list.waiting}` : '')], ['done', T('رديت عليها', 'Answered')], ['starred', T('بنجمة', 'Starred') + (list?.starred ? ` ${list.starred}` : '')], ['filtered', T('المتفلتر', 'Filtered') + (list?.filtered ? ` ${list.filtered}` : '')]].map(([k, l]) =>
+        { const reply = k === 'open' || k === 'done', on = reply ? box === 'inbox' && state === k : box === k; return <button key={k} role="tab" aria-selected={on} className={on ? 'chip on' : 'chip'} onClick={() => { if (reply) { setState(k); setBox('inbox'); } else setBox(k); }}>{l}</button>; })}</div>
       <div className="filters">{[['', T('من الكل', 'Everyone')], ['anon', T('مجهول', 'Anonymous')], ['named', T('بأسماء', 'With names')]].map(([k, l]) =>
         <button key={k} aria-pressed={who === k} className={who === k ? 'chip small on' : 'chip small'} onClick={() => setWho(k)}>{l}</button>)}
         <button className="chip small sort" aria-pressed={old} onClick={() => setOld(!old)}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>{old ? T('الأقدم الأول', 'Oldest first') : T('الأحدث الأول', 'Newest first')}</button></div>
@@ -50,12 +59,14 @@ export function Home({ me, setMe }) {
       {box === 'filtered' && <p className="fine">{T('شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد 30 يوم.', 'Insults, links, numbers and words you chose to hide. Deleted after 30 days.')}</p>}
       {error && <Err>{error} <button className="btn small line" onClick={() => load()}>{T('حمّل تاني', 'Reload')}</button></Err>}
       {list && !list.items.length && box === 'starred' && <p className="none">{T('حط نجمة على الرسايل اللي عايز ترجعلها، هتلاقيها هنا.', 'Star the messages you want to come back to and they’ll be here.')}</p>}
-      {list && !list.items.length && box === 'inbox' && <p className="none">{T('لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.', 'No messages yet. Put your link in your story or bio and the first one will show up here.')}</p>}
+      {list && !list.items.length && box === 'inbox' && state === 'done' && <p className="none">{T('الرسايل اللي ترد عليها هتلاقيها هنا.', 'Messages you answer move here.')}</p>}
+      {list && !list.items.length && box === 'inbox' && state === 'open' && me.answers > 0 && <p className="none">{T('مفيش حاجة مستنية ردك.', 'Nothing is waiting for your reply.')}</p>}
+      {list && !list.items.length && box === 'inbox' && state === 'open' && !(me.answers > 0) && <p className="none">{T('لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.', 'No messages yet. Put your link in your story or bio and the first one will show up here.')}</p>}
       <ul className="msgs">{list?.items.map(m => <li key={m.id} className={m.read ? '' : 'new'}><button onClick={() => read(m)}>{m.self && <span className="from self-tag">{T('سؤال سألته لنفسك', 'You asked yourself')}</span>}{m.prompt && <span className="from prompt-tag">{T('من لينك: ', 'Via link: ')}<bdi>{m.prompt.text}</bdi></span>}{m.from && <span className="from"><Face p={m.from} size={22} /><Who p={m.from} /></span>}<span dir="auto" className="words">{m.text}</span><span className="when">{m.star && <span className="star" aria-label={T('بنجمة', 'Starred')}>★</span>}{!m.read && <b>{T('جديدة', 'New')}</b>} {ago(m.at)}{m.reply && (m.public ? T('، رديت ونشرت', ', published') : T('، رديت', ', replied'))}</span></button></li>)}</ul>
       {list?.next && <button className="btn line wide" onClick={() => load(true)}>{T('رسايل أقدم', 'Older messages')}</button>}
       <Bell />
     </main>
-    {current && <Message key={current.id} m={current} me={me} onClose={() => setOpen(null)} onChange={x => { change(current.id, x); if (!x.id || x.filtered !== current.filtered || (box === 'starred' && !x.star)) { setOpen(null); load(); } }} />}
+    {current && <Message key={current.id} m={current} me={me} onClose={() => { setOpen(null); if (box === 'inbox' && !!(current.reply || current.pic) !== (state === 'done')) load(); }} onChange={x => { change(current.id, x); if (!x.id || x.filtered !== current.filtered || (box === 'starred' && !x.star)) { setOpen(null); load(); } }} />}
     {selfAsk && <AskSelf onClose={() => setSelfAsk(false)} onDone={m => { setSelfAsk(false); if (box !== 'inbox') setBox('inbox'); else setList(l => l && { ...l, items: [m, ...l.items] }); setOpen(m.id); }} />}
     {me.welcome && <Welcome me={me} setMe={setMe} onStory={story} />}
     {edit && <Question me={me} onClose={() => setEdit(false)} onSave={x => { setMe(x); setEdit(false); }} />}
@@ -179,7 +190,8 @@ function QAnswer({ q, onClose, onDone }) {
 const Sure = ({ q, yes, go }) => <div className="sure"><p>{q}</p><button className="btn danger" onClick={go}>{yes}</button></div>;
 
 export async function pushState() { if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null; const { push } = await api('GET', '/config'); if (!push || Notification.permission === 'denied') return null; const reg = await navigator.serviceWorker.ready; return { key: push, reg, sub: await reg.pushManager.getSubscription() }; }
-export async function pushOn(s) { if (await Notification.requestPermission() !== 'granted') return null; const sub = await s.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: s.key }); await api('POST', '/push', { endpoint: sub.endpoint }); return sub; }
+// mine: also wake this browser for the signed-in person's own messages. A sender asking about a reply does not.
+export async function pushOn(s, mine = true) { if (await Notification.requestPermission() !== 'granted') return null; const sub = await s.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: s.key }); if (mine) await api('POST', '/push', { endpoint: sub.endpoint }); return sub; }
 function Bell() {
   const [s, setS] = useState(); useEffect(() => { pushState().then(setS, () => {}); }, []);
   if (!s || s.sub) return null;

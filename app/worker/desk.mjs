@@ -25,6 +25,9 @@ const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, q
   randomAsk: true, promptLinks: true, storyTemplates: true, birthdays: true, ...shop.SHOP,
   // How long a sender can take a message back from the page that says it was sent. The owner's push waits for the same time.
   undo: true, undoSeconds: 5, hiddenWords: true, selfAsk: true, cards: true, weekly: true, instagram: true,
+  // What someone sending from the website is offered: a browser notification when answered, and the app.
+  // The app button starts closed: during closed testing the store page opens only for testers.
+  replyPush: true, appPrompt: false, appUrl: 'https://play.google.com/store/apps/details?id=com.tellmetoo.app', senderNote: null,
   // Only the Android app has these.
   widget: true, appLock: true, ratePrompt: true,
   // An ad can bring back a missed day only once the app has ads, so that starts closed.
@@ -171,13 +174,16 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls', 'support', 'crashes', 'gifts', 'boosts', 'photoCheck', 'randomAsk', 'promptLinks', 'storyTemplates', 'birthdays', 'undo', 'hiddenWords', 'selfAsk', 'cards', 'weekly', 'instagram', 'widget', 'appLock', 'ratePrompt', 'ads', 'plusSale']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls', 'support', 'crashes', 'gifts', 'boosts', 'photoCheck', 'randomAsk', 'promptLinks', 'storyTemplates', 'birthdays', 'undo', 'hiddenWords', 'selfAsk', 'cards', 'weekly', 'instagram', 'widget', 'appLock', 'ratePrompt', 'ads', 'plusSale', 'replyPush', 'appPrompt']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
   for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['undoSeconds', 3, 15], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30], ['handleMin', 3, 10], ['handleMax', 12, 24], ['handleDays', 0, 365]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   for (const k of ['adBanner', 'adRewarded']) if (k in b) { need(typeof b[k] === 'string' && /^ca-app-pub-\d{16}\/\d{10}$/.test(b[k]), 400, 'bad_value'); put[k] = b[k]; }
   if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
   // A minimum above every version anyone has would lock everybody out with nothing to update to.
   if (put.minAndroid) need(put.minAndroid <= ((await crashes.versions(api))[0]?.version || 0), 400, 'no_such_version');
   if ('updateText' in b) put.updateText = b.updateText === null ? null : { ar: line(b.updateText?.ar, 200, 'bad_notice'), en: line(b.updateText?.en, 200, 'bad_notice') };
+  // Only our own page on Google Play, or our own site: senders must never be sent anywhere else.
+  if ('appUrl' in b) { need(typeof b.appUrl === 'string' && b.appUrl.length <= 200 && /^https:\/\/(play\.google\.com\/|tellmetoo\.pages\.dev\/)/.test(b.appUrl), 400, 'bad_link'); put.appUrl = b.appUrl; }
+  if ('senderNote' in b) put.senderNote = b.senderNote === null ? null : { ar: line(b.senderNote?.ar, 200, 'bad_notice'), en: line(b.senderNote?.en, 200, 'bad_notice') };
   if ('headline' in b) put.headline = b.headline === null ? null : { ar: line(b.headline?.ar, 60, 'bad_headline'), en: line(b.headline?.en, 60, 'bad_headline') };
   if ('notice' in b) {
     const n = b.notice, link = n?.link ?? null, until = n?.until ?? null;

@@ -13,14 +13,18 @@ export async function notify(env, uid, origin, fetcher = fetch) {
   const { results: all } = await env.DB.prepare('SELECT endpoint FROM push WHERE uid=? ORDER BY created DESC LIMIT 8').bind(uid).all();
   const phones = all.filter(r => r.endpoint.startsWith('fcm:')), results = all.filter(r => !r.endpoint.startsWith('fcm:')).slice(0, 5);
   if (phones.length && env.FCM_KEY) await toPhones(env, phones.map(r => r.endpoint), fetcher);
-  if (!results.length || !env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return;
+  await knock(env, results.map(r => r.endpoint), origin, fetcher);
+}
+// The empty web push itself.
+export async function knock(env, endpoints, origin, fetcher = fetch, topic = 'new-message') {
+  if (!endpoints.length || !env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return;
   const key = await crypto.subtle.importKey('jwk', JSON.parse(env.VAPID_PRIVATE), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const part = o => b64u(new TextEncoder().encode(JSON.stringify(o)));
-  await Promise.all(results.map(async ({ endpoint }) => {
+  await Promise.all(endpoints.map(async endpoint => {
     const head = part({ typ: 'JWT', alg: 'ES256' }) + '.' + part({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: origin });
     const sig = b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(head)));
     try {
-      const res = await fetcher(endpoint, { method: 'POST', headers: { TTL: '86400', Topic: 'new-message', Authorization: `vapid t=${head}.${sig}, k=${env.VAPID_PUBLIC}` } });
+      const res = await fetcher(endpoint, { method: 'POST', headers: { TTL: '86400', Topic: topic, Authorization: `vapid t=${head}.${sig}, k=${env.VAPID_PUBLIC}` } });
       if (res.status === 404 || res.status === 410) await env.DB.prepare('DELETE FROM push WHERE endpoint=?').bind(endpoint).run();
     } catch { /* the message is already in the inbox; a missed push is not an error */ }
   }));

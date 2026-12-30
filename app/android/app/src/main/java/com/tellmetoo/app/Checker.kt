@@ -23,13 +23,15 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         Api.init(applicationContext)
         if (Api.token == null) return Result.success()
         val me = try { Api.me(background = true) } catch (e: Fail) { return if (e.code == "offline" || e.status >= 500) Result.retry() else Result.success() }
-        val seen = Api.store.getInt("seen", 0)
-        val lastActivity = Api.store.getInt("seenActivity", 0)
-        Api.store.edit().putInt("seen", me.unread).putInt("seenActivity", me.activity).apply()
-        if (me.unread > seen) notify(applicationContext, me.unread)
+        // A message is news if it is newer than the last one told about, even when the unread count did not move.
+        val told = Api.store.getLong("lastMessage", 0)
+        if (me.newest > told) { Api.store.edit().putLong("lastMessage", me.newest).apply(); message(applicationContext, me) }
+        val likes = Api.store.getInt("seenLikes", 0)
+        val follows = Api.store.getInt("seenFollows", 0)
+        Api.store.edit().putInt("seenLikes", me.newLikes).putInt("seenFollows", me.newFollows).apply()
         Api.store.edit().putInt("unread", me.unread).apply(); Unread.update(applicationContext, me.unread)
         // Likes and new followers, as a count: who did it stays private, as in the app.
-        if (activityOn && me.activity > lastActivity) activity(applicationContext, me.activity)
+        if (activityOn && (me.newLikes > likes || me.newFollows > follows)) activity(applicationContext, me, me.newLikes > likes, me.newFollows > follows)
         // Announcements from the TellMeToo team, to everyone or to this person.
         if (newsOn && me.notices > 0) runCatching {
             val last = Api.store.getLong("lastNotice", 0)
@@ -44,7 +46,7 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         if (streakOn && me.streak > 0 && !me.streakToday && hour in 19..22 && Api.store.getString("streakReminded", "") != day) {
             Api.store.edit().putString("streakReminded", day).apply()
             channel(applicationContext, "streak", t("أيامك ورا بعض", "Your streak"))
-            show(applicationContext, 3, "streak", t("متضيّعش ${num(me.streak.toLong())} يوم", "Keep your ${me.streak}-day streak"), t("رد على سؤال واحد النهارده عشان أيامك ورا بعض تكمل.", "Answer one question today to keep it going."), "/")
+            show(applicationContext, 3, "streak", t("متضيّعش ${num(me.streak.toLong())} يوم", "Keep your ${me.streak}-day streak"), t("رد على سؤال واحد النهارده عشان أيامك ورا بعض تكمل.", "Answer one question today to keep it going."), "/messages")
         }
         return Result.success()
     }
@@ -74,8 +76,8 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         }
 
         /** Called whenever the app shows the inbox, so messages already seen don't notify again. */
-        fun seen(context: Context, unread: Int) {
-            Api.store.edit().putInt("seen", unread).putInt("unread", unread).apply(); Unread.update(context, unread)
+        fun seen(context: Context, unread: Int, newest: Long) {
+            Api.store.edit().putInt("unread", unread).putLong("lastMessage", maxOf(newest, Api.store.getLong("lastMessage", 0))).apply(); Unread.update(context, unread)
             NotificationManagerCompat.from(context).cancel(1)
         }
 
@@ -89,24 +91,26 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
                 .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setAutoCancel(true).setColor(0xFFFFC815.toInt()).build()
             try { NotificationManagerCompat.from(context).notify(id, note) } catch (_: SecurityException) {}
         }
-        private fun activity(context: Context, n: Int) {
+        // Says which it was, and opens it: the liked answer, or Activity.
+        private fun activity(context: Context, me: Me, liked: Boolean, followed: Boolean) {
             channel(context, "activity", t("لايكات ومتابعين", "Likes and followers"))
-            show(context, 2, "activity", "TellMeToo", if (n == 1) t("في حاجة جديدة على ردودك: لايك أو متابع جديد", "Something new: a like or a new follower") else t("${num(n.toLong())} حاجات جديدة: لايكات ومتابعين", "$n new likes and followers"), "/activity")
+            val likes = if (me.newLikes == 1) t("حد عمل لايك على ردك", "Someone liked your answer") else t("${num(me.newLikes.toLong())} لايكات جديدة على ردودك", "${me.newLikes} new likes on your answers")
+            val follows = if (me.newFollows == 1) t("متابع جديد بدأ يتابعك", "You have a new follower") else t("${num(me.newFollows.toLong())} متابعين جداد", "${me.newFollows} new followers")
+            val text = if (liked && followed) likes + t("، و", ", and ") + follows else if (liked) likes else follows
+            show(context, 2, "activity", "TellMeToo", text, if (liked && !followed && me.likedAnswer > 0) "/a/${me.likedAnswer}" else "/activity")
         }
         private fun news(context: Context, id: Long, title: String, text: String, link: String?) {
             channel(context, "news", t("أخبار من TellMeToo", "News from TellMeToo"))
             show(context, 1000 + (id % 100000).toInt(), "news", title, text, link)
         }
 
-        private fun notify(context: Context, n: Int) {
-            if (!allowed(context)) return
-            val nm = context.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, t("رسايل جديدة", "New messages"), NotificationManager.IMPORTANCE_DEFAULT))
-            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
-            val text = if (n == 1) t("وصلتك رسالة جديدة", "You have a new message") else t("عندك ${num(n.toLong())} رسايل جديدة", "You have $n new messages")
-            val note = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.notification).setContentTitle("TellMeToo")
-                .setContentText(text).setContentIntent(open).setAutoCancel(true).setColor(0xFFFFC815.toInt()).build()
-            try { NotificationManagerCompat.from(context).notify(1, note) } catch (_: SecurityException) {}
+        // Who it is from (a name only when they sent it with their name), never what it says. One opens itself.
+        private fun message(context: Context, me: Me) {
+            channel(context, CHANNEL, t("رسايل جديدة", "New messages"))
+            val n = me.unread
+            val text = if (n > 1) t("عندك ${num(n.toLong())} رسايل جديدة مستنية ردك", "$n new messages are waiting for you")
+                else me.newestFrom?.let { t("رسالة جديدة من $it", "New message from $it") } ?: t("وصلك سؤال جديد من مجهول", "New anonymous question")
+            show(context, 1, CHANNEL, "TellMeToo", text, if (n > 1) "/messages" else "/m/${me.newest}")
         }
     }
 }
