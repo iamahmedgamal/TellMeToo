@@ -174,10 +174,9 @@ private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: 
                 StreakChip(me)
             }
             Text("\u2066${me.link}\u2069", style = strong, modifier = Modifier.padding(top = 4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(when (me.followers) { 0 -> t("لسه محدش بيتابعك", "No followers yet"); 1 -> t("شخص واحد بيتابعك", "1 follower"); else -> t("${num(me.followers.toLong())} بيتابعوك", "${num(me.followers.toLong())} followers") })
-                Text(t("، ", ", "))
-                Link(t("اللي بتتابعهم", "People you follow"), onFollowing)
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(when (me.followers) { 0 -> t("لسه محدش بيتابعك", "No followers yet"); 1 -> t("شخص واحد بيتابعك", "1 follower"); else -> t("${num(me.followers.toLong())} بيتابعوك", "${num(me.followers.toLong())} followers") }, modifier = Modifier.weight(1f, fill = false))
+                Btn(t("اللي بتتابعهم", "People you follow"), onFollowing, small = true, line = true)
             }
             val set = Api.config?.optJSONObject("question")
             val daily = if (set != null) t(set.optString("ar").ifEmpty { set.optString("en") }, set.optString("en").ifEmpty { set.optString("ar") }) else ""

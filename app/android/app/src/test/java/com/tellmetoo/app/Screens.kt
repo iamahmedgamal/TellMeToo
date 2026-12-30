@@ -45,6 +45,11 @@ class Screens {
     /** Waits for [text]; on a timeout it saves what the screen showed, so CI logs carry the picture. */
     private fun waitFor(text: String) = try { rule.waitUntil(30_000) { rule.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }
         catch (e: Throwable) { runCatching { shot("x-waiting-for-" + text.hashCode().toUInt()) }; throw e }
+    /** Home and the inbox are long lists: scroll the text into view before waiting for it. */
+    private fun seek(text: String) {
+        rule.waitUntil(30_000) { rule.onAllNodes(hasScrollToNodeAction()).fetchSemanticsNodes().isNotEmpty() && runCatching { rule.onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText(text, substring = true)) }.isSuccess }
+        waitFor(text)
+    }
     private fun shot(name: String) {
         rule.waitForIdle()
         shots.mkdirs()
@@ -64,7 +69,7 @@ class Screens {
     @Test fun start() { open(false); waitFor("كمّل بحساب جوجل"); shot("1-start") }
     /** Signed in, the app opens on Home; the inbox is the Messages tab. */
     private fun messages(en: Boolean = false) { waitFor(if (en) "Messages" else "رسايلي"); rule.onNodeWithText(if (en) "Messages" else "رسايلي").performClick() }
-    @Test fun inbox() { open(true); messages(); waitFor("بنجمة"); shot("2-inbox") }
+    @Test fun inbox() { open(true); messages(); seek("بنجمة"); shot("2-inbox") }
     @Test fun feed() { open(true); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("2a-home") }
     @Test fun explore() { open(true); waitFor("استكشف"); rule.onNodeWithText("استكشف").performClick(); waitFor("ناس تتابعها"); shot("2b-explore") }
     @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); shot("2c-profile") }
@@ -77,14 +82,14 @@ class Screens {
     @Test fun games() { open(true); messages(); waitFor("غيّر السؤال"); rule.onNodeWithText("غيّر السؤال").performClick(); waitFor("أو اختار كارت جاهز"); shot("2i-games") }
     @Test fun darkHome() { open(true, "dark"); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("6a-home-dark") }
     @Test fun darkProfile() { open(true, "dark"); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); shot("6b-profile-dark") }
-    @Test fun message() { open(true); messages(); waitFor("بنجمة"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("المدرج", substring = true))
+    @Test fun message() { open(true); messages(); seek("بنجمة"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("المدرج", substring = true))
         rule.onNode(hasText("المدرج", substring = true) and hasClickAction()).performClick(); waitFor("انشر الرد"); shot("3-message") }
-    @Test fun replied() { open(true); messages(); waitFor("بنجمة")
+    @Test fun replied() { open(true); messages(); seek("بنجمة")
         // The list is lazy: the message sits below the fold, so scroll the list to it before looking for it.
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("شعر", substring = true))
         rule.onNode(hasText("شعر", substring = true) and hasClickAction()).performClick(); waitFor("عدّل الرد"); shot("4-replied") }
     @Test fun settings() { open(true); messages(); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
-    @Test fun dark() { open(true, "dark"); messages(); waitFor("بنجمة"); shot("6-inbox-dark") }
+    @Test fun dark() { open(true, "dark"); messages(); seek("بنجمة"); shot("6-inbox-dark") }
     @Test fun english() { open(true, ar = false); messages(true); waitFor("Questions for you"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Your messages")); waitFor("Your messages"); shot("7-inbox-english") }
     @Test fun story() {
         val c = ApplicationProvider.getApplicationContext<android.content.Context>()
