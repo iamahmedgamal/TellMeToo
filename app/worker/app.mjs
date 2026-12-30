@@ -58,7 +58,7 @@ export function configProblems(env) {
   return bad;
 }
 
-export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, undoWait = 6000 } = {}) {
+export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, undoWait } = {}) {
   let verify, verifyFor;
   const verifier = env => {
     if (verifyFor !== env.FIREBASE_PROJECT_ID) {
@@ -128,10 +128,10 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       // The owner sees how many people follow them, never who.
       const [followers, following] = await Promise.all(['followee', 'follower'].map(c => this.q(`SELECT count(*) AS n FROM follows WHERE ${c}=?`, u.id).first('n')));
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
-      const days = await streak.brief(this, u); u.best_streak = Math.max(u.best_streak || 0, days.streak);
+      const app = await settings(this.env), days = await streak.brief(this, u); u.best_streak = Math.max(u.best_streak || 0, days.streak);
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
-        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: extras.weekReady(u), namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined,
-        avatarHeld: await looks.avatarHeld(this, u), birthday: u.bday || undefined, birthdayToday: u.bday && u.bday === gifts.cairoDay() || undefined, coins: u.coins || undefined, actAs: u.acts || u.actor ? 'official' : undefined, acting: u.actor ? 'official' : undefined };
+        answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: app.weekly ? extras.weekReady(u) : undefined, namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined,
+        avatarHeld: await looks.avatarHeld(this, u), birthday: u.bday || undefined, birthdayToday: app.birthdays && u.bday && u.bday === gifts.cairoDay() || undefined, coins: u.coins || undefined, actAs: u.acts || u.actor ? 'official' : undefined, acting: u.actor ? 'official' : undefined };
     }
     // How much happened since the owner last looked: likes from others and new followers, up to 99.
     async fresh(u) {
@@ -188,7 +188,9 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if ('namedOnly' in b) { need(typeof b.namedOnly === 'boolean', 400, 'bad_value'); next.named_only = +b.namedOnly; }
       if ('birthday' in b) { need(b.birthday === null || gifts.BDAY.test(b.birthday), 400, 'bad_birthday'); next.bday = b.birthday; }
       if ('welcomed' in b) { need(b.welcomed === true, 400, 'bad_value'); next.welcomed = 1; }
+      // Closing this only stops new changes. Words someone already hid keep protecting them.
       if ('hiddenWords' in b) {
+        await this.feature('hiddenWords');
         need(Array.isArray(b.hiddenWords) && b.hiddenWords.length <= 50, 400, 'bad_words');
         const list = [...new Set(b.hiddenWords.map(w => line(w, 40, 'bad_words')))];
         next.hidden_words = list.length ? await this.keys.seal(JSON.stringify(list), 'words:' + u.id) : null;
@@ -376,8 +378,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if (rude && app.holdFlagged) await held.hold(this, { uid: u.id, body, sender, receipt, created: now(), trace: seen, from, prompt });
       else await this.q('INSERT INTO messages(uid,body,sender,receipt,box,created,trace,from_uid,prompt) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(receipt) DO NOTHING', u.id, body, sender, receipt, box, now(), seen, from, prompt).run();
       sawMessage(this);
-      // The sender has five seconds to take it back, and nobody should be called to a message that is no longer there.
-      if (box === 'inbox') this.ctx?.waitUntil?.(new Promise(done => setTimeout(done, undoWait)).then(async () => { if (await this.q('SELECT 1 FROM messages WHERE receipt=?', receipt).first()) await notify(this.env, u.id, this.url.origin, pushFetcher); }).catch(e => console.error('push error', e?.name)));
+      // While the sender can still take it back, the owner is not told: nobody should be called to a message that is no longer there.
+      if (box === 'inbox') this.ctx?.waitUntil?.(new Promise(done => setTimeout(done, app.undo ? undoWait ?? (app.undoSeconds + 1) * 1000 : 0)).then(async () => { if (await this.q('SELECT 1 FROM messages WHERE receipt=?', receipt).first()) await notify(this.env, u.id, this.url.origin, pushFetcher); }).catch(e => console.error('push error', e?.name)));
       return { ok: true, care: verdict.action === 'care' || undefined };
     }
     // A question the owner asks themselves, to answer as if someone had asked. It lands in their inbox like any other.
@@ -548,8 +550,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handle: { min: handleMin, max: handleMax, dots: false } };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handle: { min: handleMin, max: handleMax, dots: false } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -624,7 +626,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if (m === 'GET' && p === '/notices') return notices.list(this, u);
       if (m === 'POST' && p === '/notices/seen') return notices.saw(this, u, b.id, need);
       if (m === 'POST' && p === '/notices/opened') return notices.opened(this, u, b.id, need);
-      if (m === 'POST' && p === '/me/ask') return this.askSelf(u, b);
+      if (m === 'POST' && p === '/me/ask') { await this.feature('selfAsk'); return this.askSelf(u, b); }
       if (m === 'GET' && p === '/prompts') return prompts.list(this, u);
       if (m === 'POST' && p === '/prompts') { await this.feature('promptLinks'); return prompts.make(this, u, b, { need, line, ownText, now }); }
       if (m === 'DELETE' && (x = p.match(/^\/prompts\/(\d+)$/))) return prompts.remove(this, u, x[1], { need, now });

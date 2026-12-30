@@ -159,3 +159,18 @@ test('a message keeps the prompt link it came through, also after a review, and 
   await desk('PATCH', '/settings', { promptLinks: false }); assert.equal((await farah('POST', '/api/prompts', { text: 'تاني' })).data.error, 'feature_off');
   assert.equal((await anon('GET', '/api/p/farah?q=' + link.id)).data.asked, undefined); await desk('PATCH', '/settings', { promptLinks: true });
 });
+
+test('staff can close each of the newer features, and every client is told', async () => {
+  const lamia = await join('lamia', '10.4.12.0'), anon = browser(mf, '10.4.12.1'), config = async () => (await anon('GET', '/api/config')).data, set = b => desk('PATCH', '/settings', b);
+  const keys = ['undo', 'hiddenWords', 'selfAsk', 'cards', 'weekly', 'instagram', 'widget', 'appLock', 'ratePrompt'];
+  let c = await config(); assert.ok(keys.every(k => c[k] === true)); assert.equal(c.undoSeconds, 5);
+  assert.equal((await lamia('PATCH', '/api/me', { hiddenWords: ['بطيخ'] })).status, 200); await db.prepare("UPDATE users SET bday=strftime('%m-%d','now','+2 hours') WHERE handle='lamia'").run();
+  assert.equal((await set({ undoSeconds: 2 })).data.error, 'bad_number'); assert.equal((await set({ undo: 'no' })).data.error, 'bad_value');
+  await set({ ...Object.fromEntries(keys.map(k => [k, false])), undoSeconds: 8, birthdays: false }); c = await config(); assert.ok(keys.every(k => c[k] === false)); assert.equal(c.undoSeconds, 8);
+  assert.equal((await lamia('POST', '/api/me/ask', { text: 'سؤال' })).data.error, 'feature_off'); assert.equal((await lamia('PATCH', '/api/me', { hiddenWords: [] })).data.error, 'feature_off');
+  const me = (await lamia('GET', '/api/me')).data; assert.equal(me.week, undefined); assert.equal(me.birthdayToday, undefined);
+  // Words hidden before still work, and a sender can still delete their own message from its page.
+  const key = secret(); assert.equal((await anon('POST', '/api/p/lamia', { text: 'بتحب بطيخ', receipt: key })).status, 200); const box = (await lamia('GET', '/api/messages')).data; assert.deepEqual([box.items.length, box.filtered], [0, 1]);
+  assert.equal((await anon('DELETE', '/api/r/' + key, {})).status, 200);
+  await set({ ...Object.fromEntries(keys.map(k => [k, true])), undoSeconds: 5, birthdays: true }); assert.equal((await lamia('POST', '/api/me/ask', { text: 'سؤال' })).status, 200);
+});
