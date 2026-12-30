@@ -242,12 +242,13 @@ export function RandomAsk() {
 const IDEAS = [['قولي رأيك فيّا بصراحة', 'Tell me honestly what you think of me'], ['إيه أول حاجة لفتت نظرك فيّا؟', 'What was the first thing you noticed about me?'], ['اسألني أي حاجة', 'Ask me anything'], ['اعترفلي بحاجة', 'Confess something to me']];
 export function PromptLinks({ me }) {
   const [list, setList] = useState(), [open, setOpen] = useState(false), [text, setText] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const config = useConfig();
   useEffect(() => { api('GET', '/prompts').then(setList, () => setList({ items: [], max: 10 })); }, []);
   const url = p => `https://${link(me.handle)}?q=${p.id}`;
   const make = async t => { setBusy(true); setError(''); try { const p = await api('POST', '/prompts', { text: t }); setList({ ...list, items: [p, ...list.items] }); setText(''); setOpen(false); } catch (e) { setError(e.code === 'too_many_prompts' ? T('عندك 10 لينكات. امسح واحد الأول.', 'You have 10 links. Delete one first.') : why(e)); } finally { setBusy(false); } };
   const story = async p => { const r = await shareCard(await drawCard({ theme: me.theme, title: p.text, url: link(me.handle) + '?q=' + p.id }), url(p)); if (r === 'saved') toast(T('الصورة نزلت عندك', 'Picture saved')); };
   const remove = async p => { try { await api('DELETE', '/prompts/' + p.id, {}); setList({ ...list, items: list.items.filter(x => x.id !== p.id) }); } catch (e) { toast(why(e)); } };
-  if (!list) return null;
+  if (!list || config?.promptLinks === false) return null;
   return <section className="prompt-links">
     <div className="section-head"><h2>{T('لينكات بسؤال', 'Links with a question')}</h2><button className="btn small" onClick={() => setOpen(true)}>{T('لينك جديد', 'New link')}</button></div>
     {!list.items.length && <p className="fine">{T('اعمل لينك بسؤال معيّن وحطه في الستوري، والرسايل اللي تيجي منه هتعرف إنها من السؤال ده.', 'Make a link with its own question for your story. Messages from it show which question they answer.')}</p>}
