@@ -580,6 +580,8 @@ fun WeekCard(me: Me, setMe: (Me) -> Unit) {
 @Composable
 fun Visitors(me: Me) {
     if (!Api.on("visitors")) return
+    // Nothing is advertised that can’t be bought yet.
+    if (!me.plus && !Api.opened("plusSale")) return
     val l = look
     if (!me.plus) {
         Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

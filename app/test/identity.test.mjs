@@ -28,7 +28,7 @@ test('a new name is 5 to 20 letters, digits and underscores, and nobody can pass
   for (const h of ['mona_samy', '_mona_', 'mona1', 'teammate']) assert.equal((await ask(h)).free, true, h);
   assert.equal((await b('POST', '/api/signup', { idToken: await idToken('g-x'), handle: 'supporter', name: 'x', birthYear: 1990, terms: true })).status, 200); assert.equal((await browser(mf, '10.6.0.9')('POST', '/api/signup', { idToken: await idToken('g-y'), handle: '0fficial', name: 'x', birthYear: 1990, terms: true })).data.error, 'handle_taken');
   await desk('PATCH', '/settings', { reservedNames: ['vodafone'], handleMin: 6 }); assert.equal((await ask('v0dafone')).free, false); assert.equal((await ask('mona1')).error, 'bad_handle');
-  assert.deepEqual((await b('GET', '/api/config')).data.handle, { min: 6, max: 20, dots: false }); await desk('PATCH', '/settings', { handleMin: 5 }); assert.equal((await b('GET', '/api/config')).data.reservedNames, undefined);
+  assert.deepEqual((await b('GET', '/api/config')).data.handle, { min: 6, max: 20, dots: false, days: 30 }); await desk('PATCH', '/settings', { handleMin: 5 }); assert.equal((await b('GET', '/api/config')).data.reservedNames, undefined);
 });
 
 test('staff take a name from one person and give it to another', async () => {
@@ -80,4 +80,17 @@ test('a public picture that looks wrong is hidden until staff decide', async () 
   const down = (await put('avatar', 9)).data; await wait(1, () => db.prepare("SELECT tries FROM pic_checks WHERE state='wait'").first('tries')); assert.equal(await open(down.avatar), 200);
   const set = await desk('POST', `/users/${id.hana_ali}/avatar`, jpg(1)); assert.equal(set.status, 200); assert.equal(await open(new URL(set.data.avatar).pathname), 200); assert.equal((await db.prepare('SELECT count(*) AS n FROM pic_checks').first('n')), 0);
   await desk('PATCH', '/settings', { photoCheck: false }); await put('avatar', 1); assert.equal((await db.prepare('SELECT count(*) AS n FROM pic_checks').first('n')), 0);
+});
+
+test('a person changes their page name once a month, and the old one waits for them', async () => {
+  const b = await join('nada_ali', '10.6.2.1'), other = await join('omar_zed', '10.6.2.2'), change = h => b('PATCH', '/api/me', { handle: h }), later = () => db.prepare("UPDATE users SET handle_at=1 WHERE handle_at IS NOT NULL").run();
+  assert.equal((await change('nada.ali')).data.error, 'bad_handle'); assert.equal((await change('omar_zed')).data.error, 'handle_taken'); assert.equal((await change('tellmetoo')).data.error, 'handle_taken');
+  assert.equal((await change('nada_ali')).data.handleNext, undefined, 'the same name is not a change');
+  const done = (await change('Nada_New')).data; assert.equal(done.handle, 'nada_new'); assert.ok(done.handleNext > Date.now() / 1000 + 29 * 86400);
+  assert.equal((await b('GET', '/api/p/nada_ali')).data.error, 'no_page'); assert.equal((await change('nada_two')).data.error, 'handle_wait');
+  assert.equal((await other('PATCH', '/api/me', { handle: 'nada_ali' })).data.error, 'handle_taken');
+  await later(); assert.equal((await change('nada_ali')).data.handle, 'nada_ali', 'only they can take it back');
+  await later(); await desk('PATCH', '/settings', { handleDays: 0 });
+  assert.equal((await change('nada_three')).data.error, 'handle_fixed'); assert.equal((await b('GET', '/api/me')).data.handleFixed, true);
+  await desk('PATCH', '/settings', { handleDays: 30 });
 });

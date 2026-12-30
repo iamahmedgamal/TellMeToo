@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, go, ago, mode, setMode, textSize, setTextSize, uploadPic, useConfig, setActing } from './lib.mjs';
+import { api, T, why, go, ago, mode, setMode, textSize, setTextSize, useConfig, setActing } from './lib.mjs';
 import { COLORS } from './card.mjs';
 import { A, Err, Face, LangSwitch } from './parts.jsx';
 import { pushState, pushOn } from './home.jsx';
 import { StoryLooks, Birthday } from './extras.jsx';
+import { EditProfile } from './social.jsx';
 
 export function Settings({ me, setMe }) {
-  const cfgAll = useConfig(), pictures = cfgAll?.pictures, cfgThemes = cfgAll?.themes;
-  const [name, setName] = useState(me.name), [words, setWords] = useState(me.hiddenWords.join('\n')), [msg, setMsg] = useState(''), [error, setError] = useState(''), [bye, setBye] = useState(), [push, setPush] = useState(), [look, setLook] = useState(mode());
+  const cfgAll = useConfig(), cfgThemes = cfgAll?.themes;
+  const [edit, setEdit] = useState(false), [words, setWords] = useState(me.hiddenWords.join('\n')), [msg, setMsg] = useState(''), [error, setError] = useState(''), [bye, setBye] = useState(), [push, setPush] = useState(), [look, setLook] = useState(mode());
   useEffect(() => { pushState().then(setPush, () => {}); }, []);
   const save = body => { setError(''); setMsg(''); return api('PATCH', '/me', body).then(x => { setMe(x); setMsg(T('اتحفظ', 'Saved')); }, e => setError(why(e))); };
   const colors = { yellow: T('أصفر', 'Yellow'), red: T('أحمر', 'Red'), green: T('أخضر', 'Green'), blue: T('أزرق', 'Blue'), pink: T('بمبي', 'Pink') };
@@ -19,10 +20,9 @@ export function Settings({ me, setMe }) {
       <button className="btn small" onClick={() => { setActing(!me.acting); setMe(undefined); go('/'); }}>{me.acting ? T('ارجع لحسابي', 'Back to my account') : T('استخدم الحساب الرسمي', 'Use the official account')}</button></div>}
     <p className="saved" role="status">{msg}</p>{error && <Err>{error}</Err>}
     <h2 className="group">{T('حسابك', 'Your account')}</h2>
-    <section className="pic-pick"><Face p={me} size={88} />{pictures !== false && <label className="btn small line">{me.avatar ? T('غيّر صورتك', 'Change your picture') : T('حط صورة ليك', 'Add your picture')}<input type="file" accept="image/*" onChange={async e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setError(''); setMsg(T('بنرفع الصورة…', 'Uploading…')); try { setMe(await uploadPic('avatar', f)); setMsg(T('اتحفظ', 'Saved')); } catch (x) { setMsg(''); setError(why(x)); } }} /></label>}
-      {me.avatar && <button className="btn small line" onClick={() => save({ avatar: null })}>{T('شيل الصورة', 'Remove picture')}</button>}</section>
-    {me.avatarHeld && <p className="held-note">{T('صورتك الجديدة بتتراجع قبل ما تظهر للناس. لحد ما تخلص، هيظهر أول حرف من اسمك.', 'Your new picture is being reviewed before people see it. Until then, your initial shows.')}</p>}
-    <form className="fields" onSubmit={e => { e.preventDefault(); save({ name }); }}><label htmlFor="n">{T('اسمك', 'Your name')}</label><div className="inline"><input id="n" dir="auto" maxLength={40} value={name} onChange={e => setName(e.target.value)} /><button className="btn" disabled={!name.trim() || name === me.name}>{T('احفظ', 'Save')}</button></div></form>
+    <section className="pic-pick"><Face p={me} size={64} /><p><strong dir="auto">{me.name}</strong><br /><bdi dir="ltr" className="fine">@{me.handle}</bdi></p></section>
+    <button type="button" className="btn line wide" onClick={() => setEdit(true)}>{T('عدّل الصورة والاسم واليوزرنيم', 'Edit picture, name and username')}</button>
+    {edit && <EditProfile me={me} setMe={setMe} onClose={() => setEdit(false)} onSave={() => { setEdit(false); setMsg(T('اتحفظ', 'Saved')); }} />}
     <fieldset><legend>{T('لون صفحتك', 'Your page colour')}</legend><div className="swatches">{Object.entries(colors).filter(([k]) => !cfgThemes || cfgThemes.includes(k) || me.theme === k).map(([k, l]) => <label key={k} style={{ '--c': COLORS[k] }}><input type="radio" name="theme" checked={me.theme === k} onChange={() => save({ theme: k })} /><span>{l}</span></label>)}</div></fieldset>
     <Birthday me={me} save={save} />
     <h2 className="group">{T('الخصوصية والأمان', 'Privacy and safety')}</h2>

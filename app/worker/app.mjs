@@ -130,7 +130,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const [followers, following] = await Promise.all(['followee', 'follower'].map(c => this.q(`SELECT count(*) AS n FROM follows WHERE ${c}=?`, u.id).first('n')));
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       const app = await settings(this.env), days = await streak.brief(this, u); u.best_streak = Math.max(u.best_streak || 0, days.streak);
-      return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
+      const renaming = app.handleDays > 0 && !this.fixedHandle(u);
+      return { handleFixed: renaming ? undefined : true, handleNext: renaming && u.handle_at > now() ? u.handle_at : undefined, handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
         answers: s.answers, likes: s.likes, activity: await this.fresh(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: app.weekly ? extras.weekReady(u) : undefined, namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined,
         avatarHeld: await looks.avatarHeld(this, u), birthday: u.bday || undefined, birthdayToday: app.birthdays && u.bday && u.bday === gifts.cairoDay() || undefined, coins: u.coins || undefined, actAs: u.acts || u.actor ? 'official' : undefined, acting: u.actor ? 'official' : undefined };
     }
@@ -185,6 +186,27 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if (this.email && this.email !== u.email) await this.q('UPDATE users SET email=? WHERE id=?', this.email, u.id).run();
       return { ...await this.startSession(u.id, b.client), me: await this.me(u) };
     }
+    // Whoever the app knows by this name (staff, the official account) keeps it.
+    fixedHandle(u) { return !!u.admin || u.verified === 2 || u.verified === 3; }
+    // The old name stops working and is kept from everyone else for six months.
+    async rename(u, raw) {
+      const handle = await handles(this, raw, need), { handleDays } = await settings(this.env), t = now();
+      if (handle === u.handle) return null;
+      need(handleDays > 0 && !this.fixedHandle(u), 403, 'handle_fixed');
+      need(!(u.handle_at > t), 429, 'handle_wait');
+      await this.limit('rename', u.id, 10, HOUR);
+      const hash = await this.keys.hash('handle', handle), old = await this.keys.hash('handle', u.handle), back = hash === u.old_handle;
+      need(!await taken(this, handle) && (back ? !await this.q('SELECT 1 FROM users WHERE handle=?', handle).first() : await this.freeHandle(handle)), 409, 'handle_taken');
+      const same = 'id=? AND handle=? AND coalesce(handle_at,0)<=?';
+      try {
+        const done = await this.env.DB.batch([
+          this.q(`INSERT OR REPLACE INTO retired_handles SELECT ?,? WHERE EXISTS(SELECT 1 FROM users WHERE ${same})`, old, t + 180 * DAY, u.id, u.handle, t),
+          this.q(`UPDATE users SET handle=?,handle_at=?,old_handle=? WHERE ${same}`, handle, t + handleDays * DAY, old, u.id, u.handle, t),
+          ...(back ? [this.q('DELETE FROM retired_handles WHERE hash=?', hash)] : [])]);
+        need(done[1].meta.changes, 429, 'handle_wait');
+      } catch (e) { need(!/UNIQUE/.test(String(e?.message)), 409, 'handle_taken'); throw e; }
+      return { handle, handle_at: t + handleDays * DAY, old_handle: old };
+    }
     async updateMe(u, b) {
       const next = { ...u };
       if ('name' in b) next.name = ownText(line(b.name, 40, 'bad_name'));
@@ -203,6 +225,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         next.hidden_words = list.length ? await this.keys.seal(JSON.stringify(list), 'words:' + u.id) : null;
       }
       if ('avatar' in b) { need(b.avatar === null, 400, 'bad_value'); next.avatar = null; }
+      // Last of the checks, so a refused field never leaves a new name behind.
+      if ('handle' in b) Object.assign(next, await this.rename(u, b.handle));
       await this.q('UPDATE users SET name=?,bio=?,prompt=?,theme=?,paused=?,hidden_words=?,avatar=?,named_only=?,welcomed=? WHERE id=?', next.name, next.bio || '', next.prompt, next.theme, next.paused, next.hidden_words, next.avatar ?? null, next.named_only || 0, next.welcomed || 0, u.id).run();
       if ('birthday' in b) await this.q('UPDATE users SET bday=? WHERE id=?', next.bday ?? null, u.id).run();
       if (u.avatar && !next.avatar) await drop(this.env, [u.avatar]);
@@ -559,8 +583,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, ads, adBanner, adRewarded, plusSale } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, handle: { min: handleMin, max: handleMax, dots: false } };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, handleDays, ads, adBanner, adRewarded, plusSale } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, handle: { min: handleMin, max: handleMax, dots: false, days: handleDays } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 

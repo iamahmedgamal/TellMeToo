@@ -24,6 +24,7 @@ data class Me(
     val badges: List<Badge> = emptyList(), val week: Boolean = false, val support: Int = 0,
     val official: Boolean = false, val staff: Boolean = false, val actAs: Boolean = false, val acting: Boolean = false, val avatarHeld: Boolean = false,
     val birthday: String? = null, val birthdayToday: Boolean = false, val coins: Int = 0,
+    val handleNext: Long = 0, val handleFixed: Boolean = false,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val who get() = Person(handle, name, avatar, verified, plus, official, staff)
@@ -39,6 +40,7 @@ data class Me(
             j.optJSONArray("badges").objects().map { Badge.of(it) }, j.optBoolean("week"), j.optInt("support"),
             j.optBoolean("official"), j.optBoolean("staff"), j.has("actAs"), j.has("acting"), j.optBoolean("avatarHeld"),
             j.str("birthday"), j.optBoolean("birthdayToday"), j.optInt("coins"),
+            j.optLong("handleNext"), j.optBoolean("handleFixed"),
         )
     }
 }

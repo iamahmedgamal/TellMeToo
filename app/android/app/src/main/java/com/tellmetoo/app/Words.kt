@@ -23,6 +23,8 @@ private val ERRORS = mapOf(
     "slow_down" to ("عملت ده كتير في وقت قصير. استنى شوية وجرّب تاني." to "That’s a lot in a short time. Wait a little and try again."),
     "suspended" to ("الحساب ده موقوف بسبب بلاغات." to "This account is suspended because of reports."),
     "handle_taken" to ("الاسم ده محجوز. جرّب اسم تاني." to "That name is taken. Try another."),
+    "handle_wait" to ("غيّرت اسم الصفحة قريب. استنى لحد ما الميعاد ييجي." to "You changed your username recently. Wait until it opens again."),
+    "handle_fixed" to ("اسم الصفحة ده مش بيتغيّر." to "This username can’t be changed."),
     "too_young" to ("TellMeToo لمن هم 18 سنة أو أكبر." to "TellMeToo is for people aged 18 or over."),
     "bad_year" to ("اكتب سنة ميلادك كاملة، زي 1999." to "Enter your full birth year, like 1999."),
     "bad_name" to ("اكتب اسم لحد 40 حرف." to "Enter a name of up to 40 characters."),
@@ -67,4 +69,5 @@ fun ago(at: Long): String {
 object Handles {
     val min get() = Api.config?.optJSONObject("handle")?.optInt("min", 5)?.takeIf { it > 0 } ?: 5
     val max get() = Api.config?.optJSONObject("handle")?.optInt("max", 20)?.takeIf { it > 0 } ?: 20
+    val days get() = Api.config?.optJSONObject("handle")?.optInt("days", 30) ?: 30
 }

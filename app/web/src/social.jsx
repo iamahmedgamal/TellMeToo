@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go } from './lib.mjs';
+import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go, uploadPic } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer, Voice } from './parts.jsx';
 import { drawCard, shareCard } from './card.mjs';
 import { Badges, Polls, Reactions, Visitors, QR, Invite, GiftSheet, GiftsRow, BoostSheet, RandomAsk } from './extras.jsx';
@@ -206,20 +206,32 @@ export function Profile({ me, setMe }) {
     {p && !p.answers.length && !p.pinned && <div className="empty"><Art kind="answers" /><p className="fine">{T('لما ترد على رسالة وتنشر الرد، هيظهر هنا وعلى صفحتك.', 'When you reply to a message and publish it, it shows here and on your page.')}</p></div>}
     <div className="cards">{p?.answers.map(a => <Answer key={a.id} a={a} who={me} theme={me.theme} mine onPin={() => load()} onGone={() => load()} onChange={x => setP(y => ({ ...y, answers: swap(y.answers, x) }))} />)}</div>
     {p?.next && <button className="btn line wide" onClick={() => load(true)}>{T('ردود أقدم', 'Older answers')}</button>}
-    {edit && <EditProfile me={me} onClose={() => setEdit(false)} onSave={m => { setMe(m); setEdit(false); setNote(T('اتحفظ', 'Saved')); }} />}
+    {edit && <EditProfile me={me} setMe={setMe} onClose={() => setEdit(false)} onSave={() => { setEdit(false); setNote(T('اتحفظ', 'Saved')); }} />}
     {note && <p className="toast" role="status">{note}</p>}
   </main>;
 }
 
-function EditProfile({ me, onClose, onSave }) {
-  const [name, setName] = useState(me.name), [bio, setBio] = useState(me.bio || ''), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  async function save(e) { e.preventDefault(); setBusy(true); setError(''); try { onSave(await api('PATCH', '/me', { name: name.trim(), bio: bio.trim() })); } catch (x) { setError(why(x)); } finally { setBusy(false); } }
+// The one place for who you are: picture, name, page name and bio. Profile and Settings both open it.
+export function EditProfile({ me, setMe, onClose, onSave }) {
+  const cfg = useConfig(), min = cfg?.handle?.min || 5, max = cfg?.handle?.max || 20, days = cfg?.handle?.days || 30;
+  const [name, setName] = useState(me.name), [handle, setHandle] = useState(me.handle), [bio, setBio] = useState(me.bio || ''), [busy, setBusy] = useState(false), [msg, setMsg] = useState(''), [error, setError] = useState('');
+  const wait = me.handleNext ? Math.max(1, Math.ceil((me.handleNext - Date.now() / 1000) / 86400)) : 0, fixed = me.handleFixed || wait > 0;
+  async function change(work, done) { setBusy(true); setError(''); try { const m = await work(); setMe(m); done(m); } catch (x) { setMsg(''); setError(why(x)); } finally { setBusy(false); } }
+  const save = e => { e.preventDefault(); change(() => api('PATCH', '/me', { name: name.trim(), bio: bio.trim(), ...(!fixed && handle !== me.handle ? { handle } : {}) }), onSave); };
   return <Sheet title={T('عدّل البروفايل', 'Edit profile')} onClose={onClose}><form className="fields" onSubmit={save}>
-    <label htmlFor="pn">{T('اسمك', 'Your name')}</label><input id="pn" dir="auto" maxLength={40} value={name} onChange={e => setName(e.target.value)} />
+    <section className="pic-pick"><Face p={me} size={76} /><div className="pic-actions">{cfg?.pictures !== false && <label className="btn small line">{me.avatar ? T('غيّر صورتك', 'Change your picture') : T('حط صورة ليك', 'Add your picture')}<input type="file" accept="image/*" disabled={busy} onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; setMsg(T('بنرفع الصورة…', 'Uploading…')); change(() => uploadPic('avatar', f), () => setMsg(T('الصورة اتحفظت', 'Picture saved'))); }} /></label>}
+      {me.avatar && <button type="button" className="btn small line" disabled={busy} onClick={() => change(() => api('PATCH', '/me', { avatar: null }), () => setMsg(T('الصورة اتشالت', 'Picture removed')))}>{T('شيل الصورة', 'Remove picture')}</button>}</div></section>
+    {me.avatarHeld && <p className="held-note">{T('صورتك الجديدة بتتراجع قبل ما تظهر للناس. لحد ما تخلص، هيظهر أول حرف من اسمك.', 'Your new picture is being reviewed before people see it. Until then, your initial shows.')}</p>}
+    <p className="saved" role="status">{msg}</p>
+    <label htmlFor="pn">{T('اسمك (اللي بيظهر للناس)', 'Your name (what people see)')}</label><input id="pn" dir="auto" maxLength={40} value={name} onChange={e => setName(e.target.value)} />
+    <label htmlFor="ph">{T('اسم الصفحة (اليوزرنيم)', 'Username')}</label>
+    {fixed ? <><p><bdi dir="ltr">@{me.handle}</bdi></p><p className="fine">{me.handleFixed ? T('اسم الصفحة ده مش بيتغيّر.', 'This username can’t be changed.') : T(`تقدر تغيّره تاني بعد ${n(wait)} يوم.`, `You can change it again in ${wait} days.`)}</p></>
+      : <><input id="ph" dir="ltr" maxLength={max} autoCapitalize="none" autoCorrect="off" spellCheck={false} value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))} />
+        <p className="fine">{T(`من ${n(min)} لـ ${n(max)} حرف: إنجليزي وأرقام و _، ولازم فيه حرف. بتغيّره مرة كل ${n(days)} يوم.`, `${min} to ${max} characters: English letters, numbers and _, with at least one letter. You can change it once every ${days} days.`)}</p>
+        {handle !== me.handle && <p className="fine"><strong>{T('خلي بالك: لينكك القديم هيقف، فحط الجديد مكانه في أي حتة شاركته فيها.', 'Your old link will stop working, so replace it wherever you shared it.')}</strong></p>}</>}
     <label htmlFor="pb">{T('نبذة عنك', 'About you')}</label><textarea id="pb" dir="auto" rows={3} maxLength={160} value={bio} onChange={e => setBio(e.target.value.replace(/\n/g, ' '))} placeholder={T('سطر أو اتنين، زي: بحب الكورة والقهوة', 'A line or two about you')} />
     <p className="fine">{n([...bio].length)}/160</p>
-    {error && <Err>{error}</Err>}<button className="btn wide" disabled={busy || !name.trim()}>{T('احفظ', 'Save')}</button>
-    <p className="fine">{T('الصورة ولون الصفحة من الإعدادات.', 'Your picture and page colour are in Settings.')}</p></form></Sheet>;
+    {error && <Err>{error}</Err>}<button className="btn wide" disabled={busy || !name.trim() || handle.length < min}>{T('احفظ', 'Save')}</button></form></Sheet>;
 }
 
 // A notice from staff stays over everything until the owner says they read it.

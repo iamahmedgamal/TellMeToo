@@ -19,7 +19,7 @@ const now = () => Math.floor(Date.now() / 1000);
 
 // Features staff can switch off, texts they can set, and limits. Every client reads these from /api/config.
 const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, question: null, blockWords: [], filterWords: [],
-  explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500, voice: true, voiceSeconds: 30, polls: true, support: true, crashes: true, gifts: false, boosts: false, photoCheck: true, handleMin: 5, handleMax: 20, reservedNames: [], updateText: null,
+  explore: true, likes: true, follows: true, daily: true, headline: null, themes: ['yellow', 'red', 'green', 'blue', 'pink'], minAndroid: 0, maxMessage: 500, voice: true, voiceSeconds: 30, polls: true, support: true, crashes: true, gifts: false, boosts: false, photoCheck: true, handleMin: 5, handleMax: 20, handleDays: 30, reservedNames: [], updateText: null,
   // Money: both stay closed until the accounts behind them exist. The ad units are Google's public test ones.
   ads: false, adBanner: 'ca-app-pub-5861917371724466/9428658528', adRewarded: 'ca-app-pub-5861917371724466/8768458175', plusSale: false,
   randomAsk: true, promptLinks: true, storyTemplates: true, birthdays: true, ...shop.SHOP,
@@ -172,7 +172,7 @@ async function bans(api) {
 async function saveSettings(api, b, { need, line }) {
   const put = {};
   for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls', 'support', 'crashes', 'gifts', 'boosts', 'photoCheck', 'randomAsk', 'promptLinks', 'storyTemplates', 'birthdays', 'undo', 'hiddenWords', 'selfAsk', 'cards', 'weekly', 'instagram', 'widget', 'appLock', 'ratePrompt', 'ads', 'plusSale']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
-  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['undoSeconds', 3, 15], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30], ['handleMin', 3, 10], ['handleMax', 12, 24]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
+  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['undoSeconds', 3, 15], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30], ['handleMin', 3, 10], ['handleMax', 12, 24], ['handleDays', 0, 365]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   for (const k of ['adBanner', 'adRewarded']) if (k in b) { need(typeof b[k] === 'string' && /^ca-app-pub-\d{16}\/\d{10}$/.test(b[k]), 400, 'bad_value'); put[k] = b[k]; }
   if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
   // A minimum above every version anyone has would lock everybody out with nothing to update to.

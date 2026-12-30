@@ -13,6 +13,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -161,7 +164,9 @@ fun Field(
     val l = look
     Column(modifier) {
         if (label != null) Text(label, style = strong, modifier = Modifier.padding(bottom = 6.dp))
-        val style = bodyStyle.copy(color = l.ink, textDirection = if (ltr) TextDirection.Ltr else TextDirection.Content)
+        // Latin words typed into an Arabic screen still start from the right.
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val style = bodyStyle.copy(color = l.ink, textDirection = if (ltr) TextDirection.Ltr else TextDirection.Content, textAlign = if (rtl && !ltr) TextAlign.Right else TextAlign.Left)
         BasicTextField(
             value, onChange, singleLine = lines == 1, minLines = lines, textStyle = style, keyboardOptions = keyboard,
             cursorBrush = SolidColor(l.ink),
@@ -173,7 +178,7 @@ fun Field(
                     verticalAlignment = if (lines == 1) Alignment.CenterVertically else Alignment.Top,
                 ) {
                     if (leading != null) Text(leading, style = bodyStyle, color = l.soft)
-                    Box(Modifier.weight(1f)) { if (value.isEmpty()) Text(hint, style = style, color = l.soft); inner() }
+                    Box(Modifier.weight(1f), propagateMinConstraints = true) { if (value.isEmpty()) Text(hint, style = style, color = l.soft); inner() }
                 }
             },
         )

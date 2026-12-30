@@ -44,6 +44,8 @@ const ERRORS = {
   suspended: ['الحساب ده موقوف بسبب بلاغات.', 'This account is suspended because of reports.'],
   handle_taken: ['الاسم ده محجوز. جرّب اسم تاني.', 'That name is taken. Try another.'],
   get bad_handle() { return [`من ${rule.min} لـ ${rule.max} حرف: حروف إنجليزي وأرقام و _ بس.`, `Use ${rule.min} to ${rule.max} characters: English letters, numbers and _ only.`]; },
+  handle_wait: ['غيّرت اسم الصفحة قريب. استنى لحد ما الميعاد ييجي.', 'You changed your username recently. Wait until it opens again.'],
+  handle_fixed: ['اسم الصفحة ده مش بيتغيّر.', 'This username can’t be changed.'],
   too_young: ['TellMeToo لمن هم 18 سنة أو أكبر.', 'TellMeToo is for people aged 18 or over.'],
   bad_year: ['اكتب سنة ميلادك كاملة، زي 1999.', 'Enter your full birth year, like 1999.'],
   bad_name: ['اكتب اسم لحد 40 حرف.', 'Enter a name of up to 40 characters.'],

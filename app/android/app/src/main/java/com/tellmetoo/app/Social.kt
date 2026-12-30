@@ -469,33 +469,9 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
             Spacer(Modifier.height(30.dp))
         }
     }
-    if (editing) EditProfile(me, onClose = { editing = false }, onSave = { setMe(it); editing = false })
+    if (editing) EditProfile(me, setMe, onClose = { editing = false })
     if (qr) QRSheet(me, onClose = { qr = false })
     if (invite) InviteSheet(onClose = { invite = false })
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EditProfile(me: Me, onClose: () -> Unit, onSave: (Me) -> Unit) {
-    val l = look
-    val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(me.name) }
-    var bio by remember { mutableStateOf(me.bio) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf("") }
-    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = l.paper, contentColor = l.ink, shape = RoundedCornerShape(0.dp)) {
-        Column(Modifier.padding(horizontal = 22.dp).padding(bottom = 30.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(t("عدّل البروفايل", "Edit profile"), style = big.copy(fontSize = 28.sp, lineHeight = 34.sp))
-            Field(name, { name = it.take(40) }, label = t("اسمك", "Your name"))
-            Field(bio, { bio = it.replace('\n', ' ').take(160) }, label = t("نبذة عنك", "About you"), hint = t("سطر أو اتنين، زي: بحب الكورة والقهوة", "A line or two about you"), lines = 3)
-            Text("${num(bio.length.toLong())}/160", style = fine, color = l.soft)
-            if (error.isNotEmpty()) Err(error)
-            Btn(t("احفظ", "Save"), {
-                scope.launch { busy = true; error = ""; try { onSave(Api.update("name" to name.trim(), "bio" to bio.trim())) } catch (e: Fail) { error = why(e) } finally { busy = false } }
-            }, enabled = !busy && name.isNotBlank(), wide = true)
-            Text(t("الصورة ولون الصفحة من الإعدادات.", "Your picture and page colour are in Settings."), style = fine, color = l.soft)
-        }
-    }
 }
 
 @Composable

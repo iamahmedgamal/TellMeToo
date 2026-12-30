@@ -102,7 +102,8 @@ export function WeekCard({ me, setMe }) {
 export function Visitors({ me }) {
   const c = useConfig(), [v, setV] = useState();
   useEffect(() => { if (me.plus && on(c, 'visitors')) api('GET', '/visitors').then(setV, () => {}); }, [me.plus, c?.visitors]);
-  if (!on(c, 'visitors')) return null;
+  // Nothing is advertised that can’t be bought yet.
+  if (!on(c, 'visitors') || (!me.plus && c?.plusSale !== true)) return null;
   if (!me.plus) return <p className="visitors locked"><span className="plus-pill">Plus</span> {T('اعرف كام واحد زار صفحتك. أعداد بس، من غير أسماء.', 'See how many people visited your page. Numbers only, never names.')}</p>;
   if (!v) return null;
   const top = Math.max(1, ...v.days.map(d => d.n));

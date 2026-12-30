@@ -35,7 +35,7 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(me.name) }
+    var editing by remember { mutableStateOf(false) }
     var words by remember { mutableStateOf(me.hiddenWords.joinToString("\n")) }
     var saved by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
@@ -47,12 +47,6 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
         try { setMe(Api.update(*p)); saved = t("اتحفظ", "Saved") } catch (e: Fail) { error = why(e) }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> Checker.set(context, ok); notify = ok }
-    val pickFace = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            error = ""; saved = t("بنرفع الصورة…", "Uploading…")
-            try { setMe(Me.of(Api.upload("avatar", Pics.shrink(context, uri, "avatar")))); saved = t("اتحفظ", "Saved") } catch (e: Fail) { saved = ""; error = why(e) }
-        }
-    }
     fun toggleNotify(on: Boolean) {
         if (on && Build.VERSION.SDK_INT >= 33 && !Checker.allowed(context)) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
         else { Checker.set(context, on); notify = on }
@@ -76,27 +70,23 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
 
         Group(t("حسابك", "Your account"))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Face(me.who, 76.dp)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (Api.pictures) Btn(if (me.avatar == null) t("حط صورة ليك", "Add your picture") else t("غيّر صورتك", "Change your picture"),
-                    { pickFace.launch(androidx.activity.result.PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, small = true, icon = PICTURE)
-                if (me.avatar != null) Btn(t("شيل الصورة", "Remove picture"), { save("avatar" to JSONObject.NULL) }, small = true, line = true)
+            Face(me.who, 64.dp)
+            Column(Modifier.weight(1f)) {
+                Text(me.name, style = strong)
+                Text("\u2066@${me.handle}\u2069", style = fine, color = l.soft)
             }
         }
-        if (me.avatarHeld) Text(t("صورتك الجديدة بتتراجع قبل ما تظهر للناس. لحد ما تخلص، هيظهر أول حرف من اسمك.", "Your new picture is being reviewed before people see it. Until then, your initial shows."), style = fine, modifier = Modifier.padding(top = 14.dp).fillMaxWidth().background(look.off, androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(12.dp))
-        Part {
-            Field(name, { name = it.take(40) }, label = t("اسمك", "Your name"))
-            Btn(t("احفظ الاسم", "Save name"), { save("name" to name.trim()) }, enabled = name.isNotBlank() && name.trim() != me.name, small = true, modifier = Modifier.padding(top = 10.dp))
-        }
+        Btn(t("عدّل الصورة والاسم واليوزرنيم", "Edit picture, name and username"), { editing = true }, line = true, wide = true, modifier = Modifier.padding(top = 12.dp))
+        if (editing) EditProfile(me, setMe, onClose = { editing = false })
         Part {
             Text(t("لون صفحتك", "Your page colour"), style = strong, modifier = Modifier.padding(bottom = 10.dp))
             val names = mapOf("yellow" to t("أصفر", "Yellow"), "red" to t("أحمر", "Red"), "green" to t("أخضر", "Green"), "blue" to t("أزرق", "Blue"), "pink" to t("بمبي", "Pink"))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 COLORS.forEach { (k, c) ->
                     val on = me.theme == k
                     Text(names.getValue(k), color = Color.Black, style = if (on) strong else bodyStyle,
                         modifier = Modifier.background(c).border(2.dp, if (on) Color.Black else Color.Transparent)
-                            .selectable(on, role = Role.RadioButton) { save("theme" to k) }.padding(horizontal = 16.dp, vertical = 10.dp))
+                            .selectable(on, role = Role.RadioButton) { save("theme" to k) }.padding(horizontal = 12.dp, vertical = 10.dp))
                 }
             }
         }
