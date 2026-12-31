@@ -88,10 +88,12 @@ data class Look(val dark: Boolean, val c: Color = Yellow) {
 val LocalLook = staticCompositionLocalOf { Look(false) }
 val look: Look @Composable get() = LocalLook.current
 
-val bodyStyle = TextStyle(fontFamily = Body, fontSize = 17.sp, lineHeight = 27.sp, textDirection = TextDirection.Content)
-val big = TextStyle(fontFamily = Display, fontSize = 42.sp, lineHeight = 47.sp, textDirection = TextDirection.Content)
-val fine = bodyStyle.copy(fontSize = 14.sp, lineHeight = 21.sp)
-val strong = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
+// Every line starts from the reading side of the screen, so English inside an Arabic screen still sits on the right.
+private val side get() = if (Lang.ar) TextAlign.Right else TextAlign.Left
+val bodyStyle get() = TextStyle(fontFamily = Body, fontSize = 17.sp, lineHeight = 27.sp, textDirection = TextDirection.Content, textAlign = side)
+val big get() = TextStyle(fontFamily = Display, fontSize = 42.sp, lineHeight = 47.sp, textDirection = TextDirection.Content, textAlign = side)
+val fine get() = bodyStyle.copy(fontSize = 14.sp, lineHeight = 21.sp)
+val strong get() = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
 
 internal val sheet = PathParser().parsePathString(SHEET).toPath()
 internal val fold = PathParser().parsePathString(FOLD).toPath()

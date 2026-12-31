@@ -106,7 +106,7 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
                 when (t) {
                     Tab.Home -> FeedTab(me, open, onExplore = { tab = Tab.Explore }, onBell = bell)
                     Tab.Explore -> ExploreTab(me, open, onBell = bell)
-                    Tab.Messages -> Home(me, setMe, onSettings, onOut, onFollowing)
+                    Tab.Messages -> Home(me, setMe, onSettings, onOut, onFollowing, open)
                     Tab.Profile -> ProfileTab(me, setMe, open, onSettings, onFollowing, onBell = bell)
                 }
             }
