@@ -654,3 +654,11 @@ h2 .when .when-btn { font-size: inherit; }
 .like-group { display: inline-flex; align-items: center; }
 .like.like-who { min-width: 36px; justify-content: center; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .act-face { flex: none; line-height: 0; }
+
+/* A profile's two parts: answers and polls. */
+.page-tabs { display: flex; margin: 1rem 0 .8rem; }
+.page-tabs button { flex: 1; min-height: 50px; background: none; border: 0; border-bottom: 1px solid var(--rule); font: inherit; font-size: 1.08rem; font-weight: 600; color: var(--soft); cursor: pointer; }
+.page-tabs [aria-selected=true] { color: var(--ink); border-bottom: 4px solid var(--ink); }
+[data-mode=dark] .page-tabs [aria-selected=true] { border-color: var(--c); }
+.page-tabs button:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
+.page-tabs + .polls { margin-top: 0; }

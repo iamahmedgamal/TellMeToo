@@ -3,7 +3,7 @@ import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go, 
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer, Voice, When } from './parts.jsx';
 import { Questions } from './home.jsx';
 import { drawCard, shareCard } from './card.mjs';
-import { Badges, Polls, Reactions, Visitors, QR, Invite, GiftSheet, GiftsRow, BoostSheet, RandomAsk } from './extras.jsx';
+import { Badges, Polls, PageTabs, Reactions, Visitors, QR, Invite, GiftSheet, GiftsRow, BoostSheet, RandomAsk } from './extras.jsx';
 
 const n = x => (x || 0).toLocaleString('en');
 const on = (c, k) => c?.[k] !== false;
@@ -193,7 +193,7 @@ export function SortChips({ p, value, onPick }) {
   return <div className="chips" role="tablist">{[['', T('الأحدث', 'Newest')], ['likes', T('الأكتر لايكات', 'Most liked')]].map(([k, l]) => <button key={k} role="tab" aria-selected={value === k} className={value === k ? 'chip on' : 'chip'} onClick={() => onPick(k)}>{l}</button>)}</div>;
 }
 export function Profile({ me, setMe }) {
-  const c = useConfig(), [p, setP] = useState(), [error, setError] = useState(''), [edit, setEdit] = useState(false), [note, setNote] = useState(''), [sheet, setSheet] = useState(''), [sort, setSort] = useState('');
+  const c = useConfig(), [p, setP] = useState(), [error, setError] = useState(''), [edit, setEdit] = useState(false), [note, setNote] = useState(''), [sheet, setSheet] = useState(''), [sort, setSort] = useState(''), [polls, setPolls] = useState(false), hasPolls = on(c, 'polls'), onPolls = polls && hasPolls;
   const load = (more, by = sort) => api('GET', pagePath(me.handle, by, more && p.next)).then(r => setP(x => more ? { ...r, answers: [...x.answers, ...r.answers] } : r), e => setError(why(e)));
   const pick = by => { setSort(by); load(false, by); };
   useEffect(() => { load(); api('GET', '/me').then(setMe, () => {}); }, []);
@@ -208,7 +208,7 @@ export function Profile({ me, setMe }) {
       <Badges list={me.badges} />
       <dl className="stats">
         {on(c, 'follows') && <><div><dt>{T('متابع', 'followers')}</dt><dd>{n(me.followers)}</dd></div><div className="stat-link"><A to="/following"><dt>{T('بتتابعهم', 'following')}</dt><dd>{n(me.following)}</dd></A></div></>}
-        <div><dt>{T('رد منشور', 'answers')}</dt><dd>{n(me.answers)}</dd></div>{on(c, 'likes') && (p?.likesSort && me.answers > 1 ? <div className="stat-link"><button onClick={() => { pick('likes'); document.getElementById('answers')?.scrollIntoView({ behavior: 'smooth' }); }}><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></button></div> : <div><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></div>)}
+        <div><dt>{T('رد منشور', 'answers')}</dt><dd>{n(me.answers)}</dd></div>{on(c, 'likes') && (p?.likesSort && me.answers > 1 ? <div className="stat-link"><button onClick={() => { setPolls(false); pick('likes'); document.getElementById('answers')?.scrollIntoView({ behavior: 'smooth' }); }}><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></button></div> : <div><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></div>)}
       </dl>
       <div className="actions"><button className="btn" onClick={() => setEdit(true)}>{T('عدّل البروفايل', 'Edit profile')}</button>
         <button className="btn line" onClick={() => share('https://' + link(me.handle), T(`ابعتلي رسالة على TellMeToo`, 'Send me a message on TellMeToo'))}>{T('شارك صفحتك', 'Share your page')}</button></div>
@@ -218,18 +218,18 @@ export function Profile({ me, setMe }) {
     <Visitors me={me} />
     <GiftsRow me={me} />
     {on(c, 'badges') && me.badges?.length > 0 && <details className="badge-all"><summary>{T('شاراتك والجاية', 'Your badges and the next ones')}</summary><Badges list={me.badges} all /></details>}
-    <Polls list={p?.polls} mine onChange={l => setP(x => ({ ...x, polls: l }))} />
     {sheet === 'qr' && <QR me={me} onClose={() => setSheet('')} />}
     {sheet === 'invite' && <Invite onClose={() => setSheet('')} />}
     {me.followers > 0 && <p className="fine">{T('محدش غيرك بيشوف عدد متابعينك.', 'Only you see how many people follow you.')}</p>}
-    <h2 className="big sub" id="answers">{T('ردودك المنشورة', 'Your published answers')}</h2>
-    <SortChips p={p} value={sort} onPick={pick} />
+    {hasPolls ? <PageTabs polls={polls} count={p?.polls?.length} onPick={setPolls} /> : <h2 className="big sub" id="answers">{T('ردودك المنشورة', 'Your published answers')}</h2>}
     {error && <Err>{error}</Err>}
+    {onPolls ? p && <Polls list={p.polls} mine onChange={l => setP(x => ({ ...x, polls: l }))} /> : <>
+    <SortChips p={p} value={sort} onPick={pick} />
     {!p && !error && <Loading n={2} />}
     {p?.pinned && <div className="cards"><Answer a={p.pinned} who={me} theme={me.theme} mine pinned onPin={() => load()} onGone={() => load()} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}
     {p && !p.answers.length && !p.pinned && <div className="empty"><Art kind="answers" /><p className="fine">{T('لما ترد على رسالة وتنشر الرد، هيظهر هنا وعلى صفحتك.', 'When you reply to a message and publish it, it shows here and on your page.')}</p></div>}
     <div className="cards">{p?.answers.map(a => <Answer key={a.id} a={a} who={me} theme={me.theme} mine onPin={() => load()} onGone={() => load()} onChange={x => setP(y => ({ ...y, answers: swap(y.answers, x) }))} />)}</div>
-    {p?.next && <button className="btn line wide" onClick={() => load(true)}>{T('ردود أقدم', 'Older answers')}</button>}
+    {p?.next && <button className="btn line wide" onClick={() => load(true)}>{T('ردود أقدم', 'Older answers')}</button>}</>}
     {edit && <EditProfile me={me} setMe={setMe} onClose={() => setEdit(false)} onSave={() => { setEdit(false); setNote(T('اتحفظ', 'Saved')); }} />}
     {note && <p className="toast" role="status">{note}</p>}
   </main>;

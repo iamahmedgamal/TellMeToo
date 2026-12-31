@@ -368,7 +368,6 @@ fun PollsSection(list: List<Poll>, mine: Boolean, onChange: (List<Poll>) -> Unit
     var make by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(t("استطلاعات", "Polls"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.weight(1f))
             if (mine) Btn(t("استطلاع جديد", "New poll"), { make = true }, small = true)
         }
         if (list.isEmpty()) Text(t("اسأل الناس يختاروا بين حاجتين أو أكتر، بكلام أو بصور. التصويت من غير أسماء.", "Ask people to choose between options, in words or pictures. Votes are anonymous."), style = fine, color = l.soft)

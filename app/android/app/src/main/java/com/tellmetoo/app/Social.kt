@@ -239,6 +239,21 @@ fun When(at: Long, modifier: Modifier = Modifier) {
     Text(if (full) exact(at) else ago(at), style = fine, color = look.soft, modifier = modifier.clickable(role = Role.Button) { full = !full }.padding(vertical = 8.dp))
 }
 
+/** A profile's two parts. Shown only when there is a second part to open. */
+@Composable
+private fun ProfileTabs(polls: Boolean, count: Int, onPick: (Boolean) -> Unit) {
+    val l = look
+    Row(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        for ((k, label) in listOf(false to t("الردود", "Answers"), true to t("الاستطلاعات", "Polls") + if (count > 0) " ${num(count.toLong())}" else "")) {
+            val on = polls == k
+            Column(Modifier.weight(1f).semantics { selected = on }.clickable(role = Role.Tab) { onPick(k) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(label, style = strong.copy(fontSize = 18.sp), color = if (on) l.ink else l.soft, modifier = Modifier.padding(vertical = 12.dp))
+                Box(Modifier.fillMaxWidth().height(if (on) 4.dp else 1.dp).background(if (on) (if (l.dark) l.c else l.ink) else l.rule))
+            }
+        }
+    }
+}
+
 /** Newest or most liked, when the page's owner allows it. */
 @Composable
 private fun SortChips(byLikes: Boolean, onPick: (Boolean) -> Unit) {
@@ -474,17 +489,19 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
     var qr by remember { mutableStateOf(false) }
     var invite by remember { mutableStateOf(false) }
     var byLikes by remember { mutableStateOf(false) }
+    var polls by rememberSaveable { mutableStateOf(false) }
     suspend fun load(more: Boolean = false) {
         try { val x = Api.profile(me.handle, if (more) p?.next else null, byLikes); p = if (more && p != null) x.copy(answers = p!!.answers + x.answers) else x} catch (e: Fail) { error = why(e) }
     }
     fun sort(k: Boolean) { byLikes = k; scope.launch { load() } }
     LaunchedEffect(me.handle) { load(); runCatching { setMe(Api.me()) } }
+    val onPolls = polls && Api.on("polls")
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             ProfileHead(me.who, me.bio, me.theme,
                 stats = {
                     if (Api.on("follows")) { Stat(me.followers, t("متابع", "followers")); Stat(me.following, t("بتتابعهم", "following"), onFollowing) }
-                    Stat(me.answers, t("رد منشور", "answers")); if (Api.on("likes")) Stat(me.likes, t("لايك", "likes"), if (p?.likesSort == true && me.answers > 1) ({ sort(true) }) else null)
+                    Stat(me.answers, t("رد منشور", "answers")); if (Api.on("likes")) Stat(me.likes, t("لايك", "likes"), if (p?.likesSort == true && me.answers > 1) ({ polls = false; sort(true) }) else null)
                 },
                 actions = {
                     Btn(t("عدّل البروفايل", "Edit profile"), { editing = true }, Modifier.weight(1f))
@@ -506,15 +523,17 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
                 Visitors(me)
                 GiftsRow()
             }
-            p?.let { x -> PollsSection(x.polls, mine = true) { list -> p = x.copy(polls = list) } }
             if (me.followers > 0) Text(t("محدش غيرك بيشوف عدد متابعينك.", "Only you see how many people follow you."), style = fine, color = l.soft, modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp))
-            Text(t("ردودك المنشورة", "Your published answers"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 6.dp))
+            if (Api.on("polls")) ProfileTabs(polls, p?.polls?.size ?: 0) { polls = it }
+            else Text(t("ردودك المنشورة", "Your published answers"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 6.dp))
+            if (onPolls) { p?.let { x -> PollsSection(x.polls, mine = true) { list -> p = x.copy(polls = list) } }; if (error.isNotEmpty()) Column(Modifier.padding(horizontal = 22.dp)) { Err(error) }; return@item }
             if (p?.likesSort == true && p!!.answerCount > 1) SortChips(byLikes, ::sort)
             if (error.isNotEmpty()) Column(Modifier.padding(horizontal = 22.dp)) { Err(error) }
             if (p == null && error.isEmpty()) Ghosts(2)
             if (p?.answers?.isEmpty() == true && p?.pinned == null) Empty("answers", t("لسه مفيش ردود منشورة.", "No published answers yet."),
                 t("لما ترد على رسالة وتنشر الرد، هيظهر هنا وعلى صفحتك.", "When you reply to a message and publish it, it shows here and on your page."))
         }
+        if (onPolls) return@LazyColumn
         p?.pinned?.let { pin -> item(key = "pin" + pin.id) {
             HorizontalDivider(color = l.rule, thickness = 2.dp)
             AnswerCard(pin, false, onOpen, { x -> p = p?.copy(pinned = x) }, mine = true, pinned = true, onPin = { scope.launch { load() } }, onGone = { scope.launch { load(); runCatching { setMe(Api.me()) } } })
@@ -543,6 +562,7 @@ fun PersonScreen(handle: String, me: Me, onOpen: (String) -> Unit, onBack: () ->
     var error by remember { mutableStateOf("") }
     var asking by remember { mutableStateOf(false) }
     var byLikes by remember { mutableStateOf(false) }
+    var polls by rememberSaveable { mutableStateOf<Boolean?>(null) }
     suspend fun load(more: Boolean = false) {
         try { val x = Api.profile(handle, if (more) p?.next else null, byLikes); p = if (more && p != null) x.copy(answers = p!!.answers + x.answers) else x } catch (e: Fail) { error = why(e) }
     }
@@ -556,10 +576,13 @@ fun PersonScreen(handle: String, me: Me, onOpen: (String) -> Unit, onBack: () ->
         }
         return
     }
+    val hasPolls = Api.on("polls") && x.polls.isNotEmpty()
+    // Someone with polls and no answers yet opens on the polls.
+    val onPolls = hasPolls && (polls ?: (x.answers.isEmpty() && x.pinned == null))
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             ProfileHead(x.who, x.bio, x.theme,
-                stats = { Stat(x.answerCount, t("رد منشور", "answers")); if (Api.on("likes")) Stat(x.likes, t("لايك", "likes"), if (x.likesSort && x.answerCount > 1) ({ sort(true) }) else null) },
+                stats = { Stat(x.answerCount, t("رد منشور", "answers")); if (Api.on("likes")) Stat(x.likes, t("لايك", "likes"), if (x.likesSort && x.answerCount > 1) ({ polls = false; sort(true) }) else null) },
                 actions = {
                     Btn(t("اسأله", "Ask"), { asking = true }, Modifier.weight(1f), enabled = !x.paused)
                     if (x.following != null) FollowBtn(x.handle, x.following, { p = x.copy(following = it) }, Modifier.weight(1f))
@@ -570,12 +593,14 @@ fun PersonScreen(handle: String, me: Me, onOpen: (String) -> Unit, onBack: () ->
                     }
                 })
             Column(Modifier.padding(horizontal = 22.dp)) { BadgesRow(x.badges) }
-            PollsSection(x.polls, mine = false) { list -> p = x.copy(polls = list) }
             if (x.paused) Text(t("${x.who.name} واقف استقبال الرسايل دلوقتي.", "${x.who.name} isn’t taking messages right now."), style = strong, modifier = Modifier.padding(22.dp))
-            Text(t("ردوده", "Answers"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 6.dp))
+            if (hasPolls) ProfileTabs(onPolls, x.polls.size) { polls = it }
+            else Text(t("ردوده", "Answers"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 6.dp))
+            if (onPolls) { PollsSection(x.polls, mine = false) { list -> p = x.copy(polls = list) }; return@item }
             if (x.likesSort && x.answerCount > 1) SortChips(byLikes, ::sort)
             if (x.answers.isEmpty() && x.pinned == null) Empty("answers", t("لسه مانشرش ردود.", "No published answers yet."), t("ابعتله أول سؤال، يمكن يرد عليه وينشره.", "Send the first question. They might answer it here."))
         }
+        if (onPolls) return@LazyColumn
         x.pinned?.let { pin -> item(key = "pin" + pin.id) {
             HorizontalDivider(color = l.rule, thickness = 2.dp)
             AnswerCard(pin, false, onOpen, { y -> p = x.copy(pinned = y) }, pinned = true)

@@ -10,11 +10,16 @@ const n = x => (x || 0).toLocaleString('en');
 const on = (c, k) => c?.[k] !== false;
 
 // --- polls: anonymous votes, everyone sees only counts ---
+// A profile's two parts, shown only when there is a second part to open.
+export function PageTabs({ polls, count, onPick }) {
+  return <div className="page-tabs" role="tablist" id="answers">{[[false, T('الردود', 'Answers')], [true, T('الاستطلاعات', 'Polls') + (count ? ` ${count}` : '')]].map(([k, l]) =>
+    <button key={String(k)} role="tab" aria-selected={polls === k} onClick={() => onPick(k)}>{l}</button>)}</div>;
+}
 export function Polls({ list, mine, onChange }) {
   const c = useConfig(), [make, setMake] = useState(false);
   if (!on(c, 'polls') || (!list?.length && !mine)) return null;
   return <section className="polls">
-    <div className="qday-head"><h2>{T('استطلاعات', 'Polls')}</h2>{mine && <button className="btn small" onClick={() => setMake(true)}>{T('استطلاع جديد', 'New poll')}</button>}</div>
+    {mine && <div className="qday-head"><button className="btn small" onClick={() => setMake(true)}>{T('استطلاع جديد', 'New poll')}</button></div>}
     {!list?.length && <p className="fine">{T('اسأل الناس يختاروا بين حاجتين أو أكتر، بكلام أو بصور. التصويت من غير أسماء.', 'Ask people to choose between options, in words or pictures. Votes are anonymous.')}</p>}
     {list?.map(p => <Poll key={p.id} p={p} onChange={x => onChange(list.map(y => y.id === p.id ? x : y).filter(Boolean))} onGone={() => onChange(list.filter(y => y.id !== p.id))} />)}
     {make && <NewPoll onClose={() => setMake(false)} onDone={p => { setMake(false); onChange([p, ...(list || [])]); }} />}

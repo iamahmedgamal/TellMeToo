@@ -80,20 +80,22 @@ class Screens {
     @Test fun inbox() { open(true); messages(); seek("بنجمة"); shot("2-inbox") }
     @Test fun feed() { open(true); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("2a-home") }
     @Test fun explore() { open(true); waitFor("استكشف"); rule.onNodeWithText("استكشف").performClick(); waitFor("الأشهر النهارده"); waitFor("@"); shot("2b-explore"); seek("ناس تتابعها") }
-    @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); waitFor("كشكول"); shot("2c-profile") }
+    @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("الاستطلاعات"); waitFor("كشكول"); shot("2c-profile") }
+    @Test fun profilePolls() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("كشكول")
+        rule.onNode(hasText("الاستطلاعات", substring = true) and hasClickAction()).performClick(); waitFor("استطلاع جديد"); rule.onNodeWithText("كشكول", substring = true).assertDoesNotExist(); shot("2k-profile-polls") }
     @Test fun person() { open(true); waitFor("@"); rule.onAllNodesWithText("@", substring = true)[0].performClick(); waitFor("اسأله"); shot("2d-person")
         rule.onNodeWithText("اسأله").performClick(); waitFor("اسمك مش هيظهر"); shot("2e-ask") }
     @Test fun activity() { open(true); waitFor("ناس ممكن تعجبك"); rule.onAllNodesWithContentDescription("النشاط", substring = true)[0].performClick(); waitFor("على ردك"); shot("2f-activity") }
-    @Test fun menu() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة")
+    @Test fun menu() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("الاستطلاعات")
         // The answers arrive after their heading, so keep scrolling until the first one is there.
         rule.waitUntil(30_000) { runCatching { rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("اختيارات تانية")) }.isSuccess }
         rule.onAllNodesWithContentDescription("اختيارات تانية")[0].performClick(); waitFor("ثبّته في أول صفحتك"); shot("2g-menu") }
-    @Test fun editProfile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة")
+    @Test fun editProfile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("الاستطلاعات")
         rule.onNodeWithText("عدّل البروفايل").performClick(); waitFor("اسم الصفحة (اليوزرنيم)"); shot("2j-edit-profile") }
     @Test fun answer() { Links.answer = 1; open(true); waitFor("كشكول"); shot("2h-answer") }
     @Test fun games() { open(true); messages(); waitFor("غيّر السؤال"); rule.onNodeWithText("غيّر السؤال").performClick(); waitFor("أو اختار كارت جاهز"); shot("2i-games") }
     @Test fun darkHome() { open(true, "dark"); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("6a-home-dark") }
-    @Test fun darkProfile() { open(true, "dark"); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); shot("6b-profile-dark") }
+    @Test fun darkProfile() { open(true, "dark"); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("الاستطلاعات"); shot("6b-profile-dark") }
     @Test fun message() { open(true); messages(); seek("بنجمة"); seek("المدرج")
         rule.onNode(hasText("المدرج", substring = true) and hasClickAction()).performClick(); waitFor("انشر الرد"); shot("3-message") }
     @Test fun replied() { open(true); messages(); seek("بنجمة")

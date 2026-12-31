@@ -4,7 +4,7 @@ import { pushState, pushOn } from './home.jsx';
 import { A, Err, Face, LangSwitch, Logo, Mark, ReportForm, Sheet, Who } from './parts.jsx';
 import { Missing } from './legal.jsx';
 import { Answer, SortChips, pagePath } from './social.jsx';
-import { Badges, Polls } from './extras.jsx';
+import { Badges, Polls, PageTabs } from './extras.jsx';
 
 const STARTERS = [
   ['أول مرة شفتك قلت في بالي…', 'The first time I saw you I thought…'], ['حاجة نفسي أقولهالك من زمان:', 'Something I’ve wanted to tell you for ages:'],
@@ -20,7 +20,7 @@ function Follow({ handle, on, onChange }) {
 
 export function SendPage({ handle }) {
   useLang();
-  const [sort, setSort] = useState('');
+  const [sort, setSort] = useState(''), [tab, setTab] = useState(false);
   const pick = by => { setSort(by); api('GET', pagePath(p.handle, by)).then(r => setP(y => ({ ...y, next: r.next, pinned: r.pinned, answers: r.answers })), () => {}); };
   const [p, setP] = useState(), [failed, setFailed] = useState(), [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(), [report, setReport] = useState(false), [named, setNamed] = useState(false);
   const draft = useRef(secret()), start = useRef(0), box = useRef(null);
@@ -29,6 +29,8 @@ export function SendPage({ handle }) {
   useEffect(() => { api('GET', '/p/' + encodeURIComponent(handle) + (q ? '?q=' + encodeURIComponent(q) : '')).then(setP, setFailed); }, [handle]);
   if (failed) return <Missing error={failed} />;
   if (!p) return null;
+  const hasPolls = cfg?.polls !== false && p.polls?.length > 0, hasAnswers = p.answers.length > 0 || !!p.pinned, onPolls = hasPolls && (tab || !hasAnswers);
+  const counts = <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likesSort ? <button type="button" className="when-btn" onClick={() => pick('likes')}>{p.likes.toLocaleString('en')} {T('لايك', 'likes')}</button> : <>{p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</>}</span>;
   const left = (cfg?.maxMessage || 500) - [...text].length;
   async function send(e) {
     e.preventDefault(); if (busy) return; setBusy(true); setError('');
@@ -64,12 +66,14 @@ export function SendPage({ handle }) {
       <p className="fine">{named || p.namedOnly ? T('اسمك هيظهر مع الرسالة، وكمان مع الرد لو اتنشر.', 'Your name shows with the message, and with the reply if it is published.') : T('اسمك مش هيظهر. الرسالة والرد عليها ممكن يتنشروا على الصفحة دي.', 'Your name won’t be shown. The message and its reply may be published on this page.')} <A to="/terms">{T('القواعد', 'Rules')}</A></p>
       <SenderNote />
     </form></main>}
-    {p.polls?.length > 0 && <div className="answers"><Polls list={p.polls} onChange={l => setP(x => ({ ...x, polls: l }))} /></div>}
-    {(p.answers.length > 0 || p.pinned) && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likesSort ? <button type="button" className="when-btn" onClick={() => pick('likes')}>{p.likes.toLocaleString('en')} {T('لايك', 'likes')}</button> : <>{p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</>}</span></h2>
+    {(hasPolls || hasAnswers) && <section className="answers">
+      {hasPolls && hasAnswers ? <PageTabs polls={onPolls} count={p.polls.length} onPick={setTab} /> : <h2>{hasPolls ? T('استطلاعات', 'Polls') : <>{T('ردود منشورة', 'Published replies')} {counts}</>}</h2>}
+      {onPolls ? <Polls list={p.polls} onChange={l => setP(x => ({ ...x, polls: l }))} /> : <>
+      {hasPolls && <p>{counts}</p>}
       <SortChips p={p} value={sort} onPick={pick} />
       {p.pinned && <div className="cards"><Answer a={p.pinned} who={p} theme={p.theme} pinned mine={p.mine} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}
       <div className="cards">{p.answers.map(a => <Answer key={a.id} a={a} who={p} theme={p.theme} mine={p.mine} onChange={x => setP(y => ({ ...y, answers: y.answers.map(z => z.id === x.id ? x : z) }))} />)}</div>
-      {p.next && <button className="btn line wide" onClick={() => api('GET', pagePath(p.handle, sort, p.next)).then(r => setP(y => ({ ...y, next: r.next, answers: [...y.answers, ...r.answers] })), () => {})}>{T('ردود أقدم', 'Older replies')}</button>}</section>}
+      {p.next && <button className="btn line wide" onClick={() => api('GET', pagePath(p.handle, sort, p.next)).then(r => setP(y => ({ ...y, next: r.next, answers: [...y.answers, ...r.answers] })), () => {})}>{T('ردود أقدم', 'Older replies')}</button>}</>}</section>}
     <footer className="foot"><A to="/" aria-label="TellMeToo"><Logo height={26} /></A><button className="btn small line" onClick={() => setReport(true)}>{T('بلّغ عن الصفحة', 'Report this page')}</button><LangSwitch /></footer>
     {report && <Sheet title={T('إيه المشكلة؟', 'What’s wrong?')} onClose={() => setReport(false)}>{report === 'done' ? <p>{T('وصلنا بلاغك وهنراجعه.', 'We got your report and will review it.')}</p> : <ReportForm onSend={reason => api('POST', `/p/${p.handle}/report`, { reason }).then(() => setReport('done'), x => { setReport(false); setError(why(x)); })} />}</Sheet>}
   </div>;
