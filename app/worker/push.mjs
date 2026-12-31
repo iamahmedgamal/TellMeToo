@@ -15,6 +15,11 @@ export async function notify(env, uid, origin, fetcher = fetch) {
   if (phones.length && env.FCM_KEY) await toPhones(env, phones.map(r => r.endpoint), fetcher);
   await knock(env, results.map(r => r.endpoint), origin, fetcher);
 }
+// Phones only: the app says what happened after it looks. A browser's line is about messages, so likes and follows stay out of it.
+export async function notifyPhones(env, uid, fetcher = fetch) {
+  const { results } = await env.DB.prepare("SELECT endpoint FROM push WHERE uid=? AND endpoint LIKE 'fcm:%' ORDER BY created DESC LIMIT 8").bind(uid).all();
+  if (results.length && env.FCM_KEY) await toPhones(env, results.map(r => r.endpoint), fetcher);
+}
 // The empty web push itself.
 export async function knock(env, endpoints, origin, fetcher = fetch, topic = 'new-message') {
   if (!endpoints.length || !env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return;

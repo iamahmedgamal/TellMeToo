@@ -26,12 +26,13 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         // A message is news if it is newer than the last one told about, even when the unread count did not move.
         val told = Api.store.getLong("lastMessage", 0)
         if (me.newest > told) { Api.store.edit().putLong("lastMessage", me.newest).apply(); message(applicationContext, me) }
-        val likes = Api.store.getInt("seenLikes", 0)
-        val follows = Api.store.getInt("seenFollows", 0)
-        Api.store.edit().putInt("seenLikes", me.newLikes).putInt("seenFollows", me.newFollows).apply()
+        // By the time of the newest one, not by the count: the count starts again each time Activity is read.
+        val liked = me.likedAt > Api.store.getLong("toldLike", 0)
+        val followed = me.followedAt > Api.store.getLong("toldFollow", 0)
+        Api.store.edit().putLong("toldLike", maxOf(me.likedAt, Api.store.getLong("toldLike", 0))).putLong("toldFollow", maxOf(me.followedAt, Api.store.getLong("toldFollow", 0))).apply()
         Api.store.edit().putInt("unread", me.unread).apply(); Unread.update(applicationContext, me.unread)
         // Likes and new followers, as a count: who did it stays private, as in the app.
-        if (activityOn && (me.newLikes > likes || me.newFollows > follows)) activity(applicationContext, me, me.newLikes > likes, me.newFollows > follows)
+        if (activityOn && (liked || followed)) activity(applicationContext, me, liked, followed)
         // Announcements from the TellMeToo team, to everyone or to this person.
         if (newsOn && me.notices > 0) runCatching {
             val last = Api.store.getLong("lastNotice", 0)

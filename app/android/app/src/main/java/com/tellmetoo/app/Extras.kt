@@ -313,11 +313,14 @@ fun VoiceRecorder(limit: Int, onDone: (File, String, Int) -> Unit, onError: (Str
 fun canRecord(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
 // --- reactions ---
-val REACTIONS = listOf("fire" to "🔥", "laugh" to "😂", "wow" to "😮", "touched" to "🥹", "clap" to "👏")
+// Which ones are on offer is chosen in the dashboard; the server sends them with their pictures.
+private val FIRST = listOf("heart" to "❤️", "fire" to "🔥", "clap" to "👏", "touched" to "🥹", "wow" to "😮")
+private fun reactionSet(): List<Pair<String, String>> = Api.config?.optJSONArray("reactionSet")?.let { set -> (0 until set.length()).mapNotNull { i -> set.optJSONArray(i)?.let { it.optString(0) to it.optString(1) } } }?.ifEmpty { null } ?: FIRST
 @Composable
 fun ReactionsBar(a: Answer, onChange: (Answer) -> Unit) {
     if (!Api.on("reactions")) return
     val l = look
+    val REACTIONS = reactionSet()
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
@@ -332,7 +335,7 @@ fun ReactionsBar(a: Answer, onChange: (Answer) -> Unit) {
                 Text("${REACTIONS.firstOrNull { it.first == k }?.second ?: ""} ${num(n.toLong())}", style = fine.copy(fontWeight = FontWeight.SemiBold), color = if (on) Color.Black else l.ink,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) l.c else Color.Transparent).border(1.5.dp, if (on) l.c else l.edge, RoundedCornerShape(50)).clickable(role = Role.Button) { set(k) }.padding(horizontal = 8.dp, vertical = 3.dp))
             }
-            Text(if (a.reaction != null && a.reactions.isEmpty()) REACTIONS.first { it.first == a.reaction }.second else "☺︎", fontSize = 18.sp,
+            Text(if (a.reaction != null && a.reactions.isEmpty()) REACTIONS.firstOrNull { it.first == a.reaction }?.second ?: "☺︎" else "☺︎", fontSize = 18.sp,
                 modifier = Modifier.clip(RoundedCornerShape(50)).border(1.5.dp, l.edge, RoundedCornerShape(50)).clickable(role = Role.Button, onClickLabel = t("اتفاعل", "React")) { open = !open }.padding(horizontal = 9.dp, vertical = 1.dp))
         }
         if (open) Row(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(50)).background(l.paper).border(2.dp, l.ink, RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp)) {

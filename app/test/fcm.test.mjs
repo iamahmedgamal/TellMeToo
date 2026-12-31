@@ -25,3 +25,20 @@ test('a phone token is kept, knocked on for a new message, and dropped once Goog
   assert.equal((await me('POST', '/api/push', { fcm: 'b'.repeat(40) })).status, 200);
   assert.equal((await me('DELETE', '/api/push', { fcm: 'b'.repeat(40) })).status, 200);
 });
+
+test('a new follower and a like each knock on the phone at once', async () => {
+  const owner = browser(mf, '10.9.2.1'), fan = browser(mf, '10.9.3.1');
+  for (const [b, sub, handle] of [[owner, 'g-own', 'phone_own'], [fan, 'g-fan', 'phone_fan']]) assert.equal((await b('POST', '/api/signup', { idToken: await idToken(sub), handle, name: 'P', birthYear: 1990, terms: true })).status, 200);
+  const tokens = async () => (await db.prepare("SELECT count(*) n FROM push WHERE endpoint LIKE 'fcm:gone-%'").first()).n;
+  const gone = async () => { for (let i = 0; i < 40 && await tokens(); i++) await new Promise(r => setTimeout(r, 100)); return await tokens() === 0; };
+  const listen = () => owner('POST', '/api/push', { fcm: 'gone-' + 'c'.repeat(40) });
+  assert.equal((await listen()).status, 200);
+  assert.equal((await fan('POST', '/api/follow/phone_own', {})).status, 200);
+  assert.ok(await gone(), 'follow');
+  assert.equal((await owner('POST', '/api/me/ask', { text: 'سؤال' })).status, 200);
+  const { id } = await db.prepare("SELECT id FROM messages WHERE sender='self' ORDER BY id DESC LIMIT 1").first();
+  assert.equal((await owner('POST', `/api/messages/${id}/reply`, { text: 'رد', public: true })).status, 200);
+  assert.equal((await listen()).status, 200);
+  assert.equal((await fan('POST', `/api/answers/${id}/like`, {})).status, 200);
+  assert.ok(await gone(), 'like');
+});

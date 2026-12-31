@@ -80,16 +80,18 @@ export async function invites(api, u, need) {
 }
 
 // --- reactions ---
-export const REACTIONS = ['laugh', 'wow', 'touched', 'fire', 'clap'];
+// Apps before build 15 can only draw these five.
+const OLD = ['laugh', 'wow', 'touched', 'fire', 'clap'];
+const offered = async api => { const { reactions, reactionSet } = await settings(api.env); if (!reactions) return []; const app = parseInt(api.req.headers.get('X-App'), 10); return app < 15 ? reactionSet.filter(k => OLD.includes(k)) : reactionSet; };
 export async function reactionsOn(api, rows, v) {
-  const by = new Map(rows.map(m => [m.id, {}])); if (!rows.length || !(await settings(api.env)).reactions) return by;
+  const by = new Map(rows.map(m => [m.id, {}])), set = rows.length ? await offered(api) : []; if (!set.length) return by;
   const list = rows.map(() => '?').join(',');
   const { results } = await api.q(`SELECT mid,kind,count(*) AS n,max(uid=?) AS mine FROM reactions WHERE mid IN (${list}) GROUP BY mid,kind`, v?.id || '', ...rows.map(m => m.id)).all();
-  for (const r of results) { const x = by.get(r.mid); (x.reactions ??= {})[r.kind] = r.n; if (r.mine) x.reaction = r.kind; }
+  for (const r of results.filter(r => set.includes(r.kind))) { const x = by.get(r.mid); (x.reactions ??= {})[r.kind] = r.n; if (r.mine) x.reaction = r.kind; }
   return by;
 }
 export async function react(api, u, id, kind, need) {
-  need((await settings(api.env)).reactions, 403, 'feature_off'); need(kind === null || REACTIONS.includes(kind), 400, 'bad_value');
+  need((await settings(api.env)).reactions, 403, 'feature_off'); need(kind === null || (await offered(api)).includes(kind), 400, 'bad_value');
   const m = await api.q("SELECT m.id FROM messages m JOIN users u ON u.id=m.uid AND u.status='active' WHERE m.id=? AND m.reply_public=1", id).first(); need(m, 404, 'no_message');
   if (kind) { await api.limit('react', u.id, 1000, DAY); await api.q('INSERT INTO reactions VALUES(?,?,?,?) ON CONFLICT(mid,uid) DO UPDATE SET kind=excluded.kind,at=excluded.at', m.id, u.id, kind, now()).run(); }
   else await api.q('DELETE FROM reactions WHERE mid=? AND uid=?', m.id, u.id).run();

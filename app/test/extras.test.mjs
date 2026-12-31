@@ -174,3 +174,14 @@ test('staff can close each of the newer features, and every client is told', asy
   assert.equal((await anon('DELETE', '/api/r/' + key, {})).status, 200);
   await set({ ...Object.fromEntries(keys.map(k => [k, true])), undoSeconds: 5, birthdays: true }); assert.equal((await lamia('POST', '/api/me/ask', { text: 'سؤال' })).status, 200);
 });
+
+test('only the reactions staff offer are accepted or shown', async () => {
+  const zed = await join('zed_r', '10.4.9.1');
+  assert.equal((await zed('POST', '/api/me/ask', { text: 'سؤال' })).status, 200);
+  const { id } = await db.prepare("SELECT id FROM messages WHERE sender='self' ORDER BY id DESC LIMIT 1").first();
+  assert.equal((await zed('POST', `/api/messages/${id}/reply`, { text: 'رد', public: true })).status, 200);
+  assert.equal((await zed('POST', `/api/answers/${id}/react`, { kind: 'laugh' })).status, 400);
+  assert.equal((await zed('POST', `/api/answers/${id}/react`, { kind: 'clown' })).status, 400);
+  assert.deepEqual((await zed('POST', `/api/answers/${id}/react`, { kind: 'heart' })).data, { reactions: { heart: 1 }, reaction: 'heart' });
+  assert.deepEqual((await zed('GET', '/api/config')).data.reactionSet.map(x => x[0]), ['heart', 'fire', 'clap', 'touched', 'wow']);
+});

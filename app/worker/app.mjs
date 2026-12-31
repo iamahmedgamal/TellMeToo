@@ -1,9 +1,9 @@
 import { createFirebaseVerifier } from './firebase-id-token.mjs';
 import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
-import { notify, validEndpoint, validPhone } from './push.mjs';
+import { notify, notifyPhones, validEndpoint, validPhone } from './push.mjs';
 import * as watch from './watch.mjs';
-import { desk, logDecision, settings } from './desk.mjs';
+import { desk, logDecision, settings, REACTION_CATALOG } from './desk.mjs';
 import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
 import * as notices from './notices.mjs';
@@ -150,10 +150,10 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const seen = Math.max(u.activity_seen || 0, now() - 30 * DAY);
       const [msg, likes, follows] = await this.env.DB.batch([
         this.q("SELECT m.id,w.name FROM messages m LEFT JOIN users w ON w.id=m.from_uid AND w.status='active' WHERE m.uid=? AND m.box='inbox' AND m.read=0 AND m.sender<>'self' ORDER BY m.id DESC LIMIT 1", u.id),
-        this.q('SELECT count(*) OVER () AS n,m.id FROM likes l JOIN messages m ON m.id=l.mid AND m.uid=?1 AND m.reply_public=1 WHERE l.created>?2 AND l.uid<>?1 ORDER BY l.created DESC LIMIT 1', u.id, seen),
-        this.q('SELECT count(*) AS n FROM follows WHERE followee=? AND created>?', u.id, seen)]);
+        this.q('SELECT count(*) OVER () AS n,m.id,l.created AS at FROM likes l JOIN messages m ON m.id=l.mid AND m.uid=?1 AND m.reply_public=1 WHERE l.created>?2 AND l.uid<>?1 ORDER BY l.created DESC LIMIT 1', u.id, seen),
+        this.q('SELECT count(*) AS n,max(created) AS at FROM follows WHERE followee=? AND created>?', u.id, seen)]);
       const m = msg.results[0], l = likes.results[0];
-      return { newest: m ? { id: m.id, from: m.name || undefined } : undefined, newLikes: l?.n || 0, likedAnswer: l?.id, newFollows: follows.results[0].n };
+      return { newest: m ? { id: m.id, from: m.name || undefined } : undefined, newLikes: l?.n || 0, likedAnswer: l?.id, likedAt: l?.at, newFollows: follows.results[0].n, followedAt: follows.results[0].at || undefined };
     }
     // Activity: who liked what is kept private like followers are, so each line is a count.
     async activity(u) {
@@ -299,13 +299,14 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       return Promise.all(rows.map(async m => ({ id: m.id, ...(withPage ? { handle: m.handle, name: m.name, theme: m.theme, ...marks(m) } : {}), pic: picUrl(m.pic), ...voiceOf(m),
         text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), at: m.replied, likes: m.likes || 0, liked: mine.has(m.id) || undefined, ...felt.get(m.id), from: from.get(m.from_uid) })));
     }
+    ring(uid) { this.ctx?.waitUntil?.(notifyPhones(this.env, uid, pushFetcher).catch(e => console.error('push error', e?.name))); }
     async like(u, id, on) {
       await this.feature('likes');
-      const m = await this.q("SELECT m.id,m.likes FROM messages m JOIN users u ON u.id=m.uid AND u.status='active' WHERE m.id=? AND m.reply_public=1", Number(id)).first(); need(m, 404, 'no_message');
+      const m = await this.q("SELECT m.id,m.uid,m.likes FROM messages m JOIN users u ON u.id=m.uid AND u.status='active' WHERE m.id=? AND m.reply_public=1", Number(id)).first(); need(m, 404, 'no_message');
       if (on) {
         await this.limit('like', u.id, 1000, DAY);
         const r = await this.q('INSERT OR IGNORE INTO likes VALUES(?,?,?)', m.id, u.id, now()).run();
-        if (r.meta.changes) await this.q('UPDATE messages SET likes=likes+1 WHERE id=?', m.id).run();
+        if (r.meta.changes) { await this.q('UPDATE messages SET likes=likes+1 WHERE id=?', m.id).run(); if (m.uid !== u.id) this.ring(m.uid); }
       } else {
         const r = await this.q('DELETE FROM likes WHERE mid=? AND uid=?', m.id, u.id).run();
         if (r.meta.changes) await this.q('UPDATE messages SET likes=max(likes-1,0) WHERE id=?', m.id).run();
@@ -406,7 +407,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       await this.limit('send-day', sender, app.sendsPerDay, DAY);
       await this.limit('send-net', this.net() + u.id, 60, 10 * MINUTE);
       need(!await stopped(this, sender), 403, 'suspended');
-      const verdict = screen(text);
+      const verdict = screen(text, app);
       if (verdict.action === 'block') await strike(this, sender, app.autoStrikes);
       need(verdict.action !== 'block' && !matchesHidden(text, app.blockWords), 422, 'not_allowed');
       // Someone who was blocked is not told so.
@@ -453,7 +454,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
     async follow(u, handle, on) {
       if (on) await this.feature('follows');
       const t = await this.page(handle); need(t.id !== u.id, 400, 'self');
-      if (on) { await this.limit('follow', u.id, 300, DAY); await this.q('INSERT OR IGNORE INTO follows VALUES(?,?,?)', u.id, t.id, now()).run(); }
+      if (on) { await this.limit('follow', u.id, 300, DAY); const r = await this.q('INSERT OR IGNORE INTO follows VALUES(?,?,?)', u.id, t.id, now()).run(); if (r.meta.changes) this.ring(t.id); }
       else await this.q('DELETE FROM follows WHERE follower=? AND followee=?', u.id, t.id).run();
       return { following: on };
     }
@@ -597,8 +598,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, handleDays, ads, adBanner, adRewarded, plusSale, replyPush, appPrompt, appUrl, senderNote } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, replyPush, appPrompt, appUrl, senderNote, handle: { min: handleMin, max: handleMax, dots: false, days: handleDays } };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, handleDays, ads, adBanner, adRewarded, plusSale, replyPush, appPrompt, appUrl, senderNote, reactionSet } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, reactionSet: reactionSet.map(k => [k, REACTION_CATALOG[k]]), polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, replyPush, appPrompt, appUrl, senderNote, handle: { min: handleMin, max: handleMax, dots: false, days: handleDays } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 

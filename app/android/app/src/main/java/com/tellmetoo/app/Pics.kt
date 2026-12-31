@@ -180,7 +180,7 @@ fun PicViewer(path: String, img: ImageBitmap, description: String, onClose: () -
                 .graphicsLayer { scaleX = zoom * shown; scaleY = zoom * shown; translationX = shift.x; translationY = shift.y })
             Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .7f), Color.Transparent))).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Link(t("قفل", "Close"), onClose, color = Color.White)
+                Link(t("رجوع", "Back"), onClose, color = Color.White)
                 Spacer(Modifier.weight(1f))
                 Link(t("شارك", "Share"), { scope.launch { Api.bytes(path)?.let { sharePicture(context, it) } } }, color = Color.White)
                 Spacer(Modifier.width(18.dp))

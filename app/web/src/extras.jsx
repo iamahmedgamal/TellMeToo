@@ -66,10 +66,12 @@ export function Badges({ list, all }) {
 }
 
 // --- reactions on an answer ---
-export const REACTIONS = [['fire', '🔥'], ['laugh', '😂'], ['wow', '😮'], ['touched', '🥹'], ['clap', '👏']];
+// Which ones are on offer is chosen in the dashboard; the server sends them with their pictures.
+const FIRST = [['heart', '❤️'], ['fire', '🔥'], ['clap', '👏'], ['touched', '🥹'], ['wow', '😮']];
 export function Reactions({ a, onChange }) {
   const c = useConfig(), [open, setOpen] = useState(false);
   if (!on(c, 'reactions')) return null;
+  const REACTIONS = c?.reactionSet || FIRST;
   const set = k => { setOpen(false); const kind = a.reaction === k ? null : k; api('POST', `/answers/${a.id}/react`, { kind }).then(r => onChange({ ...a, ...r }), e => toast(e.code === 'sign_in' ? T('ادخل بحسابك عشان تتفاعل.', 'Sign in to react.') : why(e))); };
   const counts = Object.entries(a.reactions || {}).filter(([, v]) => v > 0);
   return <span className="reacts">

@@ -219,7 +219,7 @@ fun Sheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
         shape = androidx.compose.ui.graphics.RectangleShape, dragHandle = null) {
         Ink(l.ink) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(horizontal = 22.dp, vertical = 18.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Link(t("قفل", "Close"), onClose) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Link(t("رجوع", "Back"), onClose) }
                 content()
             }
         }

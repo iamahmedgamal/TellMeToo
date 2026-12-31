@@ -11,8 +11,8 @@ android {
         applicationId = "com.tellmetoo.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.2"
+        versionCode = 15
+        versionName = "2.3"
         buildConfigField("String", "API_HOST", "\"${prop("apiHost")}\"")
         manifestPlaceholders["apiHost"] = prop("apiHost")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${prop("googleWebClientId")}\"")

@@ -15,3 +15,11 @@ test('hidden words match the word, with or without ال', () => {
   assert.equal(matchesHidden('أهليتك للقرار', ['أهلي']), false);
   assert.equal(matchesHidden('أي حاجة', []), false);
 });
+
+test('staff can allow a built-in word and stop setting links aside, but never a threat', () => {
+  assert.equal(screen('احا').action, 'filter');
+  assert.equal(screen('احا', { allowWords: ['احا'] }).action, 'ok');
+  assert.equal(screen('هقتلك', { allowWords: ['هقتلك'] }).action, 'block');
+  assert.equal(screen('شوف example.com', { filterLinks: false }).action, 'ok');
+  assert.equal(screen('01012345678', { filterNumbers: false }).action, 'ok');
+});

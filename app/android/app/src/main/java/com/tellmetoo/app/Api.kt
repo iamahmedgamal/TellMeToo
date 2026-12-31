@@ -25,7 +25,7 @@ data class Me(
     val official: Boolean = false, val staff: Boolean = false, val actAs: Boolean = false, val acting: Boolean = false, val avatarHeld: Boolean = false,
     val birthday: String? = null, val birthdayToday: Boolean = false, val coins: Int = 0,
     val handleNext: Long = 0, val handleFixed: Boolean = false,
-    val newest: Long = 0, val newestFrom: String? = null, val newLikes: Int = 0, val likedAnswer: Long = 0, val newFollows: Int = 0,
+    val newest: Long = 0, val newestFrom: String? = null, val newLikes: Int = 0, val likedAnswer: Long = 0, val newFollows: Int = 0, val likedAt: Long = 0, val followedAt: Long = 0,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val who get() = Person(handle, name, avatar, verified, plus, official, staff)
@@ -42,7 +42,7 @@ data class Me(
             j.optBoolean("official"), j.optBoolean("staff"), j.has("actAs"), j.has("acting"), j.optBoolean("avatarHeld"),
             j.str("birthday"), j.optBoolean("birthdayToday"), j.optInt("coins"),
             j.optLong("handleNext"), j.optBoolean("handleFixed"),
-            j.optJSONObject("newest")?.optLong("id") ?: 0, j.optJSONObject("newest")?.str("from"), j.optInt("newLikes"), j.optLong("likedAnswer"), j.optInt("newFollows"),
+            j.optJSONObject("newest")?.optLong("id") ?: 0, j.optJSONObject("newest")?.str("from"), j.optInt("newLikes"), j.optLong("likedAnswer"), j.optInt("newFollows"), j.optLong("likedAt"), j.optLong("followedAt"),
         )
     }
 }

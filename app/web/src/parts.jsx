@@ -13,7 +13,7 @@ export function Sheet({ title, onClose, children }) {
   const ref = useRef(null);
   useEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);
   return <dialog ref={ref} className="sheet" aria-label={title} onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => { if (e.target === ref.current) onClose(); }}>
-    <div className="sheet-in"><header><h2>{title}</h2><button className="btn small line" onClick={onClose}>{T('اقفل', 'Close')}</button></header>{children}</div></dialog>;
+    <div className="sheet-in"><header><h2>{title}</h2><button className="btn small line" onClick={onClose}>{T('رجوع', 'Back')}</button></header>{children}</div></dialog>;
 }
 export function ReportForm({ onSend, busy }) {
   const why = [['threat', T('تهديد أو ابتزاز', 'Threats or blackmail')], ['sexual', T('كلام أو طلب جنسي', 'Sexual content or requests')], ['harassment', T('إهانة أو تنمر', 'Insults or bullying')], ['minor', T('خطر على طفل', 'A child is at risk')], ['spam', T('إعلانات أو نصب', 'Spam or a scam')], ['other', T('سبب تاني', 'Something else')]];
@@ -62,7 +62,7 @@ export function Viewer({ src, alt, onClose }) {
   const ref = useRef(null);
   useEffect(() => { const d = ref.current; d.showModal(); return () => d.close(); }, []);
   return <dialog ref={ref} className="viewer" aria-label={alt} onCancel={e => { e.preventDefault(); onClose(); }} onClick={e => { if (e.target === ref.current || e.target.tagName === 'FIGURE') onClose(); }}>
-    <div className="viewer-bar"><button className="btn small line" onClick={onClose}>{T('قفل', 'Close')}</button><a className="btn" href={src} download="TellMeToo.jpg">{T('احفظ الصورة', 'Save picture')}</a></div>
+    <div className="viewer-bar"><button className="btn small line" onClick={onClose}>{T('رجوع', 'Back')}</button><a className="btn" href={src} download="TellMeToo.jpg">{T('احفظ الصورة', 'Save picture')}</a></div>
     <figure><img src={src} alt={alt} /></figure></dialog>;
 }
 
