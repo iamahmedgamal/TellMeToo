@@ -12,7 +12,7 @@ import * as shop from './shop.mjs';
 import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
 import { byStaff as staffPicture, drop as dropPics, picUrl } from './pics.mjs';
-import { activity, answers, devices, face, heard, overview, waiting } from './insight.mjs';
+import { activity, answers, devices, face, heard, overview, waiting, realOnly, googleTest } from './insight.mjs';
 // What the project dashboard can do beyond reports. Every route here has already passed Api.staff().
 // `api` is the request's Api object; `kit` holds app.mjs's own checks, so both sides refuse the same things.
 const DAY = 86400, PAGE = 50;
@@ -28,6 +28,10 @@ const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, q
   undo: true, undoSeconds: 5, hiddenWords: true, selfAsk: true, cards: true, weekly: true, instagram: true,
   // What someone sending from the website is offered: a browser notification when answered, and the app.
   // The app button starts closed: during closed testing the store page opens only for testers.
+  // Who on the team hears about new support messages and reports on their phone: TellMeToo usernames.
+  alertSupport: true, alertReports: true, alertTo: [],
+  // Google Play's closed test: when it started (null until staff set it), how many testers and days it asks for.
+  testStart: null, testGoal: 12, testDays: 14,
   replyPush: true, appPrompt: false, appUrl: 'https://play.google.com/store/apps/details?id=com.tellmetoo.app', senderNote: null,
   // Only the Android app has these.
   widget: true, appLock: true, ratePrompt: true,
@@ -62,13 +66,22 @@ async function person(api, id, need) { const u = await api.q('SELECT * FROM user
 
 const SORTS = { new: null, seen: 'coalesce(u.seen,0)', followers: 'followers', messages: 'messages', reports: 'reports' };
 const FILTERS = { '': '1', active: "u.status='active'", suspended: "u.status='suspended'", verified: 'u.verified=1', team: 'u.verified>1', plus: 'u.plus_until>?4', featured: 'u.explore=1', hidden: 'u.explore=-1',
-  reported: "EXISTS(SELECT 1 FROM reports r WHERE r.uid=u.id AND r.kind='page')" };
+  reported: "EXISTS(SELECT 1 FROM reports r WHERE r.uid=u.id AND r.kind='page')", googleTest: "coalesce(u.email,'') GLOB '*[a-z].[0-9][0-9][0-9][0-9][0-9]@gmail.com'" };
+// Who has opened the Android app since the closed test started, without Google's own test accounts. Google counts
+// testers who joined on Play; this counts the ones who really signed in, which is what the 14 days need anyway.
+async function testing(api) {
+  const s = await settings(api.env);
+  if (!s.testStart) return { start: null, goal: s.testGoal, days: s.testDays, testers: [] };
+  const { results } = await api.q(`SELECT u.id,u.handle,u.name,u.avatar,u.verified,u.plus_until,min(x.created) AS first,max(x.seen) AS last FROM sessions x JOIN users u ON u.id=x.uid
+    WHERE x.client='android' AND x.seen>=? AND ${realOnly('u.email')} GROUP BY u.id ORDER BY first LIMIT 200`, s.testStart).all();
+  return { start: s.testStart, goal: s.testGoal, days: s.testDays, testers: results.map(u => ({ ...face(api, u), first: u.first, last: u.last })) };
+}
 async function people(api, need) {
   const p = api.url.searchParams, q = (p.get('q') || '').trim().slice(0, 40).replace(/[\\%_]/g, '\\$&'), status = p.get('status') || '', sort = p.get('sort') || 'new';
   need(Object.hasOwn(FILTERS, status) && Object.hasOwn(SORTS, sort), 400, 'bad_value');
   // Newest first pages by row number, which stays right while people join. The other orders count from the top.
   const by = SORTS[sort], at = by ? Number(p.get('cursor')) || 0 : before(api);
-  const { results } = await api.q(`SELECT u.rowid AS n,u.id,u.handle,u.name,u.status,u.paused,u.avatar,u.verified,u.plus_until,u.created,u.seen,u.explore,(SELECT count(*) FROM messages m WHERE m.uid=u.id) AS messages,
+  const { results } = await api.q(`SELECT u.rowid AS n,u.id,u.handle,u.name,u.email,u.status,u.paused,u.avatar,u.verified,u.plus_until,u.created,u.seen,u.explore,(SELECT count(*) FROM messages m WHERE m.uid=u.id) AS messages,
     (SELECT count(*) FROM follows f WHERE f.followee=u.id) AS followers,(SELECT count(*) FROM reports r WHERE r.uid=u.id AND r.kind='page') AS reports FROM users u
     WHERE ${by ? '?1=?1' : 'u.rowid<?1'} AND ?4=?4 AND (?2='' OR u.handle LIKE ?2||'%' ESCAPE '\\' OR u.name LIKE '%'||?2||'%' ESCAPE '\\' OR u.email LIKE ?2||'%' ESCAPE '\\') AND ${FILTERS[status]} ORDER BY ${by ? by + ' DESC,' : ''}u.rowid DESC LIMIT ?3 ${by ? 'OFFSET ?1' : ''}`,
   at, q, PAGE + 1, now()).all();
@@ -85,7 +98,7 @@ async function detail(api, u) {
     api.q('SELECT coalesce(sum(n),0) AS n FROM visits WHERE uid=? AND day>?', u.id, Math.floor(now() / DAY) - 30), api.q("SELECT coalesce(sum(kind='note'),0) AS notes, coalesce(sum(kind='warning'),0) AS warnings FROM notes WHERE uid=?", u.id),
     api.q('SELECT count(DISTINCT o.uid) AS n FROM owner_devices d JOIN owner_devices o ON o.dev=d.dev AND o.uid<>d.uid WHERE d.uid=?', u.id),
   ]);
-  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, prompt: u.prompt, bio: u.bio ?? '', explore: u.explore ?? 0, seen: u.seen ?? null, visits: one(visits).n, ...one(notes), sameDevice: one(others).n, theme: u.theme, paused: !!u.paused, status: u.status, suspendedUntil: u.suspended_until ?? null, namedOnly: !!u.named_only, streak: await streak.forStaff(api, u),
+  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, googleTest: googleTest(u.email), prompt: u.prompt, bio: u.bio ?? '', explore: u.explore ?? 0, seen: u.seen ?? null, visits: one(visits).n, ...one(notes), sameDevice: one(others).n, theme: u.theme, paused: !!u.paused, status: u.status, suspendedUntil: u.suspended_until ?? null, namedOnly: !!u.named_only, streak: await streak.forStaff(api, u),
     verified: u.verified === 1, mark: MARKS[u.verified || 0], actAs: !!u.acts, plusUntil: u.plus_until ?? null, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, created: u.created, messages: one(m),
     hiddenWords: (await api.words(u)).length, blocks: one(blocks).n, sessions: one(sessions).n, devices: one(devices).n, followers: one(followers).n, following: one(following).n, reports: { about: one(about).n, made: one(made).n } };
 }
@@ -181,8 +194,8 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls', 'support', 'crashes', 'gifts', 'boosts', 'photoCheck', 'randomAsk', 'promptLinks', 'storyTemplates', 'birthdays', 'undo', 'hiddenWords', 'selfAsk', 'cards', 'weekly', 'instagram', 'widget', 'appLock', 'ratePrompt', 'ads', 'plusSale', 'replyPush', 'appPrompt', 'filterLinks', 'filterNumbers']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
-  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['undoSeconds', 3, 15], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30], ['handleMin', 3, 10], ['handleMax', 12, 24], ['handleDays', 0, 365]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls', 'support', 'crashes', 'gifts', 'boosts', 'photoCheck', 'randomAsk', 'promptLinks', 'storyTemplates', 'birthdays', 'undo', 'hiddenWords', 'selfAsk', 'cards', 'weekly', 'instagram', 'widget', 'appLock', 'ratePrompt', 'ads', 'plusSale', 'replyPush', 'alertSupport', 'alertReports', 'appPrompt', 'filterLinks', 'filterNumbers']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['testGoal', 1, 100], ['testDays', 1, 60], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['undoSeconds', 3, 15], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30], ['handleMin', 3, 10], ['handleMax', 12, 24], ['handleDays', 0, 365]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   for (const k of ['adBanner', 'adRewarded']) if (k in b) { need(typeof b[k] === 'string' && /^ca-app-pub-\d{16}\/\d{10}$/.test(b[k]), 400, 'bad_value'); put[k] = b[k]; }
   if ('reactionSet' in b) { need(Array.isArray(b.reactionSet) && b.reactionSet.length >= 1 && b.reactionSet.length <= 6 && b.reactionSet.every(k => Object.hasOwn(REACTION_CATALOG, k)), 400, 'bad_value'); put.reactionSet = [...new Set(b.reactionSet)]; }
   if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
@@ -201,6 +214,13 @@ async function saveSettings(api, b, { need, line }) {
   // Stands in for the app's own question of the day until it is cleared. 100 is the most a page's question can hold.
   if ('question' in b) put.question = b.question === null ? null : { ar: line(b.question?.ar, 100, 'bad_question'), en: line(b.question?.en, 100, 'bad_question') };
   if ((put.handleMin ?? 0) > 0 || put.handleMax) { const s = { ...await settings(api.env), ...put }; need(s.handleMin <= s.handleMax, 400, 'bad_number'); }
+  if ('testStart' in b) { need(b.testStart === null || (Number.isInteger(b.testStart) && b.testStart > 1.7e9 && b.testStart <= now() + DAY), 400, 'bad_time'); put.testStart = b.testStart; }
+  if ('alertTo' in b) {
+    need(Array.isArray(b.alertTo) && b.alertTo.length <= 10, 400, 'bad_words');
+    const want = [...new Set(b.alertTo.map(w => line(w, 40, 'bad_words').replace(/^[@/]/, '').toLowerCase()))];
+    const found = want.length ? (await api.q(`SELECT handle FROM users WHERE handle IN (${want.map(() => '?').join(',')})`, ...want).all()).results.map(r => r.handle) : [];
+    need(found.length === want.length, 400, 'no_such_user'); put.alertTo = want;
+  }
   for (const k of ['blockWords', 'filterWords', 'reservedNames', 'allowWords']) if (k in b) {
     need(Array.isArray(b[k]) && b[k].length <= 300, 400, 'bad_words'); put[k] = [...new Set(b[k].map(w => line(w, 40, 'bad_words')))];
   }
@@ -253,6 +273,7 @@ export async function desk(api, m, p, kit) {
     if (p === '/desk/polls') return polls.list(api);
     if (p === '/desk/support') return support.talks(api, need);
     if (p === '/desk/usage') return usage(api);
+    if (p === '/desk/testing') return testing(api);
     if (p === '/desk/coins') return shop.overview(api);
     if (p === '/desk/coins/moves') return shop.more(api);
     if (p === '/desk/settings') return { ...await settings(api.env, true), reactionCatalog: REACTION_CATALOG, builtinWords: BUILTIN };

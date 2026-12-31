@@ -55,7 +55,11 @@ export async function kept(api, key, seconds, work) {
 export const messageTotals = api => kept(api, 'totals', 600, async () =>
   (await api.q("SELECT count(*) AS total, coalesce(sum(created>?),0) AS week, coalesce(sum(box='filtered'),0) AS filtered FROM messages", now() - 7 * DAY).first()));
 
-export const face = (api, u) => ({ id: u.uid ?? u.id, handle: u.handle, name: u.name, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: u.verified === 1, official: u.verified === 2, staff: u.verified === 3, plus: u.plus_until > now() });
+// Google signs in to every build it checks (the pre-launch report, and its reviewers) with throwaway accounts named
+// like almabecker.44442@gmail.com. They are kept, marked, and left out of the numbers about people.
+export const realOnly = (email = 'email') => `NOT (coalesce(${email},'') GLOB '*[a-z].[0-9][0-9][0-9][0-9][0-9]@gmail.com')`;
+export const googleTest = email => typeof email === 'string' && /^[a-z]+[a-z.]*\.\d{5}@gmail\.com$/.test(email);
+export const face = (api, u) => ({ id: u.uid ?? u.id, handle: u.handle, name: u.name, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: u.verified === 1, official: u.verified === 2, staff: u.verified === 3, plus: u.plus_until > now(), ...(googleTest(u.email) ? { googleTest: true } : {}) });
 const FACE = 'u.handle,u.name,u.avatar,u.verified,u.plus_until';
 // Only answers their owner has published. A private message never leaves through here.
 export const heard = (api, m) => (m.voice ? { voice: api.url.origin + voiceUrl(m.voice), secs: m.voice_secs } : {});
@@ -80,18 +84,18 @@ export const overview = (api, span) => kept(api, 'overview:' + span, 300, async 
   // Twice the span, so each number can stand beside the same length of time before it.
   const today = dayOf(), first = today - 2 * span + 1, since = now() - (2 * span + 1) * DAY, start = today - span + 1, from = now() - span * DAY;
   const sets = await api.env.DB.batch([
-    hourly(api, 'users', 'created', since), hourly(api, 'messages', 'created', since), hourly(api, 'messages', 'replied', since, ',sum(reply_public) AS p'), hourly(api, 'follows', 'created', since),
+    api.q(`SELECT created/3600 AS h,count(*) AS n FROM users WHERE created>? AND ${realOnly()} GROUP BY h`, since), hourly(api, 'messages', 'created', since), hourly(api, 'messages', 'replied', since, ',sum(reply_public) AS p'), hourly(api, 'follows', 'created', since),
     hourly(api, 'likes', 'created', since), hourly(api, 'reports', 'created', since),
-    api.q('SELECT day,sum(n) AS n FROM visits WHERE day>=? GROUP BY day', first), api.q('SELECT day,count(*) AS n FROM active WHERE day>=? GROUP BY day', first),
+    api.q('SELECT day,sum(n) AS n FROM visits WHERE day>=? GROUP BY day', first), api.q(`SELECT day,count(*) AS n FROM active WHERE day>=? AND uid NOT IN (SELECT id FROM users WHERE NOT ${realOnly()}) GROUP BY day`, first),
     api.q('SELECT count(*) AS total,coalesce(sum(replied IS NULL),0) AS waiting,coalesce(sum(replied IS NOT NULL AND reply_public=0),0) AS private,coalesce(sum(reply_public),0) AS public FROM messages WHERE created>?', from),
     api.q('SELECT reason,count(*) AS n FROM reports WHERE created>? GROUP BY reason ORDER BY n DESC', from),
     api.q('SELECT device,sum(n) AS n FROM sources WHERE day>=? GROUP BY device ORDER BY n DESC LIMIT 40', start),
     api.q('SELECT country,sum(n) AS n FROM sources WHERE day>=? GROUP BY country ORDER BY n DESC LIMIT 40', start),
     api.q(`SELECT u.id,${FACE},t.n AS messages,(SELECT coalesce(sum(n),0) FROM visits v WHERE v.uid=u.id AND v.day>=?2) AS visits FROM (SELECT uid,count(*) AS n FROM messages WHERE created>?1 GROUP BY uid ORDER BY n DESC LIMIT 8) t JOIN users u ON u.id=t.uid ORDER BY t.n DESC,u.handle`, from, start),
-    api.q(`SELECT u.id,${FACE},u.created,u.status FROM users u ORDER BY u.rowid DESC LIMIT 6`),
-    api.q('SELECT count(DISTINCT CASE WHEN day=?1 THEN uid END) AS day,count(DISTINCT CASE WHEN day>?1-7 THEN uid END) AS week,count(DISTINCT uid) AS month FROM active WHERE day>?1-30', today),
+    api.q(`SELECT u.id,${FACE},u.email,u.created,u.status FROM users u ORDER BY u.rowid DESC LIMIT 6`),
+    api.q(`SELECT count(DISTINCT CASE WHEN day=?1 THEN uid END) AS day,count(DISTINCT CASE WHEN day>?1-7 THEN uid END) AS week,count(DISTINCT uid) AS month FROM active WHERE day>?1-30 AND uid NOT IN (SELECT id FROM users WHERE NOT ${realOnly()})`, today),
     // People who joined one to two weeks ago, and how many of them came back during the past week.
-    api.q('SELECT count(*) AS joined,coalesce(sum(EXISTS(SELECT 1 FROM active a WHERE a.uid=u.id AND a.day>?3-7 AND a.day>u.created/86400)),0) AS stayed FROM users u WHERE u.created>?1 AND u.created<=?2', now() - 14 * DAY, now() - 7 * DAY, today),
+    api.q(`SELECT count(*) AS joined,coalesce(sum(EXISTS(SELECT 1 FROM active a WHERE a.uid=u.id AND a.day>?3-7 AND a.day>u.created/86400)),0) AS stayed FROM users u WHERE u.created>?1 AND u.created<=?2 AND ${realOnly('u.email')}`, now() - 14 * DAY, now() - 7 * DAY, today),
   ]);
   const r = sets.map(s => s.results), t = table(first, 2 * span);
   ['accounts', 'messages', 'replies', 'follows', 'likes', 'reports'].forEach((f, i) => { for (const x of r[i]) { const d = dayOf(x.h * 3600); t.add(d, f, x.n); if (f === 'replies') t.add(d, 'published', x.p); } });

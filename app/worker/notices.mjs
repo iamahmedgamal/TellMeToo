@@ -54,7 +54,7 @@ const fill = (run, t, names) => names.length ? [...names.map(g => run(`INSERT OR
 
 export async function sent(api) {
   const p = api.url.searchParams, uid = p.get('uid'), at = Number(p.get('cursor')) || Number.MAX_SAFE_INTEGER;
-  const { results } = await api.q(`SELECT n.*,u.handle,u.name,u.avatar,u.verified,u.plus_until FROM notices n LEFT JOIN users u ON u.id=n.uid WHERE n.id<?1 AND n.link IS NOT '/support' ${uid ? 'AND n.uid=?3' : ''} ORDER BY n.id DESC LIMIT ?2`, at, PAGE + 1, ...(uid ? [uid] : [])).all();
+  const { results } = await api.q(`SELECT n.*,u.handle,u.name,u.avatar,u.verified,u.plus_until FROM notices n LEFT JOIN users u ON u.id=n.uid WHERE n.id<?1 AND n.link IS NOT '/support' AND n.staff<>'alert' ${uid ? 'AND n.uid=?3' : ''} ORDER BY n.id DESC LIMIT ?2`, at, PAGE + 1, ...(uid ? [uid] : [])).all();
   const rows = results.slice(0, PAGE);
   const plans = p.get('cursor') ? undefined : (await api.q(`SELECT n.*,u.handle,u.name,u.avatar,u.verified,u.plus_until FROM planned n LEFT JOIN users u ON u.id=n.uid ${uid ? 'WHERE n.uid=?' : ''} ORDER BY n.at,n.id LIMIT 200`, ...(uid ? [uid] : [])).all()).results;
   return { next: results.length > PAGE ? rows.at(-1).id : null, planned: plans?.map(n => ({ id: n.id, at: n.at, staff: n.staff, title: n.title, text: n.text, link: n.link, to: n.uid ? face(api, n) : null, group: n.grp })),
