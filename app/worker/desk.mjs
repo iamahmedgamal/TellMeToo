@@ -14,7 +14,7 @@ import * as shop from './shop.mjs';
 import * as questions from './questions.mjs';
 import * as streak from './streak.mjs';
 import { byStaff as staffPicture, drop as dropPics, picUrl } from './pics.mjs';
-import { activity, answers, devices, face, heard, overview, waiting, realOnly, googleTest } from './insight.mjs';
+import { activity, answers, devices, face, heard, overview, waiting, realOnly, googleTest, maybeTest } from './insight.mjs';
 // What the project dashboard can do beyond reports. Every route here has already passed Api.staff().
 // `api` is the request's Api object; `kit` holds app.mjs's own checks, so both sides refuse the same things.
 const DAY = 86400, PAGE = 50;
@@ -70,7 +70,8 @@ async function person(api, id, need) { const u = await api.q('SELECT * FROM user
 
 const SORTS = { new: null, seen: 'coalesce(u.seen,0)', followers: 'followers', messages: 'messages', reports: 'reports' };
 const FILTERS = { '': '1', active: "u.status='active'", suspended: "u.status='suspended'", verified: 'u.verified=1', team: 'u.verified>1', plus: 'u.plus_until>?4', featured: 'u.explore=1', hidden: 'u.explore=-1',
-  reported: "EXISTS(SELECT 1 FROM reports r WHERE r.uid=u.id AND r.kind='page')", googleTest: "coalesce(u.email,'') GLOB '*[a-z].[0-9][0-9][0-9][0-9][0-9]@gmail.com'" };
+  reported: "EXISTS(SELECT 1 FROM reports r WHERE r.uid=u.id AND r.kind='page')", googleTest: "coalesce(u.test,CASE WHEN coalesce(u.email,'') LIKE '%@cloudtestlabaccounts.com' THEN 1 ELSE 0 END)=1",
+  maybeTest: "u.test IS NULL AND coalesce(u.email,'') GLOB '*[a-z].[0-9][0-9][0-9][0-9][0-9]@gmail.com' AND coalesce(u.email,'') NOT LIKE '%@cloudtestlabaccounts.com'" };
 // Who has opened the Android app since the closed test started, without Google's own test accounts. Google counts
 // testers who joined on Play; this counts the ones who really signed in, which is what the 14 days need anyway.
 async function testing(api) {
@@ -85,7 +86,7 @@ async function people(api, need) {
   need(Object.hasOwn(FILTERS, status) && Object.hasOwn(SORTS, sort), 400, 'bad_value');
   // Newest first pages by row number, which stays right while people join. The other orders count from the top.
   const by = SORTS[sort], at = by ? Number(p.get('cursor')) || 0 : before(api);
-  const { results } = await api.q(`SELECT u.rowid AS n,u.id,u.handle,u.name,u.email,u.status,u.paused,u.avatar,u.verified,u.plus_until,u.created,u.seen,u.explore,(SELECT count(*) FROM messages m WHERE m.uid=u.id) AS messages,
+  const { results } = await api.q(`SELECT u.rowid AS n,u.id,u.handle,u.name,u.email,u.test,u.status,u.paused,u.avatar,u.verified,u.plus_until,u.created,u.seen,u.explore,(SELECT count(*) FROM messages m WHERE m.uid=u.id) AS messages,
     (SELECT count(*) FROM follows f WHERE f.followee=u.id) AS followers,(SELECT count(*) FROM reports r WHERE r.uid=u.id AND r.kind='page') AS reports FROM users u
     WHERE ${by ? '?1=?1' : 'u.rowid<?1'} AND ?4=?4 AND (?2='' OR u.handle LIKE ?2||'%' ESCAPE '\\' OR u.name LIKE '%'||?2||'%' ESCAPE '\\' OR u.email LIKE ?2||'%' ESCAPE '\\') AND ${FILTERS[status]} ORDER BY ${by ? by + ' DESC,' : ''}u.rowid DESC LIMIT ?3 ${by ? 'OFFSET ?1' : ''}`,
   at, q, PAGE + 1, now()).all();
@@ -102,7 +103,7 @@ async function detail(api, u) {
     api.q('SELECT coalesce(sum(n),0) AS n FROM visits WHERE uid=? AND day>?', u.id, Math.floor(now() / DAY) - 30), api.q("SELECT coalesce(sum(kind='note'),0) AS notes, coalesce(sum(kind='warning'),0) AS warnings FROM notes WHERE uid=?", u.id),
     api.q('SELECT count(DISTINCT o.uid) AS n FROM owner_devices d JOIN owner_devices o ON o.dev=d.dev AND o.uid<>d.uid WHERE d.uid=?', u.id),
   ]);
-  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, googleTest: googleTest(u.email), prompt: u.prompt, bio: u.bio ?? '', explore: u.explore ?? 0, seen: u.seen ?? null, visits: one(visits).n, ...one(notes), sameDevice: one(others).n, theme: u.theme, paused: !!u.paused, status: u.status, suspendedUntil: u.suspended_until ?? null, namedOnly: !!u.named_only, streak: await streak.forStaff(api, u),
+  return { id: u.id, handle: u.handle, name: u.name, email: u.email ?? null, googleTest: googleTest(u), maybeTest: maybeTest(u), testSet: u.test ?? null, prompt: u.prompt, bio: u.bio ?? '', explore: u.explore ?? 0, seen: u.seen ?? null, visits: one(visits).n, ...one(notes), sameDevice: one(others).n, theme: u.theme, paused: !!u.paused, status: u.status, suspendedUntil: u.suspended_until ?? null, namedOnly: !!u.named_only, streak: await streak.forStaff(api, u),
     verified: u.verified === 1, mark: MARKS[u.verified || 0], actAs: !!u.acts, plusUntil: u.plus_until ?? null, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, created: u.created, messages: one(m),
     hiddenWords: (await api.words(u)).length, blocks: one(blocks).n, sessions: one(sessions).n, devices: one(devices).n, followers: one(followers).n, following: one(following).n, reports: { about: one(about).n, made: one(made).n } };
 }
@@ -317,6 +318,12 @@ export async function desk(api, m, p, kit) {
   if (m === 'DELETE' && p === '/desk/mail') return mail.unlink(api, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notices\/(\d+)$/))) return takeBack(api, Number(x[1]), need, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notes\/(\d+)$/))) { const gone = await api.q('DELETE FROM notes WHERE id=? RETURNING uid,kind', Number(x[1])).first(); need(gone, 404, 'not_found'); await log(api, 'note_remove', null, gone.kind, gone.uid).run(); return { ok: true }; }
+  // Staff settle whether an account is one of Google's test accounts: true, false (a real person), or null (let the server decide).
+  if (m === 'POST' && (x = p.match(/^\/desk\/users\/([\w-]{1,64})\/test$/))) {
+    const u = await person(api, x[1], need), b = await api.body(); need([true, false, null].includes(b.test), 400, 'bad_value');
+    await api.env.DB.batch([api.q('UPDATE users SET test=? WHERE id=?', b.test === null ? null : b.test ? 1 : 0, u.id), log(api, 'test_mark', u.handle, b.test === null ? 'auto' : b.test ? 'test' : 'real', u.id)]);
+    return detail(api, await person(api, u.id, need));
+  }
   if (m === 'DELETE' && (x = p.match(/^\/desk\/users\/([\w-]{1,64})\/devices\/(\d+)$/))) {
     const u = await person(api, x[1], need), gone = await api.q('DELETE FROM sessions WHERE rowid=? AND uid=?', Number(x[2]), u.id).run(); need(gone.meta.changes, 404, 'not_found');
     await log(api, 'device_signout', u.handle, null, u.id).run(); return devices(api, u);
