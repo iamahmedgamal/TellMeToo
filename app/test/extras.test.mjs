@@ -107,6 +107,10 @@ test('the week that ended, once', async () => {
   const w = (await mona('GET', '/api/week')).data; assert.deepEqual([w.questions, w.replies, w.published, w.likes, w.best.id], [1, 1, 1, 1, a]);
   assert.equal((await mona('GET', '/api/me')).data.week, true); await mona('POST', '/api/week/seen', {}); assert.equal((await mona('GET', '/api/me')).data.week, undefined);
 });
+test('staff see who liked an answer', async () => {
+  const a = (await mona('GET', '/api/p/mona')).data.answers[0].id;
+  const l = (await desk('GET', `/answers/${a}/likes`)).data; assert.deepEqual(l.items.map(u => u.handle), ['omar']); assert.ok(l.items[0].at);
+});
 test('usage: cohorts, steps and hours', async () => {
   const back = Math.floor(Date.now() / 1000) - 10 * 86400, d = Math.floor((back + 7200) / 86400);
   await db.batch([db.prepare("INSERT INTO users(id,fuid,handle,name,created) VALUES('u_back','f_back','came_back','x',?)").bind(back),
