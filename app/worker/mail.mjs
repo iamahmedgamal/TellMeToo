@@ -79,8 +79,8 @@ async function deliver(api, list, subject, text, kind) {
 export async function send(api, b, { need, line }, log) {
   const subject = line(b.subject, 120, 'bad_subject'), text = line(b.text, 5000, 'bad_text', { multiline: true });
   let list;
-  if (b.uid) {
-    const u = await api.q('SELECT id,handle,email FROM users WHERE id=?', String(b.uid)).first(); need(u, 404, 'not_found'); need(u.email && EMAIL.test(u.email), 409, 'no_email');
+  if (b.uid || b.handle) {
+    const u = await api.q('SELECT id,handle,email FROM users WHERE id=? OR handle=?', String(b.uid ?? ''), String(b.handle ?? '').replace(/^@/, '').toLowerCase()).first(); need(u, 404, 'not_found'); need(u.email && EMAIL.test(u.email), 409, 'no_email');
     list = [{ address: u.email, uid: u.id }];
   } else if (b.testers === true) {
     const s = await settings(api.env); need(s.testStart, 409, 'no_test');
@@ -91,9 +91,9 @@ export async function send(api, b, { need, line }, log) {
   }
   need(list.length, 409, 'nobody');
   need((await sentToday(api)) + list.length <= (await settings(api.env)).mailPerDay, 429, 'mail_limit');
-  const out = await deliver(api, list, subject, text, b.uid ? 'person' : b.testers ? 'testers' : 'typed');
+  const out = await deliver(api, list, subject, text, b.uid || b.handle ? 'person' : b.testers ? 'testers' : 'typed');
   need(out.error !== 'not_linked', 409, 'not_linked');
-  await log(api, 'mail_send', null, `${subject} (${out.sent}/${list.length})`, b.uid || null).run();
+  await log(api, 'mail_send', null, `${subject} (${out.sent}/${list.length})`, list.length === 1 ? list[0].uid || null : null).run();
   return { ...out, ...await state(api) };
 }
 // A support answer can also go to the person's email, for when they have not opened the app.

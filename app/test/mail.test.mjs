@@ -37,12 +37,14 @@ test('only the app address can be linked, and the secret never comes back', asyn
 test('sending: to a person, to typed addresses, a support answer, and the daily allowance', async () => {
   const uid = (await db.prepare("SELECT id FROM users WHERE handle='mona_k'").first()).id;
   const one = (await desk('POST', '/mail/send', { uid, subject: 'أهلاً', text: 'رسالة تجربة' })).data; assert.equal(one.sent, 1);
+  assert.equal((await desk('POST', '/mail/send', { handle: '@Mona_K', subject: 'x', text: 'y' })).data.sent, 1);
+  assert.equal((await desk('POST', '/mail/send', { handle: '@nobody_here', subject: 'x', text: 'y' })).data.error, 'not_found');
   assert.equal((await desk('POST', '/mail/send', { addresses: ['not an email'], subject: 'x', text: 'y' })).data.error, 'bad_address');
   assert.equal((await desk('POST', '/mail/send', { addresses: ['a@x.com', 'B@x.com'], subject: 'x', text: 'y' })).data.sent, 2);
   assert.equal((await mona('POST', '/api/support', { text: 'محتاجة مساعدة' })).status, 200);
   const r = (await desk('POST', `/users/${uid}/support`, { text: 'تمام اتحلت', email: true })).data; assert.equal(r.mailed, true); assert.equal(r.canMail, true);
-  const s = (await desk('GET', '/mail')).data; assert.equal(s.today, 4); assert.deepEqual(s.recent.map(m => m.kind), ['support', 'typed', 'typed', 'person']);
-  assert.equal((await desk('PATCH', '/settings', { mailPerDay: 4 })).status, 200);
+  const s = (await desk('GET', '/mail')).data; assert.equal(s.today, 5); assert.deepEqual(s.recent.map(m => m.kind), ['support', 'typed', 'typed', 'person', 'person']);
+  assert.equal((await desk('PATCH', '/settings', { mailPerDay: 5 })).status, 200);
   assert.equal((await desk('POST', '/mail/send', { uid, subject: 'x', text: 'y' })).data.error, 'mail_limit');
   assert.equal((await desk('DELETE', '/mail')).data.client, null);
   assert.equal((await desk('PATCH', '/settings', { mailPerDay: 300 })).status, 200);
