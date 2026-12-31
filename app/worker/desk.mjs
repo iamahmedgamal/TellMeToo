@@ -265,6 +265,11 @@ export async function desk(api, m, p, kit) {
   if (m === 'GET') {
     if (p === '/desk/users') return people(api, need);
     if (p === '/desk/overview') { const span = Number(api.url.searchParams.get('days') || 30); need([7, 30, 90].includes(span), 400, 'bad_value'); return overview(api, span); }
+    // Who liked one published answer, newest first. Staff see this; the owner sees it in the app.
+    if ((x = p.match(/^\/desk\/answers\/(\d+)\/likes$/))) {
+      const { results } = await api.q('SELECT u.id,u.handle,u.name,u.avatar,u.verified,u.plus_until,u.email,l.created AS at FROM likes l JOIN users u ON u.id=l.uid WHERE l.mid=? ORDER BY l.created DESC LIMIT 200', Number(x[1])).all();
+      return { items: results.map(u => ({ ...face(api, u), at: u.at })) };
+    }
     if (p === '/desk/answers') { const f = api.url.searchParams; return answers(api, { sort: f.get('sort'), pics: f.get('pics') === '1', cursor: f.get('cursor') }); }
     if (p === '/desk/bans') return bans(api);
     if (p === '/desk/questions') return questions.bank(api, need);
