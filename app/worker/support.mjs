@@ -2,6 +2,7 @@ import { announce } from './push.mjs';
 import { settings } from './desk.mjs';
 import { face } from './insight.mjs';
 import { later } from './alerts.mjs';
+import { copy } from './mail.mjs';
 // People write to the team from inside the app, and staff answer from the dashboard.
 const DAY = 86400, PAGE = 50, LATEST = 200;
 const now = () => Math.floor(Date.now() / 1000);
@@ -40,7 +41,8 @@ export async function talks(api, need) {
   return { next: results.length > PAGE ? skip + PAGE : null, items: await Promise.all(results.slice(0, PAGE).map(async r => ({ id: r.uid, at: r.at, open: !!r.open, waiting: !!r.waiting, last: (await words(api, r)).slice(0, 120), mine: !!r.staff, by: face(api, r) }))) };
 }
 export async function read(api, u) {
-  return { by: face(api, u), open: await open(api, u.id), items: await Promise.all((await rows(api, u.id)).map(async r => ({ id: r.id, staff: r.staff, text: await words(api, r), at: r.at, seen: r.seen }))) };
+  const linked = !!(await api.q("SELECT 1 FROM vault WHERE k='mail_token'").first());
+  return { by: face(api, u), open: await open(api, u.id), canMail: linked && !!u.email, items: await Promise.all((await rows(api, u.id)).map(async r => ({ id: r.id, staff: r.staff, text: await words(api, r), at: r.at, seen: r.seen }))) };
 }
 export async function answer(api, u, b, { need, line }, log) {
   if (b.close === true) {
@@ -55,5 +57,7 @@ export async function answer(api, u, b, { need, line }, log) {
     // The phone learns of it the way it learns of any notification.
     api.q('INSERT INTO notices(uid,at,staff,title,text,link,reach) VALUES(?,?,?,?,?,?,1) RETURNING id', u.id, t, api.staffId, notice.title, notice.text, notice.link), log(api, 'support_answer', u.handle, null, u.id)]);
   api.ctx?.waitUntil?.(Promise.resolve().then(() => announce(api.env, { id: done[2].results[0].id, ...notice }, api.pushFetcher)).catch(e => console.error('announce error', e?.name)));
-  return read(api, u);
+  // Staff can also send it to their email, from the app's Gmail.
+  const mailed = b.email === true ? await copy(api, u, text).catch(() => false) : undefined;
+  return { ...await read(api, u), mailed };
 }

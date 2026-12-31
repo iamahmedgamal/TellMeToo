@@ -1,3 +1,4 @@
+import * as mail from './mail.mjs';
 import { BUILTIN } from './filter.mjs';
 import { RESERVED } from './reserved.mjs';
 import { cancel, groups, inside, send, sent, takeBack } from './notices.mjs';
@@ -44,7 +45,9 @@ const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, q
   // Built-in words staff have switched off, and whether links and phone numbers are set aside.
   allowWords: [], filterLinks: true, filterNumbers: true,
   // Limits only the server knows: refused messages in a day, and different reporters in a month, before a sender is paused.
-  autoStrikes: 5, autoReporters: 3, sendsPerDay: 60, sendsPerHour: 20 };
+  autoStrikes: 5, autoReporters: 3, sendsPerDay: 60, sendsPerHour: 20,
+  // Gmail lets the app's free account send about 500 a day.
+  mailPerDay: 300 };
 const saved = new WeakMap();
 // Every reaction staff can choose from. All of them are kind: nothing that can be used to mock the person answering.
 export const REACTION_CATALOG = { heart: '❤️', fire: '🔥', clap: '👏', touched: '🥹', wow: '😮', smile: '😊', hug: '🤗', strong: '💪', hundred: '💯', sparkle: '✨', rose: '🌹', thumbs: '👍', pray: '🤲', laugh: '😂' };
@@ -196,7 +199,7 @@ async function bans(api) {
 async function saveSettings(api, b, { need, line }) {
   const put = {};
   for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls', 'support', 'crashes', 'gifts', 'boosts', 'photoCheck', 'randomAsk', 'promptLinks', 'storyTemplates', 'birthdays', 'undo', 'hiddenWords', 'selfAsk', 'cards', 'weekly', 'instagram', 'widget', 'appLock', 'ratePrompt', 'ads', 'plusSale', 'replyPush', 'alertSupport', 'alertReports', 'appPrompt', 'filterLinks', 'filterNumbers']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
-  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['testGoal', 1, 100], ['testDays', 1, 60], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['undoSeconds', 3, 15], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['sendsPerHour', 1, 200], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30], ['handleMin', 3, 10], ['handleMax', 12, 24], ['handleDays', 0, 365]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
+  for (const [k, low, high] of [['minAndroid', 0, 1e6], ['testGoal', 1, 100], ['testDays', 1, 60], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['undoSeconds', 3, 15], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['sendsPerHour', 1, 200], ['mailPerDay', 1, 450], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30], ['handleMin', 3, 10], ['handleMax', 12, 24], ['handleDays', 0, 365]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   for (const k of ['adBanner', 'adRewarded']) if (k in b) { need(typeof b[k] === 'string' && /^ca-app-pub-\d{16}\/\d{10}$/.test(b[k]), 400, 'bad_value'); put[k] = b[k]; }
   if ('reactionSet' in b) { need(Array.isArray(b.reactionSet) && b.reactionSet.length >= 1 && b.reactionSet.length <= 6 && b.reactionSet.every(k => Object.hasOwn(REACTION_CATALOG, k)), 400, 'bad_value'); put.reactionSet = [...new Set(b.reactionSet)]; }
   if ('themes' in b) { need(Array.isArray(b.themes) && b.themes.length && b.themes.every(t => DEFAULTS.themes.includes(t)), 400, 'bad_themes'); put.themes = DEFAULTS.themes.filter(t => b.themes.includes(t)); }
@@ -275,6 +278,7 @@ export async function desk(api, m, p, kit) {
     if (p === '/desk/support') return support.talks(api, need);
     if (p === '/desk/usage') return usage(api);
     if (p === '/desk/testing') return testing(api);
+    if (p === '/desk/mail') return mail.state(api);
     if (p === '/desk/coins') return shop.overview(api);
     if (p === '/desk/coins/moves') return shop.more(api);
     if (p === '/desk/settings') return { ...await settings(api.env, true), reactionCatalog: REACTION_CATALOG, builtinWords: BUILTIN, builtinNames: RESERVED };
@@ -302,6 +306,10 @@ export async function desk(api, m, p, kit) {
   if (m === 'DELETE' && (x = p.match(/^\/desk\/polls\/(\d+)$/))) return polls.remove(api, Number(x[1]), need, log);
   if (m === 'POST' && (x = p.match(/^\/desk\/boosts\/(\d+)\/stop$/))) return shop.stopBoost(api, Number(x[1]), await api.body(), need, log);
   if (m === 'POST' && p === '/desk/notices') return send(api, await api.body(), kit, log);
+  if (m === 'POST' && p === '/desk/mail/client') return mail.setClient(api, await api.body(), kit, log);
+  if (m === 'POST' && p === '/desk/mail/start') return mail.start(api, kit);
+  if (m === 'POST' && p === '/desk/mail/send') return mail.send(api, await api.body(), kit, log);
+  if (m === 'DELETE' && p === '/desk/mail') return mail.unlink(api, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notices\/(\d+)$/))) return takeBack(api, Number(x[1]), need, log);
   if (m === 'DELETE' && (x = p.match(/^\/desk\/notes\/(\d+)$/))) { const gone = await api.q('DELETE FROM notes WHERE id=? RETURNING uid,kind', Number(x[1])).first(); need(gone, 404, 'not_found'); await log(api, 'note_remove', null, gone.kind, gone.uid).run(); return { ok: true }; }
   if (m === 'DELETE' && (x = p.match(/^\/desk\/users\/([\w-]{1,64})\/devices\/(\d+)$/))) {

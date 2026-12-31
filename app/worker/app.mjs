@@ -1,3 +1,4 @@
+import * as mail from './mail.mjs';
 import { createFirebaseVerifier } from './firebase-id-token.mjs';
 import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
@@ -620,6 +621,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if (m === 'GET' && (x = p.match(/^\/a\/(\d+)$/))) return this.answer(x[1]);
       if (m === 'GET' && (x = p.match(/^\/polls\/(\d+)$/))) return polls.one(this, x[1], await this.viewer(), need);
       if (m === 'POST' && (x = p.match(/^\/answers\/(\d+)\/report$/))) return this.reportAnswer(x[1], await this.body());
+      // Google sends the owner's browser back here after they link the app's Gmail. It carries no dashboard sign-in.
+      if (m === 'GET' && p === '/desk/mail/back') return mail.finish(this);
       if (p.startsWith('/desk/')) {
         await this.staff(); need(team.allowed(this, m, p), 403, 'not_allowed');
         if (m === 'GET' && p === '/desk/summary') return this.summary();
@@ -766,6 +769,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         // Cookies ride along on cross-site requests; only our own pages may write.
         if (req.method !== 'GET' && !req.headers.get('Authorization')) { const o = req.headers.get('Origin'); need(!o || o === url.origin, 403, 'wrong_origin'); }
         out = await api.route();
+        if (out instanceof Response) return out;
       } catch (e) {
         if (!(e instanceof Fail)) console.error('api error', e?.name, url.pathname.replace(/[\w-]{43}/, '*'));
         out = { error: e instanceof Fail ? e.code : 'try_later' }; status = e instanceof Fail ? e.status : 500;
@@ -780,7 +784,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         run("DELETE FROM reports WHERE status='closed' AND closed<?", t - 90 * DAY),
         run('UPDATE messages SET trace=NULL WHERE trace IS NOT NULL AND created<?', t - 90 * DAY), run('DELETE FROM bans WHERE until<?', t),
         run('DELETE FROM desk_log WHERE at<?', t - 365 * DAY),
-        ...cleanup(run, t), ...extras.cleanup(run, t), ...held.overdue(run, t), ...support.cleanup(run, t), ...crashes.cleanup(run, t), ...watch.cleanup(run, t),
+        ...cleanup(run, t), ...extras.cleanup(run, t), ...held.overdue(run, t), ...support.cleanup(run, t), ...mail.cleanup(run, t), ...crashes.cleanup(run, t), ...watch.cleanup(run, t),
         run("DELETE FROM messages WHERE box='filtered' AND created<?", t - 30 * DAY),
         // Likes left behind by messages removed in other ways (blocks, reports, unsend).
         run('DELETE FROM likes WHERE mid IN (SELECT l.mid FROM likes l LEFT JOIN messages m ON m.id=l.mid WHERE m.id IS NULL LIMIT 500)'),
