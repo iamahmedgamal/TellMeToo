@@ -69,7 +69,7 @@ const panels = [
   for (const [i, [bg, body]] of panels.entries()) await draw(1080, 1920, bg, body, `screenshot-${i + 1}.png`);
   const slip = (t, x, y, tilt, paper, fold, ink = K) => `<div class="note" style="left:${x}px;top:${y}px;width:300px;font-size:27px;padding:22px 26px 28px;color:${ink};transform:rotate(${tilt}deg);isolation:isolate"><i style="background:${paper}"></i><b style="background:${fold};width:42px;height:42px"></b>${t}</div>`;
   await draw(1024, 500, Y, slip('إنت لسه بتكتب شعر؟', 34, 66, -7, W, K) + slip('ضحكتك بتفرق في اليوم', 74, 208, 4, K, W, W) + slip('بصراحة إنت أحن واحد', 40, 350, -3, W, K) +
-    `<div style="position:absolute;right:66px;top:118px;text-align:right">${logo(84)}<div style="font:400 66px/1.3 L;margin-top:38px">قولّي اللي في بالك</div><div style="font:600 30px P;margin-top:6px">رسائل بدون اسم</div></div>`, 'feature-graphic.png');
+    `<div style="position:absolute;right:66px;top:118px;text-align:right">${logo(84)}<div style="font:400 66px/1.3 L;margin-top:38px">قولّي اللي في بالك</div><div style="font:600 30px P;margin-top:6px">رسائل مجهولة</div></div>`, 'feature-graphic.png');
   await draw(512, 512, 'transparent', `<svg width="512" height="512" viewBox="0 0 100 100"><path fill="#FFC815" d="M0 0h100v100H0z"/><g transform="translate(10 11) scale(.8)">${mark()}</g></svg>`, 'icon-512.png', true);
   await b.close();
 })();
