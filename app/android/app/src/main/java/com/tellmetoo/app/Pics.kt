@@ -101,14 +101,21 @@ fun Face(who: Person, size: Dp) {
     Box(Modifier.size(size).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             scale(this.size.width / 100f, Offset.Zero) {
-                if (img != null) clipPath(sheet) {
-                    val side = max(img.width.toFloat() / 72f, img.height.toFloat() / 76f)
-                    val w = img.width / side; val h = img.height / side
-                    drawImage(img, dstOffset = androidx.compose.ui.unit.IntOffset((14 + (72 - w) / 2).roundToInt(), (12 + (76 - h) / 2).roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()))
-                } else drawPath(sheet, l.paper)
-                drawPath(sheet, l.ink, style = Stroke(edge, join = StrokeJoin.Round))
-                drawPath(fold, if (who.plus) Color(0xFFE8A900) else l.c)
-                drawPath(fold, l.ink, style = Stroke(edge, join = StrokeJoin.Round))
+                // A real photo is shown whole, in a circle. The folded note stands in only for people without one.
+                if (img != null) {
+                    val round = androidx.compose.ui.graphics.Path().apply { addOval(androidx.compose.ui.geometry.Rect(Offset(50f, 50f), 46f)) }
+                    clipPath(round) {
+                        val side = minOf(img.width, img.height) / 92f
+                        val w = img.width / side; val h = img.height / side
+                        drawImage(img, dstOffset = androidx.compose.ui.unit.IntOffset((50 - w / 2).roundToInt(), (50 - h / 2).roundToInt()), dstSize = IntSize(w.roundToInt(), h.roundToInt()))
+                    }
+                    drawCircle(if (who.plus) Color(0xFFE8A900) else l.ink, radius = 46f, center = Offset(50f, 50f), style = Stroke(edge))
+                } else {
+                    drawPath(sheet, l.paper)
+                    drawPath(sheet, l.ink, style = Stroke(edge, join = StrokeJoin.Round))
+                    drawPath(fold, if (who.plus) Color(0xFFE8A900) else l.c)
+                    drawPath(fold, l.ink, style = Stroke(edge, join = StrokeJoin.Round))
+                }
             }
         }
         if (img == null) Text(who.name.trim().take(1).ifEmpty { "?" }, style = strong.copy(fontSize = (size.value * 0.36f).sp), color = l.ink, textAlign = TextAlign.Center, modifier = Modifier.offset(x = size * 0.02f, y = -size * 0.02f))

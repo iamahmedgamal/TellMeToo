@@ -654,3 +654,4 @@ h2 .when .when-btn { font-size: inherit; }
 .like-group { display: inline-flex; align-items: center; }
 .like.like-who { min-width: 36px; justify-content: center; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .act-face { flex: none; line-height: 0; }
+.face.plus circle.face-edge { stroke: #E8A900; }
