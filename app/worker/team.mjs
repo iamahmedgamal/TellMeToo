@@ -6,7 +6,7 @@ export const PARTS = ['numbers', 'people', 'content', 'safety', 'support', 'noti
 const RULES = [
   // Coins are worth money, so they are not part of looking after people.
   [/^\/desk\/users\/[\w-]+\/coins$/, 'owner'],
-  [/^\/desk\/(overview|daily|usage)$/, 'numbers'],
+  [/^\/desk\/(overview|daily|usage|testing)$/, 'numbers'],
   [/^\/desk\/users\/[\w-]+\/support$|^\/desk\/support$/, 'support'],
   [/^\/desk\/users(\/|$)|^\/desk\/notes\//, 'people'],
   [/^\/desk\/(answers$|questions|polls|messages\/)/, 'content'],

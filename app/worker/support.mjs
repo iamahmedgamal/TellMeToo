@@ -1,6 +1,7 @@
 import { announce } from './push.mjs';
 import { settings } from './desk.mjs';
 import { face } from './insight.mjs';
+import { later } from './alerts.mjs';
 // People write to the team from inside the app, and staff answer from the dashboard.
 const DAY = 86400, PAGE = 50, LATEST = 200;
 const now = () => Math.floor(Date.now() / 1000);
@@ -21,6 +22,7 @@ export async function write(api, u, b, { need, line }) {
   need((await settings(api.env)).support, 403, 'feature_off');
   const text = line(b.text, 1000, 'bad_support', { multiline: true }); await api.limit('support', u.id, 20, DAY);
   await api.env.DB.batch([api.q('INSERT INTO support(uid,text,at) VALUES(?,?,?)', u.id, await api.keys.seal(text, 'support:' + u.id), now()), talk(api, u.id, 1)]);
+  later(api, 'support');
   return mine(api, u);
 }
 export const forget = (api, uid) => ['support', 'support_talks'].map(t => api.q(`DELETE FROM ${t} WHERE uid=?`, uid));

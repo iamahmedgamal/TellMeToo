@@ -2,6 +2,7 @@ import { createFirebaseVerifier } from './firebase-id-token.mjs';
 import { keyring, randomToken } from './crypto.mjs';
 import { screen, matchesHidden } from './filter.mjs';
 import { notify, validEndpoint, validPhone } from './push.mjs';
+import { later as alertTeam } from './alerts.mjs';
 import * as watch from './watch.mjs';
 import { desk, logDecision, settings } from './desk.mjs';
 import * as questions from './questions.mjs';
@@ -324,7 +325,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const m = await this.q("SELECT m.*,u.name,u.prompt,u.avatar FROM messages m JOIN users u ON u.id=m.uid WHERE m.id=? AND m.reply_public=1", Number(id)).first(); need(m, 404, 'no_message');
       await this.limit('report', this.net(), 20, DAY);
       const shown = JSON.stringify({ name: m.name, prompt: m.prompt, avatar: m.avatar || undefined, answer: { text: await this.keys.open(m.body, 'msg:' + m.uid), reply: await this.keys.open(m.reply, 'reply:' + m.uid), pic: m.pic || undefined } });
-      await this.q("INSERT INTO reports(kind,uid,message_id,reason,body,created) VALUES('page',?,?,?,?,?)", m.uid, m.id, b.reason, await this.keys.seal(shown, 'report:' + m.uid), now()).run();
+      await this.q("INSERT INTO reports(kind,uid,message_id,reason,body,created) VALUES('page',?,?,?,?,?)", m.uid, m.id, b.reason, await this.keys.seal(shown, 'report:' + m.uid), now()).run(); alertTeam(this, 'report');
       return { ok: true };
     }
     async pin(u, id, on) {
@@ -445,7 +446,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const u = await this.page(handle); need(REASONS.includes(b.reason), 400, 'bad_reason');
       await this.limit('report', this.net(), 20, DAY);
       const shown = JSON.stringify({ name: u.name, prompt: u.prompt, avatar: u.avatar || undefined });
-      await this.q("INSERT INTO reports(kind,uid,reason,body,created) VALUES('page',?,?,?,?)", u.id, b.reason, await this.keys.seal(shown, 'report:' + u.id), now()).run();
+      await this.q("INSERT INTO reports(kind,uid,reason,body,created) VALUES('page',?,?,?,?)", u.id, b.reason, await this.keys.seal(shown, 'report:' + u.id), now()).run(); alertTeam(this, 'report');
       return { ok: true };
     }
 
@@ -525,7 +526,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         await this.env.DB.batch([
           this.q("INSERT INTO reports(kind,uid,message_id,sender,reason,body,created,trace) VALUES('message',?,?,?,?,?,?,?)", u.id, m.id, m.sender, b.reason, await this.keys.seal(text, 'report:' + u.id), now(), m.trace ? new Uint8Array(m.trace) : null),
           this.q('INSERT OR IGNORE INTO blocks VALUES(?,?,?)', u.id, m.sender, now()), this.q('DELETE FROM messages WHERE id=?', m.id), this.q('DELETE FROM held WHERE uid=? AND sender=?', u.id, m.sender)]);
-        await drop(this.env, [m.pic]); await manyReports(this, m.sender, (await settings(this.env)).autoReporters);
+        await drop(this.env, [m.pic]); await manyReports(this, m.sender, (await settings(this.env)).autoReporters); alertTeam(this, 'report');
       }
       const after = await this.q('SELECT * FROM messages WHERE id=?', m.id).first(); return after ? this.message(after) : { ok: true };
     }
