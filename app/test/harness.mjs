@@ -50,8 +50,11 @@ export function browser(mf, ip = '41.40.0.1') {
   const jar = {};
   return async function call(method, path, body, headers = {}) {
     const raw = body instanceof Uint8Array;
-    const res = await mf.dispatchFetch('https://tmt.test' + path, { method, body: body === undefined || raw ? body : JSON.stringify(body), redirect: 'manual',
+    const send = () => mf.dispatchFetch('https://tmt.test' + path, { method, body: body === undefined || raw ? body : JSON.stringify(body), redirect: 'manual',
       headers: { 'CF-Connecting-IP': ip, ...(body === undefined ? {} : { 'Content-Type': raw ? 'image/jpeg' : 'application/json', Origin: 'https://tmt.test' }), Cookie: Object.entries(jar).map(c => c.join('=')).join('; '), ...headers } });
+    // The server refuses an oversized upload without reading it, and the local connection can then drop
+    // before the answer is read ('fetch failed'). Such an upload changed nothing, so it is sent once more.
+    const res = await send().catch(e => { if (!raw) throw e; return send(); });
     for (const c of res.headers.getSetCookie()) { const [, k, v] = c.match(/^([^=]+)=([^;]*)/); if (v) jar[k] = v; else delete jar[k]; }
     if (/^(image|audio)\//.test(res.headers.get('Content-Type') || '')) return { status: res.status, data: new Uint8Array(await res.arrayBuffer()), headers: res.headers };
     const text = await res.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
