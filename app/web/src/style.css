@@ -356,7 +356,7 @@ button.pic img { max-width: 100%; height: auto; }
 /* who asked, when they gave their name */
 .asked-by { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; color: var(--soft); text-decoration: none; margin-bottom: .35rem; }
 .from { display: flex; align-items: center; gap: .35rem; font-size: .85rem; margin-bottom: .2rem; }
-.from-line { margin-bottom: .6rem; } .anon { margin: 0 0 .4rem; }
+.from-line { display: inline-flex; align-items: center; gap: .5rem; margin-bottom: .6rem; padding: .3rem .4rem; padding-inline-end: .9rem; border: 1.5px solid var(--edge); border-radius: 28px; text-decoration: none; color: var(--ink); } .anon { margin: 0 0 .4rem; }
 .star { color: #E0A800; margin-inline-end: .3rem; }
 .named { display: flex; gap: .6rem; align-items: center; margin: .8rem 0 .2rem; font-weight: 600; min-height: 44px; }
 .named input { width: 22px; height: 22px; accent-color: var(--ink); }
@@ -647,3 +647,6 @@ html:not([data-mode=dark]) .poster .card .slip { background: #fff; }
 h2 .when .when-btn { font-size: inherit; }
 .stats .stat-link button { display: flex; flex-direction: column-reverse; align-items: center; background: none; border: 0; border-radius: 8px; padding: 0 .5rem; margin: 0 -.5rem; font: inherit; color: inherit; cursor: pointer; }
 .stats .stat-link button:hover, .stats .stat-link button:focus-visible { background: rgba(0,0,0,.08); }
+
+/* Text in the other script keeps its own direction but lines up with the rest of the screen. */
+[dir=auto]:not(input):not(textarea) { text-align: -webkit-match-parent; text-align: match-parent; }

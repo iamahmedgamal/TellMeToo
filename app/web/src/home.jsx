@@ -104,7 +104,7 @@ function Message({ m, me, onClose, onChange }) {
   const picture = async () => { await shareCard(await drawCard({ theme: me.theme, title: m.text, note: m.reply, pic: m.pic, url: link(me.handle), answer: true }), 'https://' + link(me.handle)); };
   const [big, setBig] = useState(false);
   return <Sheet title={T(`وصلتك ${ago(m.at)}`, `Received ${ago(m.at)}`)} onClose={onClose}>
-    {m.self ? <p className="fine anon">{T('سؤال سألته لنفسك. ردك هيبان كأن حد سألهولك.', 'You asked yourself this. Your reply shows like any other answer.')}</p> : m.from ? <A to={'/' + m.from.handle} className="card-who from-line"><Face p={m.from} size={32} /><span>{T('من ', 'From ')}<Who p={m.from} /></span></A> : <p className="fine anon">{T('من حد مش معروف', 'From someone anonymous')}</p>}
+    {m.self ? <p className="fine anon">{T('سؤال سألته لنفسك. ردك هيبان كأن حد سألهولك.', 'You asked yourself this. Your reply shows like any other answer.')}</p> : m.from ? <A to={'/' + m.from.handle} className="from-line"><Face p={m.from} size={32} /><span>{T('من ', 'From ')}<Who p={m.from} /></span><b aria-hidden="true">›</b></A> : <p className="fine anon">{T('من حد مش معروف', 'From someone anonymous')}</p>}
     <p className="note" dir="auto">{m.text}</p>
     {editing ? <><label className="sr" htmlFor="rep">{T('ردك', 'Your reply')}</label><textarea id="rep" rows={3} dir={text ? 'auto' : undefined} maxLength={500} value={text} onChange={e => setText(e.target.value)} placeholder={T('اكتب ردك…', 'Write your reply…')} />
       <div className="attach">{pic ? <><img src={pic.url} alt={T('الصورة اللي هترد بيها', 'The picture you’re replying with')} /><button className="btn small line" onClick={() => setPic(null)}>{T('شيل الصورة', 'Remove picture')}</button></>

@@ -32,7 +32,7 @@ import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Home(me: Me, setMe: (Me) -> Unit, onOut: () -> Unit, onBell: () -> Unit) {
+fun Home(me: Me, setMe: (Me) -> Unit, onOut: () -> Unit, onBell: () -> Unit, onOpen: (String) -> Unit) {
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -168,7 +168,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onOut: () -> Unit, onBell: () -> Unit) {
     }
 
     page?.items?.find { it.id == open }?.let { m ->
-        MessageSheet(m, me, onClose = { open = null; if (box == "inbox" && (m.reply != null || m.pic != null) != (state == "done")) scope.launch { load() } }, onChange = { x ->
+        MessageSheet(m, me, onOpen = { h -> open = null; onOpen(h) }, onClose = { open = null; if (box == "inbox" && (m.reply != null || m.pic != null) != (state == "done")) scope.launch { load() } }, onChange = { x ->
             change(m.id, x)
             if (x == null || x.filtered != m.filtered || (box == "starred" && !x.star)) { open = null; scope.launch { load() } }
         })
@@ -227,7 +227,7 @@ internal val REASONS = listOf(
 )
 
 @Composable
-private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Message?) -> Unit) {
+private fun MessageSheet(m: Message, me: Me, onOpen: (String) -> Unit, onClose: () -> Unit, onChange: (Message?) -> Unit) {
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -268,7 +268,11 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
     }
     Sheet(onClose) {
         Text(t("وصلتك ${ago(m.at)}", "Received ${ago(m.at)}"), style = fine, color = l.soft)
-        m.from?.let { f -> Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { Face(f, 32.dp); Text(t("من ", "From "), style = strong); Who(f) } }
+        // Someone who signed their message: picture and name are one button to their page.
+        m.from?.let { f -> val pill = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
+            Row(Modifier.padding(top = 10.dp).clip(pill).border(1.5.dp, l.edge, pill).clickable(role = Role.Button) { onOpen(f.handle) }.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Face(f, 32.dp); Text(t("من", "From"), style = fine, color = l.soft, modifier = Modifier.padding(start = 2.dp)); Who(f); Text("›", style = strong)
+            } }
         Text(m.text, style = big.copy(fontSize = 30.sp, lineHeight = 39.sp),
             color = if (l.dark) l.c else l.ink, modifier = Modifier.padding(vertical = 12.dp))
         if (writing) {
