@@ -108,8 +108,14 @@ test('the week that ended, once', async () => {
   assert.equal((await mona('GET', '/api/me')).data.week, true); await mona('POST', '/api/week/seen', {}); assert.equal((await mona('GET', '/api/me')).data.week, undefined);
 });
 test('usage: cohorts, steps and hours', async () => {
-  const u = (await desk('GET', '/usage')).data; assert.equal(u.cohorts.length, 8); assert.equal(u.cohorts.at(-1).joined, 3); assert.deepEqual(u.cohorts.at(-1).weeks, [3]); assert.equal(u.cohorts[0].weeks.length, 8);
-  assert.equal(u.steps.joined, 3); assert.equal(u.steps.shared, 1); assert.equal(u.hours.length, 24); assert.ok(u.hours.reduce((n, h) => n + h.messages, 0) > 3);
+  const back = Math.floor(Date.now() / 1000) - 10 * 86400, d = Math.floor((back + 7200) / 86400);
+  await db.batch([db.prepare("INSERT INTO users(id,fuid,handle,name,created) VALUES('u_back','f_back','came_back','x',?)").bind(back),
+    db.prepare("INSERT INTO active VALUES(?,'u_back'),(?,'u_back')").bind(d + 1, d + 8)]);
+  const u = (await desk('GET', '/usage')).data;
+  await db.batch([db.prepare("DELETE FROM active WHERE uid='u_back'"), db.prepare("DELETE FROM users WHERE id='u_back'")]);
+  const ten = u.days.find(x => x.day === new Date(d * 864e5).toISOString().slice(0, 10)); assert.deepEqual([ten.joined, ten.d1, ten.d7], [1, 1, 1]);
+  assert.ok(u.days.every(x => x.day < new Date().toISOString().slice(0, 10) || x.d1 === null)); assert.equal(u.cohorts.length, 8); assert.equal(u.cohorts.at(-1).joined, 3); assert.deepEqual(u.cohorts.at(-1).weeks, [3]); assert.equal(u.cohorts[0].weeks.length, 8);
+  assert.equal(u.steps.joined, 4); assert.equal(u.steps.shared, 1); assert.equal(u.hours.length, 24); assert.ok(u.hours.reduce((n, h) => n + h.messages, 0) > 3);
 });
 test('leaving takes all of it away', async () => {
   await send(browser(mf, '10.4.5.1'), 'يا غبي'); assert.equal((await mona('DELETE', '/api/me', { confirm: 'mona' })).status, 200);

@@ -405,6 +405,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       // Mobile carriers put thousands of people behind one address, so the
       // per-network limit is loose and the per-device one does the real work.
       await this.limit('send-device', sender + u.id, 5, 10 * MINUTE);
+      // One device, every page together: an hour first, so a burst stops long before the day's allowance is gone.
+      await this.limit('send-hour', sender, app.sendsPerHour, HOUR);
       await this.limit('send-day', sender, app.sendsPerDay, DAY);
       await this.limit('send-net', this.net() + u.id, 60, 10 * MINUTE);
       need(!await stopped(this, sender), 403, 'suspended');

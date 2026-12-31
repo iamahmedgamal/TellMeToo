@@ -1,4 +1,5 @@
 import { settings } from './desk.mjs';
+import { RESERVED } from './reserved.mjs';
 // The name in a page's address. ROUTES are addresses of the app itself, so nobody can have them, whatever staff want.
 export const ROUTES = new Set(['api', 'assets', 'r', 'privacy', 'terms', 'delete-account', 'child-safety', 'settings', 'login', 'logout', 'signup', 'support', 'about', 'inbox', 'following', 'feed', 'activity', 'a', 'home', 'explore',
   'search', 'profile', 'messages', 'likes', 'me', 'follow', 'fonts', 'img', 'www', 'null', 'undefined', 'polls', 'notices', 'admin']);
@@ -7,7 +8,7 @@ const KEPT = ['official', 'staff', 'moderator', 'moderators', 'mod', 'mods', 'ad
   'abuse', 'billing', 'payment', 'payments', 'contact', 'info', 'verified', 'verify', 'service', 'customer_service', 'tellme', 'tellmemore', 'tell_me_too_app', 'google', 'android', 'anonymous', 'everyone', 'plus', 'premium'];
 // Read the way an eye reads it: adm1n, a_d_m_i_n and admin are one name.
 const plain = h => h.replace(/[_.]/g, '').replace(/0/g, 'o').replace(/[1il]/g, 'l').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5/g, 's').replace(/7/g, 't');
-const kept = new Set([...KEPT, ...ROUTES].map(plain)), OURS = plain('tellmetoo'), ROLES = new Set(['admin', 'support', 'official', 'staff', 'moderator'].map(plain));
+const kept = new Set([...KEPT, ...ROUTES, ...RESERVED].map(plain)), OURS = plain('tellmetoo'), ROLES = new Set(['admin', 'support', 'official', 'staff', 'moderator'].map(plain));
 
 export async function taken(api, h) {
   const p = plain(h);
