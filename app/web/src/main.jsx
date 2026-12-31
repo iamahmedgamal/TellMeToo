@@ -36,7 +36,7 @@ function App() {
   // An invite link (/?by=handle) is kept until sign-up.
   useEffect(() => { const by = new URLSearchParams(location.search).get('by'); if (by && /^[\w.]{3,30}$/.test(by)) try { localStorage.setItem('invite', by); } catch {} }, []);
   useEffect(() => { const f = () => setPath(location.pathname); addEventListener('popstate', f); return () => removeEventListener('popstate', f); }, []);
-  const needsMe = ['/', '/settings', '/admin', '/following', '/feed', '/explore', '/profile', '/activity', '/support'].includes(path);
+  const needsMe = ['/', '/settings', '/admin', '/following', '/feed', '/explore', '/profile', '/activity', '/support'].includes(path) || path.startsWith('/settings/');
   useEffect(() => { if (needsMe && me === undefined) api('GET', '/me').then(setMe, e => setMe(e.code === 'sign_in' || e.code === 'suspended' ? null : { failed: e })); }, [needsMe, me]);
   if (path === '/privacy') return <Privacy />;
   if (path === '/terms') return <Terms />;
@@ -49,10 +49,10 @@ function App() {
     if (me === undefined) return null;
     if (!me) return <Landing onIn={setMe} />;
     if (me.failed) return <Missing error={me.failed} retry={() => setMe(undefined)} />;
-    if (path === '/settings') return <Settings me={me} setMe={setMe} />;
+    if (path === '/settings' || path.startsWith('/settings/')) return <Settings key={path} me={me} setMe={setMe} part={path.slice(10)} />;
     if (path === '/support') return <Support />;
     if (path === '/admin' && me.admin) return <Reports />;
-    const page = path === '/following' ? <Following /> : path === '/feed' ? <Feed me={me} /> : path === '/activity' ? <Activity me={me} setMe={setMe} /> : path === '/explore' ? <Explore me={me} /> : path === '/profile' ? <Profile me={me} setMe={setMe} /> : <Home me={me} setMe={setMe} />;
+    const page = path === '/following' ? <Following /> : path === '/feed' ? <Feed me={me} setMe={setMe} /> : path === '/activity' ? <Activity me={me} setMe={setMe} /> : path === '/explore' ? <Explore me={me} /> : path === '/profile' ? <Profile me={me} setMe={setMe} /> : <Home me={me} setMe={setMe} />;
     return <div className="signed-in">{me.acting && <Acting setMe={setMe} />}{page}<Nav path={path} me={me} /><Warning me={me} setMe={setMe} /></div>;
   }
   return <SendPage key={path} handle={path.slice(1).replace(/\/$/, '')} />;

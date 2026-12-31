@@ -73,11 +73,13 @@ class Screens {
         val tab = if (en) "Messages" else "رسايلي"
         waitFor(tab)
         // A tap made while Home is still arriving is sometimes lost, so tap until the tab is the chosen one.
-        rule.waitUntil(30_000) { rule.onNodeWithText(tab).performClick(); rule.waitForIdle(); runCatching { rule.onNodeWithText(tab).assertIsSelected() }.isSuccess }
+        // The screen's own title says the same word, so look for the one that can be tapped.
+        val button = hasText(tab) and hasClickAction()
+        rule.waitUntil(30_000) { rule.onNode(button).performClick(); rule.waitForIdle(); runCatching { rule.onNode(button).assertIsSelected() }.isSuccess }
     }
     @Test fun inbox() { open(true); messages(); seek("بنجمة"); shot("2-inbox") }
     @Test fun feed() { open(true); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("2a-home") }
-    @Test fun explore() { open(true); waitFor("استكشف"); rule.onNodeWithText("استكشف").performClick(); waitFor("ناس تتابعها"); shot("2b-explore") }
+    @Test fun explore() { open(true); waitFor("استكشف"); rule.onNodeWithText("استكشف").performClick(); waitFor("الأشهر النهارده"); waitFor("@"); shot("2b-explore"); seek("ناس تتابعها") }
     @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); waitFor("كشكول"); shot("2c-profile") }
     @Test fun person() { open(true); waitFor("@"); rule.onAllNodesWithText("@", substring = true)[0].performClick(); waitFor("اسأله"); shot("2d-person")
         rule.onNodeWithText("اسأله").performClick(); waitFor("اسمك مش هيظهر"); shot("2e-ask") }
@@ -99,9 +101,12 @@ class Screens {
         rule.onNodeWithText("رديت عليها").performClick()
         seek("شعر")
         rule.onNode(hasText("شعر", substring = true) and hasClickAction()).performClick(); waitFor("عدّل الرد"); shot("4-replied") }
-    @Test fun settings() { open(true); messages(); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
+    /** Settings open from the profile: a short list, then one part at a time. */
+    @Test fun settings() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick()
+        waitFor("الخصوصية والأمان"); shot("5-settings"); rule.onNodeWithText("الخصوصية والأمان").performClick(); waitFor("مين يقدر يكتبلك"); shot("5b-settings-privacy")
+        rule.onNodeWithText("رجوع").performClick(); waitFor("الصورة والاسم ولون صفحتك"); rule.onNodeWithText("الصورة والاسم ولون صفحتك").performClick(); waitFor("لون صفحتك"); waitFor("امسح حسابك") }
     @Test fun dark() { open(true, "dark"); messages(); seek("بنجمة"); shot("6-inbox-dark") }
-    @Test fun english() { open(true, ar = false); messages(true); seek("Questions for you"); seek("Your messages"); shot("7-inbox-english") }
+    @Test fun english() { open(true, ar = false); messages(true); seek("Starred"); waitFor("Filter and sort"); shot("7-inbox-english") }
     @Test fun story() {
         val c = ApplicationProvider.getApplicationContext<android.content.Context>()
         shots.mkdirs()

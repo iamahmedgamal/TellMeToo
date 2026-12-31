@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go, uploadPic } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer, Voice, When } from './parts.jsx';
+import { Questions } from './home.jsx';
 import { drawCard, shareCard } from './card.mjs';
 import { Badges, Polls, Reactions, Visitors, QR, Invite, GiftSheet, GiftsRow, BoostSheet, RandomAsk } from './extras.jsx';
 
@@ -119,21 +120,22 @@ function People({ title, list, onChange }) {
 }
 const swap = (list, x, k = 'id') => list?.map(y => y[k] === x[k] ? x : y);
 
-function Bell({ me }) {
+export function ActivityBell({ me }) {
   const k = me?.activity || 0;
   return <A to="/activity" className="bell" aria-label={k ? T(`النشاط، ${k} جديد`, `Activity, ${k} new`) : T('النشاط', 'Activity')}><span className="tab-icon"><Glyph d="bell" />{k > 0 && <b className="badge">{k > 99 ? '99+' : n(k)}</b>}</span></A>;
 }
 function Page({ title, me, children }) {
-  return <main className="social"><header className="social-top"><h1 className="big">{title}</h1><span className="top-end">{me && <Bell me={me} />}<Logo height={22} /></span></header>{children}</main>;
+  return <main className="social"><header className="social-top"><h1 className="big">{title}</h1><span className="top-end">{me && <ActivityBell me={me} />}<Logo height={22} /></span></header>{children}</main>;
 }
 
 // --- Home: what the people you follow answered ---
-export function Feed({ me }) {
+export function Feed({ me, setMe }) {
   const c = useConfig(), [feed, setFeed] = useState(), [people, setPeople] = useState(), [error, setError] = useState('');
   const load = more => api('GET', '/feed' + (more ? '?before=' + feed.next : '')).then(r => { setFeed(f => ({ ...r, items: more ? [...f.items, ...r.items] : r.items })); if (r.people) setPeople(r.people); }, e => setError(why(e)));
   useEffect(() => { load(); }, []);
   return <Page title={T('الرئيسية', 'Home')} me={me}>
     {error && <Err>{error}</Err>}
+    <Questions me={me} setMe={setMe} onAnswered={() => {}} />
     {!feed && !error && <Loading />}
     {feed && !feed.items.length && <div className="empty"><Art kind="feed" /><p className="strong">{T('هنا هتلاقي ردود الناس اللي بتتابعهم أول بأول.', 'Replies from the people you follow show up here as they post them.')}</p>
       <p className="fine">{T('ابدأ بمتابعة كام حد من دول، أو دوّر على صحابك.', 'Start by following a few of these, or look for your friends.')}</p>
@@ -150,21 +152,23 @@ export function Explore({ me }) {
   const [view, setView] = useState('today'), [data, setData] = useState(), [people, setPeople] = useState([]), [q, setQ] = useState(''), [found, setFound] = useState(), [error, setError] = useState('');
   const [, tab, range] = VIEWS.find(v => v[0] === view);
   const load = more => api('GET', `/explore?tab=${tab}${range ? '&range=' + range : ''}${more ? (tab === 'top' ? '&page=' : '&before=') + data.next : ''}`)
-    .then(r => { setData(d => ({ ...r, items: more ? [...d.items, ...r.items] : r.items })); if (r.people?.length) setPeople(r.people); }, e => setError(why(e)));
+    .then(r => { setData(d => ({ ...r, items: more ? [...d.items, ...r.items] : r.items })); if (r.people?.length) setPeople(r.people.filter(s => !s.following && s.handle !== me.handle)); }, e => setError(why(e)));
   useEffect(() => { setData(undefined); load(); }, [view]);
   useEffect(() => { if (q.trim().length < 2) { setFound(undefined); return; } const t = setTimeout(() => api('GET', '/search?q=' + encodeURIComponent(q.trim())).then(r => setFound(r.items), e => setError(why(e))), 300); return () => clearTimeout(t); }, [q]);
+  const card = a => <Answer key={a.id} a={a} onPass={a.handle !== me.handle ? () => setData(d => ({ ...d, items: d.items.filter(x => x.id !== a.id) })) : undefined} onChange={x => setData(d => ({ ...d, items: swap(d.items, x) }))} />;
   return <Page title={T('استكشف', 'Explore')} me={me}>
     <label className="sr" htmlFor="q">{T('دوّر', 'Search')}</label>
-    <div className="random-ask"><RandomAsk /></div>
     <input id="q" type="search" className="search" dir="auto" value={q} onChange={e => setQ(e.target.value.slice(0, 40))} placeholder={T('دوّر باسم أو يوزرنيم', 'Search by name or username')} autoComplete="off" />
     {error && <Err>{error}</Err>}
     {found ? <ul className="found">{!found.length && <li className="fine">{T('مفيش حد بالاسم ده.', 'Nobody by that name.')}</li>}{found.map(s => <li key={s.handle}><A to={'/' + s.handle} className="card-who"><Face p={s} size={48} /><span><Who p={s} /><span className="when"><bdi dir="ltr">@{s.handle}</bdi></span>{s.bio && <span className="fine bio">{s.bio}</span>}</span></A>
       <FollowButton handle={s.handle} following={s.following} onChange={f => setFound(l => swap(l, { ...s, following: f }, 'handle'))} /></li>)}</ul> : <>
       <div className="chips" role="tablist">{VIEWS.map(([k, , , l]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'chip on' : 'chip'} onClick={() => setView(k)}>{T(...l)}</button>)}</div>
-      <People title={T('ناس تتابعها', 'People to follow')} list={people.filter(s => s.handle !== me.handle)} onChange={s => setPeople(p => swap(p, s, 'handle'))} />
       {!data && !error && <Loading />}
       {data && !data.items.length && <p className="fine">{T('مفيش ردود هنا لسه. جرّب "الجديد" أو "عشوائي".', 'No replies here yet. Try Newest or Random.')}</p>}
-      <div className="cards">{data?.items.map(a => <Answer key={a.id} a={a} onPass={a.handle !== me.handle ? () => setData(d => ({ ...d, items: d.items.filter(x => x.id !== a.id) })) : undefined} onChange={x => setData(d => ({ ...d, items: swap(d.items, x) }))} />)}</div>
+      {/* Answers first; people to follow come after the first three. */}
+      <div className="cards">{data?.items.slice(0, 3).map(card)}</div>
+      {data && <><People title={T('ناس تتابعها', 'People to follow')} list={people} onChange={s => setPeople(p => swap(p, s, 'handle'))} /><div className="random-ask"><RandomAsk /></div></>}
+      <div className="cards">{data?.items.slice(3).map(card)}</div>
       {view === 'random' && data ? <button className="btn line wide" onClick={() => load()}>{T('هات غيرهم', 'Show me others')}</button>
         : data?.next != null && <button className="btn line wide" onClick={() => load(true)}>{T('كمان', 'More')}</button>}</>}
   </Page>;
@@ -184,7 +188,7 @@ export function Profile({ me, setMe }) {
   useEffect(() => { if (note) { const t = setTimeout(() => setNote(''), 2500); return () => clearTimeout(t); } }, [note]);
   return <main className="social">
     <header className={'profile-head t-' + me.theme}>
-      <div className="top"><Logo height={24} /><span className="top-end"><Bell me={me} /><A to="/settings" className="btn small line">{T('الإعدادات', 'Settings')}</A></span></div>
+      <div className="top"><Logo height={24} /><span className="top-end"><ActivityBell me={me} /><A to="/settings" className="btn small line">{T('الإعدادات', 'Settings')}</A></span></div>
       <Face p={me} size={96} />
       <h1 className="big name"><Who p={me} className="" />{me.plus && <span className="plus-pill">Plus</span>}</h1>
       <p className="strong"><bdi dir="ltr">@{me.handle}</bdi></p>
