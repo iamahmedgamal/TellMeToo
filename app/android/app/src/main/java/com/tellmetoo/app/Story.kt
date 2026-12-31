@@ -32,7 +32,7 @@ object StoryLook {
         set(v) { Api.store.edit().putString("storyLook", v).apply() }
 }
 
-fun drawStory(context: Context, theme: String, title: String, note: String? = null, url: String? = null, pic: Bitmap? = null, look: String = StoryLook.current): Bitmap {
+fun drawStory(context: Context, theme: String, title: String, note: String? = null, url: String? = null, pic: Bitmap? = null, look: String = StoryLook.current, answer: Boolean = false): Bitmap {
     val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
     val c = Canvas(bmp)
     val tc = (COLORS[theme] ?: Yellow).toArgb(); val K = android.graphics.Color.BLACK; val Wt = android.graphics.Color.WHITE
@@ -59,6 +59,48 @@ fun drawStory(context: Context, theme: String, title: String, note: String? = nu
         }
     }
 
+    val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Wt }
+    val inkP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink }
+    // An answer is a small conversation: what arrived, what you said back over it, and how to send your own.
+    if (answer) {
+        fun slip(x: Float, y: Float, w: Float, h: Float, fill: Int, fold: Int) {
+            val f = 80f; val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = fill; c.drawPath(Path().apply { moveTo(x, y); lineTo(x + w, y); lineTo(x + w, y + h); lineTo(x + f, y + h); lineTo(x, y + h - f); close() }, p)
+            p.color = fold; c.drawPath(Path().apply { moveTo(x, y + h - f); lineTo(x + f, y + h - f); lineTo(x + f, y + h); close() }, p)
+        }
+        fun at(x: Float, y: Float, l: StaticLayout) { c.save(); c.translate(x, y); l.draw(c); c.restore() }
+        val paper = if (look == "poster") Wt else tc
+        val dark = if (look == "night") Wt else K
+        val top = 230f; val room = 1220f
+        val q = fit(title, display, inner - 140, if (pic != null) 260 else 440, if (pic != null) 76 else 104, 40, 1.0f, K)
+        val body = note?.takeIf { it.isNotBlank() }?.let { fit(it, semi, inner - 210, if (pic != null) 210 else 520, if (pic != null) 56 else 78, 32, 1.2f, if (look == "night") K else Wt) }
+        val qh = 60f + 40 + 24 + q.height + 70
+        val ph = pic?.let { minOf(it.height * (inner - 210f) / it.width, room - qh - (body?.height ?: 0) - 170) } ?: 0f
+        val iw = pic?.let { it.width * ph / it.height } ?: 0f
+        val rh = 80f + (body?.height ?: 0) + (if (pic != null) ph + (if (body != null) 36 else 0) else 0f) + 90
+        val y = top + maxOf(0f, (room - qh - rh + 30) / 2)
+        slip(pad, y, inner.toFloat(), qh, paper, dark)
+        at(pad + 70, y + 54, fit(t("وصلني", "Sent to me"), semi, inner - 140, 60, 36, 36, 1f, 0x8C000000.toInt()))
+        at(pad + 70, y + 120, q)
+        val ry = y + qh - 30; val rx = pad + 70; val rw = inner - 70f
+        slip(rx, ry, rw, rh, dark, if (look == "night") ink else if (look == "frame") tc else bg)
+        body?.let { at(rx + 70, ry + 70, it) }
+        if (pic != null) {
+            val iy = ry + 80 + (body?.let { it.height + 36 } ?: 0); val ix = rx + 70 + (rw - 140 - iw) / 2
+            c.drawBitmap(pic, null, android.graphics.RectF(ix, iy, ix + iw, iy + ph), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        // The way in for whoever sees the story.
+        val cta = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = display; textSize = 62f; textAlign = Paint.Align.CENTER; color = ink }
+        c.drawText(t("ابعتلي إنت كمان من غير اسمك", "Send me one too, no name needed"), W / 2f, H - 420f, cta)
+        if (url != null) {
+            val link = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semi; textAlign = Paint.Align.CENTER; color = K }
+            var s = 48f
+            do { s -= 2; link.textSize = s } while (link.measureText(url) > inner - 120)
+            val half = link.measureText(url) / 2 + 50
+            c.drawRoundRect(W / 2f - half, H - 382f, W / 2f + half, H - 282f, 50f, 50f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paper })
+            c.drawText(url, W / 2f, H - 315f, link)
+        }
+    } else {
     // Short words get big type; the space is the poster's, not empty margin.
     val reply = note != null || pic != null
     val head = fit(title, display, inner, if (!reply) 720 else if (pic != null) 380 else 520, if (reply) 150 else 168, 56, 1.12f, ink)
@@ -73,11 +115,9 @@ fun drawStory(context: Context, theme: String, title: String, note: String? = nu
     // The slip of paper, with its folded corner.
     val top = y + head.height + 70
     val f = 96f
-    val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Wt }
     val black = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = K }
     val paperP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = paperC }
     val foldP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (look == "night") Wt else K }
-    val inkP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink }
     c.drawPath(Path().apply { moveTo(pad, top); lineTo(W - pad, top); lineTo(W - pad, top + paper); lineTo(pad + f, top + paper); lineTo(pad, top + paper - f); close() }, paperP)
     c.drawPath(Path().apply { moveTo(pad, top + paper - f); lineTo(pad + f, top + paper - f); lineTo(pad + f, top + paper); close() }, foldP)
     if (reply) {
@@ -101,6 +141,7 @@ fun drawStory(context: Context, theme: String, title: String, note: String? = nu
         var s = 56f
         do { s -= 2; link.textSize = s } while (link.measureText(url.orEmpty()) > inner - 230)
         c.drawText(url.orEmpty(), W / 2f + 20, top + 210, link)
+    }
     }
     c.save(); c.translate(pad - 12, H - 220f)
     c.drawPath(PathParser.createPathFromPathData(BUBBLE), inkP)

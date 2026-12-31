@@ -27,7 +27,8 @@ export function Home({ me, setMe }) {
     find('open').then(x => x || find('done')).then(x => { if (!x) return; setState(x.s); setList(x.r); setOpen(id); api('POST', `/messages/${id}/read`, {}).then(m => change(id, m), () => {}); }, () => {});
   }, []);
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(''), 3000); return () => clearTimeout(t); }, [note]);
-  const change = (id, m) => setList(l => ({ ...l, items: m.id ? l.items.map(x => x.id === id ? m : x) : l.items.filter(x => x.id !== id) }));
+  // The list may be reloading (another tab was picked, or a notification opened an answered message): nothing to patch then.
+  const change = (id, m) => setList(l => l && ({ ...l, items: m.id ? l.items.map(x => x.id === id ? m : x) : l.items.filter(x => x.id !== id) }));
   function read(m) { setOpen(m.id); if (!m.read) api('POST', `/messages/${m.id}/read`, {}).then(x => change(m.id, x), () => {}); }
   async function story() { setNote(T('بنجهّز الصورة…', 'Making the picture…')); const r = await shareCard(await drawCard({ theme: me.theme, title: ask(me), url: link(me.handle) }), 'https://' + link(me.handle)); setNote(r === 'saved' ? T('الصورة نزلت عندك', 'Picture saved') : ''); }
   const current = list?.items.find(m => m.id === open);
@@ -100,7 +101,7 @@ function Message({ m, me, onClose, onChange }) {
   const send = pub => act('reply', { text, public: pub, ...(pic?.pic ? { pic: pic.pic } : !pic && m.pic ? { pic: null } : {}), ...(voice?.voice ? { voice: voice.voice } : !voice && m.voice ? { voice: null } : {}) });
   const ready = text.trim() || pic || voice;
   async function act(name, body = {}) { setBusy(true); setError(''); try { const r = await api('POST', `/messages/${m.id}/${name}`, body); if (name === 'reply') setEditing(false); onChange(r); } catch (e) { setError(why(e)); } finally { setBusy(false); } }
-  const picture = async () => { await shareCard(await drawCard({ theme: me.theme, title: m.text, note: m.reply, pic: m.pic, url: link(me.handle) }), 'https://' + link(me.handle)); };
+  const picture = async () => { await shareCard(await drawCard({ theme: me.theme, title: m.text, note: m.reply, pic: m.pic, url: link(me.handle), answer: true }), 'https://' + link(me.handle)); };
   const [big, setBig] = useState(false);
   return <Sheet title={T(`وصلتك ${ago(m.at)}`, `Received ${ago(m.at)}`)} onClose={onClose}>
     {m.self ? <p className="fine anon">{T('سؤال سألته لنفسك. ردك هيبان كأن حد سألهولك.', 'You asked yourself this. Your reply shows like any other answer.')}</p> : m.from ? <A to={'/' + m.from.handle} className="card-who from-line"><Face p={m.from} size={32} /><span>{T('من ', 'From ')}<Who p={m.from} /></span></A> : <p className="fine anon">{T('من حد مش معروف', 'From someone anonymous')}</p>}

@@ -195,7 +195,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
             if (mine && !pinned && onPin != null) IconBtn(t("ثبّته فوق صفحتك", "Pin to the top of your page"), { scope.launch { runCatching { Api.pin(a.id, true); onPin() }.onSuccess { android.widget.Toast.makeText(context, t("اتثبّت في أول صفحتك", "Pinned to the top of your page"), android.widget.Toast.LENGTH_SHORT).show() } } }) { Glyph(PIN, 21.dp, l.ink) }
             IconBtn(t("صورة للستوري", "Picture for your story"), { scope.launch {
                 val pic = a.pic?.let { runCatching { Api.bytes(it) }.getOrNull() }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
-                shareStory(context, drawStory(context, a.theme, a.text, note = a.reply.ifEmpty { null }, url = "${BuildConfig.API_HOST}/${a.handle}", pic = pic), answerLink(a.id))
+                shareStory(context, drawStory(context, a.theme, a.text, note = a.reply.ifEmpty { null }, url = "${BuildConfig.API_HOST}/${a.handle}", pic = pic, answer = true), answerLink(a.id))
             } }) { Glyph(STORY, 21.dp, l.ink) }
             IconBtn(t("شارك الرد", "Share this answer"), { shareText(context, "${a.text}\n${answerLink(a.id)}") }) { Glyph(SHARE, 21.dp, l.ink) }
             IconBtn(t("اختيارات تانية", "More options"), { menu = true }) { Dots(l.ink) }

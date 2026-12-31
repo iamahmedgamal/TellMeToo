@@ -314,11 +314,11 @@ private fun MessageSheet(m: Message, me: Me, onClose: () -> Unit, onChange: (Mes
             FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(t("صورة للستوري", "Picture for your story"), icon = STORY, onClick = { scope.launch {
                     val pic = m.pic?.let { Api.bytes(it) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
-                    shareStory(context, drawStory(context, me.theme, m.text, note = m.reply, url = me.link, pic = pic), "https://${me.link}")
+                    shareStory(context, drawStory(context, me.theme, m.text, note = m.reply, url = me.link, pic = pic, answer = true), "https://${me.link}")
                 } })
                 if (hasInstagram) Btn("Instagram", line = true, onClick = { scope.launch {
                     val pic = m.pic?.let { Api.bytes(it) }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
-                    shareInstagram(context, drawStory(context, me.theme, m.text, note = m.reply, url = me.link, pic = pic), "https://${me.link}")
+                    shareInstagram(context, drawStory(context, me.theme, m.text, note = m.reply, url = me.link, pic = pic, answer = true), "https://${me.link}")
                 } })
                 Btn(t("عدّل الرد", "Edit reply"), { writing = true }, line = true)
             }

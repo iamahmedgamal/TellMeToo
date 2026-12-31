@@ -106,9 +106,9 @@ class Screens {
         val c = ApplicationProvider.getApplicationContext<android.content.Context>()
         shots.mkdirs()
         drawStory(c, "yellow", "قولّي اللي في بالك بصراحة", url = "tellmetoo.pages.dev/mona_s").compress(Bitmap.CompressFormat.PNG, 100, File(shots, "8-story.png").outputStream())
-        drawStory(c, "pink", "هو إنت لسه بتكتب شعر ولا بطلت؟", note = "بطلت من ساعة ما اشتغلت، بس عندي كشكول كامل لو عايز تقرا").compress(Bitmap.CompressFormat.PNG, 100, File(shots, "9-story-reply.png").outputStream())
+        drawStory(c, "pink", "هو إنت لسه بتكتب شعر ولا بطلت؟", note = "بطلت من ساعة ما اشتغلت، بس عندي كشكول كامل لو عايز تقرا", answer = true).compress(Bitmap.CompressFormat.PNG, 100, File(shots, "9-story-reply.png").outputStream())
         drawStory(c, "blue", "اسألني أي حاجة", url = "tellmetoo.pages.dev/omar_k").compress(Bitmap.CompressFormat.PNG, 100, File(shots, "8b-story-blue.png").outputStream())
         val pic = Bitmap.createBitmap(1200, 900, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(200, 120, 60)) }
-        drawStory(c, "yellow", "test", note = "hi", url = "tellmetoo.pages.dev/mona_s", pic = pic).compress(Bitmap.CompressFormat.PNG, 100, File(shots, "9b-story-picture.png").outputStream())
+        drawStory(c, "yellow", "test", note = "hi", url = "tellmetoo.pages.dev/mona_s", pic = pic, answer = true).compress(Bitmap.CompressFormat.PNG, 100, File(shots, "9b-story-picture.png").outputStream())
     }
 }

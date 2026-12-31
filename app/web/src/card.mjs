@@ -35,7 +35,42 @@ function block(c, { lines, size }, x, y, width, lead) {
   lines.forEach((l, i) => c.fillText(l, right ? x + width : x, y + size * lead * i + size));
 }
 
-export async function drawCard({ theme, title, note, url, pic, look = storyLook() }) {
+// An answer is a small conversation: what arrived, what you said back over it, and how to send your own.
+function slip(c, x, y, w, h, fill, fold) {
+  const f = 80;
+  c.fillStyle = fill; c.beginPath(); c.moveTo(x, y); c.lineTo(x + w, y); c.lineTo(x + w, y + h); c.lineTo(x + f, y + h); c.lineTo(x, y + h - f); c.fill();
+  c.fillStyle = fold; c.beginPath(); c.moveTo(x, y + h - f); c.lineTo(x + f, y + h - f); c.lineTo(x + f, y + h); c.fill();
+}
+function conversation(c, k, look, { title, note, img, url }) {
+  const pad = 90, inner = W - pad * 2, top = 230, room = 1220;
+  const q = fit(c, title, '$px Lalezar, "IBM Plex Sans Arabic"', inner - 140, img ? 260 : 440, img ? 76 : 104, 40, 1.18);
+  const body = note && fit(c, note, '600 $px "IBM Plex Sans Arabic"', inner - 210, img ? 210 : 520, img ? 56 : 78, 32, 1.45);
+  const qh = 60 + 40 + 24 + q.height + 70;
+  const spare = room - qh - (body?.height || 0) - 170;
+  const ph = img ? Math.min(img.height * (inner - 210) / img.width, spare) : 0, iw = img ? img.width * ph / img.height : 0;
+  const rh = 80 + (body?.height || 0) + (img ? ph + (body ? 36 : 0) : 0) + 90;
+  const y = top + Math.max(0, (room - qh - rh + 30) / 2);
+  const paper = look === 'poster' ? '#fff' : k.paper, dark = look === 'night' ? '#fff' : '#000', onBlock = look === 'night' ? '#000' : '#fff';
+  slip(c, pad, y, inner, qh, paper, look === 'night' ? '#fff' : '#000');
+  c.fillStyle = '#000'; c.globalAlpha = .55; c.font = '600 36px "IBM Plex Sans Arabic"';
+  block(c, { lines: [T('وصلني', 'Sent to me')], size: 36 }, pad + 70, y + 54, inner - 140, 1); c.globalAlpha = 1;
+  c.font = `${q.size}px Lalezar, "IBM Plex Sans Arabic"`; block(c, q, pad + 70, y + 124, inner - 140, 1.18);
+  const ry = y + qh - 30, rx = pad + 70, rw = inner - 70;
+  slip(c, rx, ry, rw, rh, dark, look === 'night' ? k.ink : look === 'frame' ? k.paper : k.bg);
+  c.fillStyle = onBlock;
+  if (body) { c.font = `600 ${body.size}px "IBM Plex Sans Arabic"`; block(c, body, rx + 70, ry + 70, rw - 140, 1.45); }
+  if (img) c.drawImage(img, rx + 70 + (rw - 140 - iw) / 2, ry + 80 + (body ? body.height + 36 : 0), iw, ph);
+  // The way in for whoever sees the story.
+  c.textAlign = 'center'; c.fillStyle = k.ink; c.font = '62px Lalezar, "IBM Plex Sans Arabic"';
+  c.direction = rtl(T('ا', 'a')) ? 'rtl' : 'ltr'; c.fillText(T('ابعتلي إنت كمان من غير اسمك', 'Send me one too, no name needed'), W / 2, H - 420);
+  if (!url) return;
+  c.direction = 'ltr'; let s = 48; do c.font = `600 ${s -= 2}px "IBM Plex Sans Arabic"`; while (c.measureText(url).width > inner - 120);
+  const pw = c.measureText(url).width + 100;
+  c.fillStyle = paper; c.beginPath(); c.roundRect((W - pw) / 2, H - 382, pw, 100, 50); c.fill();
+  c.fillStyle = '#000'; c.fillText(url, W / 2, H - 315);
+}
+
+export async function drawCard({ theme, title, note, url, pic, answer, look = storyLook() }) {
   await Promise.all([document.fonts.load('80px Lalezar', 'أA'), document.fonts.load('600 40px "IBM Plex Sans Arabic"', 'أA'), document.fonts.load('400 40px "IBM Plex Sans Arabic"', 'أA')]);
   // The reply picture, if any. It is on our own site, so the canvas stays exportable.
   let img = null;
@@ -44,6 +79,8 @@ export async function drawCard({ theme, title, note, url, pic, look = storyLook(
   c.fillStyle = k.bg; c.fillRect(0, 0, W, H);
   if (k.frame) { c.strokeStyle = k.frame; c.lineWidth = 56; c.strokeRect(28, 28, W - 56, H - 56); }
   c.fillStyle = ink;
+  if (answer) conversation(c, k, look, { title, note, img, url });
+  else {
   const reply = note || img;
   // Short words get big type; the space is the poster's, not empty margin.
   const head = fit(c, title, '$px Lalezar, "IBM Plex Sans Arabic"', inner, reply ? (img ? 380 : 520) : 720, reply ? 150 : 168, 56, 1.12);
@@ -64,6 +101,7 @@ export async function drawCard({ theme, title, note, url, pic, look = storyLook(
   else { c.font = '600 46px "IBM Plex Sans Arabic"'; block(c, { lines: [T('اكتبلي من غير اسمك', 'Write to me, no name needed')], size: 46 }, pad + 70, top + 62, inner - 140, 1); c.textAlign = 'center'; c.direction = 'ltr'; let s = 56; do c.font = `600 ${s -= 2}px "IBM Plex Sans Arabic"`; while (c.measureText(url).width > inner - 230); c.fillText(url, W / 2 + 20, top + 210); }
   // Where to reply, next to the logo, so the picture still leads back to the page.
   if (url && reply) { c.fillStyle = ink; c.direction = 'ltr'; c.textAlign = 'right'; let s = 44; do c.font = `600 ${s -= 2}px "IBM Plex Sans Arabic"`; while (c.measureText(url).width > inner - 470); c.fillText(url, W - pad, H - 150); }
+  }
   c.fillStyle = k.mark;
   c.save(); c.translate(pad - 12, H - 220); c.fill(new Path2D(BUBBLE)); c.fillStyle = look === 'night' ? '#fff' : look === 'frame' ? (COLORS[theme] || COLORS.yellow) : '#fff'; c.fill(new Path2D(CORNER));
   c.strokeStyle = c.fillStyle = k.markQ; c.lineWidth = QW; c.lineCap = c.lineJoin = 'round'; c.stroke(new Path2D(QMARK)); c.beginPath(); c.arc(QDOT.cx, QDOT.cy, QDOT.r, 0, 7); c.fill(); c.restore();

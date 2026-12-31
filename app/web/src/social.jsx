@@ -73,7 +73,7 @@ export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone })
 // One tap: the answer drawn as a story picture, with the page's link on it, then the phone's share sheet.
 export async function storyOf(a, p, theme) {
   toast(T('بنجهّز الصورة…', 'Making the picture…'));
-  try { const r = await shareCard(await drawCard({ theme: theme || a.theme || p.theme || 'yellow', title: a.text, note: a.reply, pic: a.pic, url: link(p.handle) }), answerLink(a.id)); toast(r === 'saved' ? T('الصورة نزلت عندك', 'Picture saved') : ''); }
+  try { const r = await shareCard(await drawCard({ theme: theme || a.theme || p.theme || 'yellow', title: a.text, note: a.reply, pic: a.pic, url: link(p.handle), answer: true }), answerLink(a.id)); toast(r === 'saved' ? T('الصورة نزلت عندك', 'Picture saved') : ''); }
   catch { toast(T('معرفناش نعمل الصورة. جرّب تاني.', 'Couldn’t make the picture. Try again.')); }
 }
 
