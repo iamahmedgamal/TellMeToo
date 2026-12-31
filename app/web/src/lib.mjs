@@ -38,7 +38,7 @@ export const rule = { min: 5, max: 20 };
 export const setRule = h => { if (h?.min) Object.assign(rule, { min: h.min, max: h.max }); };
 const ERRORS = {
   offline: ['مفيش نت. اللي كتبته لسه موجود، جرّب تاني لما النت يرجع.', 'You’re offline. Your text is still here, try again once you’re connected.'],
-  slow_down: ['بعتّ كتير في وقت قصير. استنى عشر دقايق وجرّب تاني.', 'That’s a lot in a short time. Wait ten minutes and try again.'],
+  slow_down: ['بعتّ كتير في وقت قصير. استنى شوية وجرّب تاني.', 'That’s a lot in a short time. Wait a little and try again.'],
   not_allowed: ['الكلام ده فيه تهديد أو كلام جنسي، ومش هينفع يتبعت. غيّره وجرّب تاني.', 'This contains a threat or sexual content, so it can’t be sent. Change it and try again.'],
   paused: ['الصفحة دي مش بتستقبل رسايل دلوقتي.', 'This page isn’t taking messages right now.'],
   suspended: ['الحساب ده موقوف بسبب بلاغات.', 'This account is suspended because of reports.'],
