@@ -547,7 +547,7 @@ fun AskSheet(p: Profile, onClose: () -> Unit) {
         Column(Modifier.padding(horizontal = 22.dp).padding(bottom = 30.dp).imePadding()) {
             if (sent != null) {
                 Text(t("وصلت.", "Sent."), style = big)
-                receipt?.let { r -> UndoBar(r, onUndone = { text = sentText; sent = null; receipt = null }) }
+                receipt?.let { r -> UndoBar(r, onUndone = { text = sentText; sent = null; receipt = null }); TellMe(r) }
                 Text(if (named) t("${p.who.name} هيشوف إنها منك. لو رد ونشر الرد، هيظهر على صفحته باسمك.", "${p.who.name} will see it’s from you. If they publish a reply, it shows on their page with your name.")
                     else t("${p.who.name} مش هيعرف إنها منك. لو رد ونشر الرد، هيظهر على صفحته.", "${p.who.name} won’t know it’s from you. If they publish a reply, it shows on their page."), modifier = Modifier.padding(vertical = 10.dp))
                 if (sent == true) Text(t("لو إنت مضايق أو محتاج حد تكلمه، كلّم حد بتثق فيه.", "If you’re going through something, talk to someone you trust."), style = fine, color = l.soft)

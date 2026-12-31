@@ -50,7 +50,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         val path = intent?.data?.path ?: return
         Regex("^/a/(\\d+)/?$").find(path)?.let { Links.answer = it.groupValues[1].toLong(); return }
         Regex("^/m/(\\d+)/?$").find(path)?.let { Links.message = it.groupValues[1].toLong(); Links.place = "messages"; return }
-        when (path.trimEnd('/')) { "/messages" -> Links.place = "messages"; "/activity" -> Links.place = "activity"; "/explore" -> Links.place = "explore"; "/feed" -> Links.place = "home"; "/support" -> Links.support = true; "", "/" -> {}
+        when (path.trimEnd('/')) { "/messages" -> Links.place = "messages"; "/activity" -> Links.place = "activity"; "/explore" -> Links.place = "explore"; "/feed" -> Links.place = "home"; "/support" -> Links.support = true; "/sent" -> Links.sent = true; "", "/" -> {}
             else -> Regex("^/([a-z0-9][a-z0-9_.]{1,22}[a-z0-9])$").find(path.trimEnd('/').lowercase())?.let { Links.place = "@" + it.groupValues[1] } }
     }
 }
@@ -60,7 +60,7 @@ fun openSite(context: android.content.Context, path: String) =
 
 fun setLang(ar: Boolean) { Lang.ar = ar; Api.store.edit().putBoolean("ar", ar).apply() }
 
-private enum class Screen { Loading, Offline, Start, Home, Settings, Following, Support }
+private enum class Screen { Loading, Offline, Start, Home, Settings, Following, Support, Sent }
 
 @Composable
 fun Root() {
@@ -82,6 +82,9 @@ fun Root() {
 
     // A tapped "we replied to you" notification.
     LaunchedEffect(Links.support, screen) { if (Links.support && screen == Screen.Home) { Links.support = false; screen = Screen.Support } }
+
+    // Messages sent from this phone, opened from the inbox or a "you got a reply" notification.
+    LaunchedEffect(Links.sent, screen) { if (Links.sent && screen == Screen.Home) { Links.sent = false; screen = Screen.Sent } }
 
     // A message from the team to everyone, set from the dashboard.
     var notice by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -118,6 +121,7 @@ fun Root() {
                             Settings(it, mode, setMode = { m -> mode = m; Api.store.edit().putString("mode", m).apply() }, setMe = { x -> me = x },
                                 onBack = { screen = Screen.Home }, onOut = { me = null; screen = Screen.Start }, onSupport = { screen = Screen.Support })
                         }
+                        Screen.Sent -> { BackHandler { screen = Screen.Home }; SentScreen(onBack = { screen = Screen.Home }) }
                         Screen.Support -> { BackHandler { screen = Screen.Settings }; SupportScreen(onBack = { screen = Screen.Settings }) }
                     } }
                 }

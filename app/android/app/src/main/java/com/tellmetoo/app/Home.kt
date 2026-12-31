@@ -207,7 +207,10 @@ private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: 
                 })
                 Btn(t("شارك اللينك", "Share link"), { shareText(context, "${me.ask}\nhttps://${me.link}") }, line = true)
             }
-            if (Api.on("selfAsk")) Btn(t("اسأل نفسك", "Ask yourself"), onAsk, small = true, line = true, icon = ASK, modifier = Modifier.padding(top = 10.dp))
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (Api.on("selfAsk")) Btn(t("اسأل نفسك", "Ask yourself"), onAsk, small = true, line = true, icon = ASK)
+                if (Api.on("sentBox")) Btn(t("الردود اللي جاتلك", "Replies to you"), { Links.sent = true }, small = true, line = true)
+            }
         }
     }
 }

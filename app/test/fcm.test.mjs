@@ -42,3 +42,18 @@ test('a new follower and a like each knock on the phone at once', async () => {
   assert.equal((await fan('POST', `/api/answers/${id}/like`, {})).status, 200);
   assert.ok(await gone(), 'like');
 });
+
+test('someone who sent from the app hears about the reply once, and nothing links the phone to an account', async () => {
+  const owner = browser(mf, '10.9.4.1'), phone = browser(mf, '10.9.5.1'), receipt = secret(), fcm = 'sender-' + 'd'.repeat(40);
+  assert.equal((await owner('POST', '/api/signup', { idToken: await idToken('g-ans'), handle: 'phone_ans', name: 'P', birthYear: 1990, terms: true })).status, 200);
+  assert.equal((await phone('POST', '/api/p/phone_ans', { text: 'إزيك', receipt })).status, 200);
+  assert.equal((await phone('POST', `/api/r/${receipt}/notify`, { fcm: 'short' })).status, 400);
+  assert.equal((await phone('POST', `/api/r/${receipt}/notify`, { fcm })).status, 200);
+  assert.ok(!JSON.stringify(await db.prepare('SELECT * FROM reply_watch').all()).includes(fcm));
+  assert.deepEqual((await phone('POST', '/api/reply-news', { fcm })).data.items, []);
+  const id = (await owner('GET', '/api/messages')).data.items[0].id;
+  assert.equal((await owner('POST', `/api/messages/${id}/reply`, { text: 'تمام', public: false })).status, 200);
+  assert.deepEqual((await phone('POST', '/api/reply-news', { fcm })).data.items, [{ path: '/r/' + receipt }]);
+  assert.deepEqual((await phone('POST', '/api/reply-news', { fcm })).data.items, []);
+  assert.equal((await phone('GET', `/api/r/${receipt}`)).data.reply, 'تمام');
+});

@@ -50,7 +50,7 @@ private val NOTE = icon("M3 5.5h18v13H3zM3.5 6l8.5 7 8.5-7")
 private val LOVE = icon("M12 20.3s-7.6-4.7-9.4-9.4C1.4 7.7 3.5 4.4 6.9 4.4c2.1 0 3.7 1.2 5.1 3.1 1.4-1.9 3-3.1 5.1-3.1 3.4 0 5.5 3.3 4.3 6.5-1.8 4.7-9.4 9.4-9.4 9.4z")
 
 /** Opened from a shared link: tellmetoo.pages.dev/a/123 lands on that answer. */
-object Links { var answer by mutableStateOf<Long?>(null); var place by mutableStateOf<String?>(null); var message by mutableStateOf<Long?>(null); var support by mutableStateOf(false) }
+object Links { var answer by mutableStateOf<Long?>(null); var place by mutableStateOf<String?>(null); var message by mutableStateOf<Long?>(null); var support by mutableStateOf(false); var sent by mutableStateOf(false) }
 
 /** A little vibration where something is confirmed, such as a like. */
 @Composable

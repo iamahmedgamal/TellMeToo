@@ -31,6 +31,17 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         val followed = me.followedAt > Api.store.getLong("toldFollow", 0)
         Api.store.edit().putLong("toldLike", maxOf(me.likedAt, Api.store.getLong("toldLike", 0))).putLong("toldFollow", maxOf(me.followedAt, Api.store.getLong("toldFollow", 0))).apply()
         Api.store.edit().putInt("unread", me.unread).apply(); Unread.update(applicationContext, me.unread)
+        // A reply to something sent from this phone. The server tells it once, so only ask when it can be shown.
+        val phone = Api.store.getString("fcm", null)
+        if (phone != null && allowed(applicationContext) && Api.sent().isNotEmpty()) runCatching {
+            val got = Api.call("POST", "/reply-news", org.json.JSONObject().put("fcm", phone), background = true).optJSONArray("items").objects()
+            if (got.isNotEmpty()) {
+                // Who replied, when there is only one to name.
+                val who = if (got.size == 1) runCatching { Api.receipt(got[0].getString("path").removePrefix("/r/")).optString("name") }.getOrNull()?.takeIf { it.isNotBlank() } else null
+                channel(applicationContext, "replies", t("ردود على رسايلك", "Replies to your messages"))
+                show(applicationContext, 4, "replies", "TellMeToo", who?.let { t("$it رد على رسالتك", "$it replied to your message") } ?: t("وصلك رد على رسالتك", "You got a reply to your message"), "/sent")
+            }
+        }
         // Likes and new followers, as a count: who did it stays private, as in the app.
         if (activityOn && (liked || followed)) activity(applicationContext, me, liked, followed)
         // Announcements from the TellMeToo team, to everyone or to this person.

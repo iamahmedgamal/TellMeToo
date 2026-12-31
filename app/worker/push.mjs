@@ -20,6 +20,7 @@ export async function notifyPhones(env, uid, fetcher = fetch) {
   const { results } = await env.DB.prepare("SELECT endpoint FROM push WHERE uid=? AND endpoint LIKE 'fcm:%' ORDER BY created DESC LIMIT 8").bind(uid).all();
   if (results.length && env.FCM_KEY) await toPhones(env, results.map(r => r.endpoint), fetcher);
 }
+export async function knockPhones(env, endpoints, fetcher = fetch) { if (endpoints.length && env.FCM_KEY) await toPhones(env, endpoints, fetcher); }
 // The empty web push itself.
 export async function knock(env, endpoints, origin, fetcher = fetch, topic = 'new-message') {
   if (!endpoints.length || !env.VAPID_PUBLIC || !env.VAPID_PRIVATE) return;

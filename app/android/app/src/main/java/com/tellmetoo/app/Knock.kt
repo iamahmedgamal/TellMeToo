@@ -46,6 +46,11 @@ object Phone {
         if (!Checker.on || Api.token == null) return@launch
         runCatching { Api.call("POST", "/push", JSONObject().put("fcm", t), background = true); Api.store.edit().putString("fcm", t).apply() }
     }
+    /** Asks to be told when this one message is answered. */
+    fun watch(receipt: String) {
+        if (!Checker.on) return
+        runCatching { FirebaseMessaging.getInstance().token.addOnSuccessListener { t -> scope.launch { runCatching { Api.call("POST", "/r/$receipt/notify", JSONObject().put("fcm", t), background = true) } } } }
+    }
     fun forget() = scope.launch {
         val t = Api.store.getString("fcm", null) ?: return@launch
         runCatching { Api.call("DELETE", "/push", JSONObject().put("fcm", t), background = true) }
