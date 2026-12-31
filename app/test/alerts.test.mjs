@@ -49,3 +49,13 @@ test('the closed test counts who signed in on Android since it started, without 
   for (const h of ['mona', 'robot']) assert.equal((await browser(mf, '10.9.2.' + h.length)('POST', '/api/login', { idToken: await idToken('g-' + h, h === 'robot' ? { email: 'almabecker.44442@gmail.com', email_verified: true } : {}), client: 'android' })).status, 200);
   const t = (await desk('GET', '/testing')).data; assert.deepEqual([t.start, t.goal, t.days, t.testers.map(u => u.handle)], [start, 20, 14, ['mona']]);
 });
+
+test('one device can ask only so many questions an hour, across every page together', async () => {
+  const { secret } = await import('./harness.mjs');
+  assert.equal((await desk('PATCH', '/settings', { sendsPerHour: 0 })).data.error, 'bad_number');
+  assert.equal((await desk('PATCH', '/settings', { sendsPerHour: 2 })).status, 200);
+  const guest = browser(mf, '10.9.7.7'), ask = handle => guest('POST', '/api/p/' + handle, { text: 'سؤال عادي', receipt: secret() });
+  assert.equal((await ask('jimmy')).status, 200); assert.equal((await ask('mona')).status, 200);
+  const third = await ask('robot'); assert.equal(third.status, 429); assert.equal(third.data.error, 'slow_down');
+  assert.equal((await desk('PATCH', '/settings', { sendsPerHour: 20 })).status, 200);
+});
