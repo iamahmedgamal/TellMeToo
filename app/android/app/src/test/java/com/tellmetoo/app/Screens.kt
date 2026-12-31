@@ -79,7 +79,7 @@ class Screens {
     @Test fun feed() { open(true); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("2a-home") }
     @Test fun explore() { open(true); waitFor("استكشف"); rule.onNodeWithText("استكشف").performClick(); waitFor("الأشهر النهارده"); waitFor("@"); shot("2b-explore"); seek("ناس تتابعها") }
     @Test fun profile() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة"); waitFor("كشكول"); shot("2c-profile") }
-    @Test fun person() { open(true); waitFor(" · "); rule.onAllNodesWithText(" · ", substring = true)[0].performClick(); waitFor("اسأله"); shot("2d-person")
+    @Test fun person() { open(true); waitFor("@"); rule.onAllNodesWithText("@", substring = true)[0].performClick(); waitFor("اسأله"); shot("2d-person")
         rule.onNodeWithText("اسأله").performClick(); waitFor("اسمك مش هيظهر"); shot("2e-ask") }
     @Test fun activity() { open(true); waitFor("ناس ممكن تعجبك"); rule.onAllNodesWithContentDescription("النشاط", substring = true)[0].performClick(); waitFor("على ردك"); shot("2f-activity") }
     @Test fun menu() { open(true); waitFor("بروفايلي"); rule.onNodeWithText("بروفايلي").performClick(); waitFor("ردودك المنشورة")
