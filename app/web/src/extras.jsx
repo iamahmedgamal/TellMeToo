@@ -24,7 +24,8 @@ function Poll({ p, onChange, onGone }) {
   const [busy, setBusy] = useState(false), shown = p.options[0]?.n !== undefined, pics = !!p.options[0]?.pic;
   const vote = i => { setBusy(true); api('POST', `/polls/${p.id}/vote`, { choice: i }).then(onChange, e => toast(e.code === 'sign_in' ? T('ادخل بحسابك عشان تصوّت.', 'Sign in to vote.') : why(e))).finally(() => setBusy(false)); };
   const top = Math.max(...p.options.map(o => o.n || 0));
-  return <article className="poll">
+  return <article className={p.closed ? 'poll closed' : 'poll'}>
+    {p.closed && <p className="poll-over">{T('التصويت انتهى', 'Voting has ended')}</p>}
     <p className="poll-title" dir="auto">{p.title}</p>
     <div className={pics ? 'poll-pics' : 'poll-opts'}>{p.options.map((o, i) => {
       const lead = shown && p.total && o.n === top;
@@ -32,7 +33,7 @@ function Poll({ p, onChange, onGone }) {
         {o.pic ? <img src={o.pic} alt={T(`اختيار ${i + 1}`, `Option ${i + 1}`)} loading="lazy" /> : <span dir="auto">{o.text}</span>}
         {shown && <><span className="poll-bar" style={{ '--w': o.pct + '%' }} aria-hidden="true" /><b className="poll-pct">{o.pct}%</b></>}
       </button>; })}</div>
-    <p className="fine">{T(`${n(p.total)} صوت`, `${n(p.total)} votes`)} · {p.closed ? T('خلص', 'Closed') : ago(p.at)}{!shown && !p.mine && <> · {T('النتيجة تبان بعد ما تصوّت', 'Results show after you vote')}</>}{shown && <> · {T('مفيش أسماء، أعداد بس', 'No names, only counts')}</>}</p>
+    <p className="fine">{T(`${n(p.total)} صوت`, `${n(p.total)} votes`)} {!p.closed && <>· {ago(p.at)}</>}{!shown && !p.mine && <> · {T('النتيجة تبان بعد ما تصوّت', 'Results show after you vote')}</>}{shown && <> · {T('مفيش أسماء، أعداد بس', 'No names, only counts')}</>}</p>
     {p.mine && <div className="row">{!p.closed && <button className="btn small line" onClick={() => api('POST', `/polls/${p.id}/close`, {}).then(onChange, e => toast(why(e)))}>{T('اقفل التصويت', 'Close voting')}</button>}<button className="btn small line warn" onClick={() => api('DELETE', `/polls/${p.id}`, {}).then(onGone, e => toast(why(e)))}>{T('امسح', 'Delete')}</button></div>}
   </article>;
 }

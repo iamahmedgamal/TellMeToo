@@ -1,5 +1,8 @@
 package com.tellmetoo.app
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -375,6 +378,9 @@ fun PollCard(p: Poll, onChange: (Poll) -> Unit, onGone: () -> Unit) {
     val top = p.options.maxOf { it.n ?: 0 }
     fun vote(i: Int) = scope.launch { try { onChange(Api.vote(p.id, i)) } catch (e: Fail) { note = if (e.code == "sign_in") t("ادخل بحسابك عشان تصوّت.", "Sign in to vote.") else why(e) } }
     Column(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(2.dp, l.edge, RoundedCornerShape(6.dp)).background(l.paper).padding(14.dp)) {
+        // A finished poll is a result to read, not buttons to press.
+        if (p.closed) Text(t("التصويت انتهى", "Voting has ended"), style = fine.copy(fontWeight = FontWeight.Bold), color = l.paper,
+            modifier = Modifier.padding(bottom = 8.dp).clip(RoundedCornerShape(50)).background(l.ink).padding(horizontal = 12.dp, vertical = 2.dp))
         Text(p.title, style = strong.copy(fontSize = 18.sp))
         val pics = p.options.firstOrNull()?.pic != null
         if (pics) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -392,17 +398,20 @@ fun PollCard(p: Poll, onChange: (Poll) -> Unit, onGone: () -> Unit) {
             p.options.forEachIndexed { i, o ->
                 val w by animateFloatAsState(if (shown) (o.pct ?: 0) / 100f else 0f, tween(500), label = "poll")
                 val lead = shown && p.total > 0 && o.n == top
-                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(6.dp)).border(2.dp, if (p.voted == i) l.c else l.ink, RoundedCornerShape(6.dp))
-                    .clickable(enabled = !shown && !p.mine, role = Role.Button) { vote(i) }) {
+                Box(Modifier.fillMaxWidth().heightIn(min = if (p.closed) 40.dp else 48.dp).clip(RoundedCornerShape(6.dp))
+                    .border(if (p.closed) 1.dp else 2.dp, if (p.voted == i) l.c else if (p.closed) l.off else l.ink, RoundedCornerShape(6.dp))
+                    .then(if (p.closed) Modifier else Modifier.clickable(enabled = !shown && !p.mine, role = Role.Button) { vote(i) })) {
                     Box(Modifier.matchParentSize().fillMaxWidth(w).background(if (lead) l.c else l.off))
-                    Row(Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
-                        Text(o.text.orEmpty(), style = strong, color = if (lead) Color.Black else l.ink, modifier = Modifier.weight(1f))
+                    Row(Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // English words stay on the reading side of an Arabic screen, away from the figure.
+                        Text(o.text.orEmpty(), style = strong, color = if (lead) Color.Black else l.ink, modifier = Modifier.weight(1f),
+                            textAlign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) TextAlign.Right else TextAlign.Left)
                         if (shown) Text("${o.pct}%", style = strong, color = if (lead) Color.Black else l.ink)
                     }
                 }
             }
         }
-        Text(t("${num(p.total.toLong())} صوت", "${p.total} votes") + " · " + (if (p.closed) t("خلص", "Closed") else ago(p.at)) +
+        Text(t("${num(p.total.toLong())} صوت", "${p.total} votes") + (if (p.closed) "" else " · " + ago(p.at)) +
             (if (!shown && !p.mine) " · " + t("النتيجة تبان بعد ما تصوّت", "Results show after you vote") else if (shown) " · " + t("مفيش أسماء، أعداد بس", "No names, only counts") else ""), style = fine, color = l.soft, modifier = Modifier.padding(top = 8.dp))
         if (note.isNotEmpty()) Text(note, style = fine, color = l.red)
         if (p.mine) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
