@@ -33,13 +33,23 @@ test('the team hears about a support message and a report on their own phones, o
   await desk('PATCH', '/settings', { alertSupport: true }); await mona('POST', '/api/support', { text: 'رابع' }); assert.equal((await alerts()).length, 3);
 });
 
-test("Google's test accounts are marked, can be listed, and stay out of the numbers about people", async () => {
-  const people = (await desk('GET', '/users')).data.items;
-  assert.equal(people.find(u => u.handle === 'robot').googleTest, true); assert.equal(people.find(u => u.handle === 'mona').googleTest, undefined);
-  assert.deepEqual((await desk('GET', '/users?status=googleTest')).data.items.map(u => u.handle), ['robot']);
-  const o = (await desk('GET', '/overview?days=7')).data; assert.equal(o.total.accounts, 2);
-  assert.equal(o.joined.find(u => u.handle === 'robot').googleTest, true);
-  const robotId = people.find(u => u.handle === 'robot').id; assert.equal((await desk('GET', '/users/' + robotId)).data.googleTest, true);
+test("Google's test accounts: only strong signs count by themselves, a look-alike address is a hint, staff decide", async () => {
+  const lab = await join('lab_device', '10.9.0.4', 'robot-0042@cloudtestlabaccounts.com');
+  const people = (await desk('GET', '/users')).data.items, one = h => people.find(u => u.handle === h);
+  assert.equal(one('lab_device').googleTest, true); assert.equal(one('robot').googleTest, undefined); assert.equal(one('robot').maybeTest, true); assert.equal(one('mona').maybeTest, undefined);
+  assert.deepEqual((await desk('GET', '/users?status=googleTest')).data.items.map(u => u.handle), ['lab_device']);
+  assert.deepEqual((await desk('GET', '/users?status=maybeTest')).data.items.map(u => u.handle), ['robot']);
+  const o = (await desk('GET', '/overview?days=7')).data; assert.equal(o.total.accounts, 3); assert.deepEqual(o.tests, { out: 1, maybe: 1 });
+  const robotId = one('robot').id;
+  assert.equal((await desk('POST', `/users/${robotId}/test`, { test: 'yes' })).data.error, 'bad_value');
+  const marked = (await desk('POST', `/users/${robotId}/test`, { test: true })).data; assert.deepEqual([marked.googleTest, marked.testSet], [true, 1]);
+  const o2 = (await desk('GET', '/overview?days=30')).data; assert.equal(o2.total.accounts, 2); assert.deepEqual(o2.tests, { out: 2, maybe: 0 });
+  const real = (await desk('POST', `/users/${one('lab_device').id}/test`, { test: false })).data; assert.deepEqual([real.googleTest, real.testSet], [false, 0]);
+  await desk('POST', `/users/${one('lab_device').id}/test`, { test: null });
+  // The Android app says when it runs in Firebase Test Lab.
+  const b = browser(mf, '10.9.3.3'); assert.equal((await b('POST', '/api/signup', { idToken: await idToken('g-prelaunch'), handle: 'prelaunch', name: 'x', birthYear: 1990, terms: true, client: 'android' }, { 'X-Test-Lab': '1', 'X-Device': 'lab-1' })).status, 200);
+  assert.equal((await db.prepare("SELECT test FROM users WHERE handle='prelaunch'").first()).test, 1);
+  assert.ok(lab);
 });
 
 test('the closed test counts who signed in on Android since it started, without Google', async () => {

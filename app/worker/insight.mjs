@@ -35,7 +35,9 @@ export async function openSession(api, hash, uid, ttl, client) {
   const dev = client !== 'android' || api.req.headers.get('X-Device') ? await api.keys.hash('owner-device', api.deviceId()) : null, t = now(), w = await whereabouts(api, uid);
   await api.env.DB.batch([
     api.q('INSERT INTO sessions(hash,uid,expires,created,seen,client,device,country,trace,app,model) VALUES(?,?,?,?,?,?,?,?,?,?,?)', hash, uid, t + ttl, t, t, client === 'android' ? 'android' : 'web', deviceName(api.req.headers.get('User-Agent') || ''), w.country, w.box, w.app, w.model),
-    ...(dev ? [api.q('INSERT OR REPLACE INTO owner_devices VALUES(?,?,?)', dev, uid, t)] : []), api.q('UPDATE users SET seen=? WHERE id=?', t, uid), api.q('INSERT OR IGNORE INTO active VALUES(?,?)', dayOf(), uid),
+    ...(dev ? [api.q('INSERT OR REPLACE INTO owner_devices VALUES(?,?,?)', dev, uid, t)] : []),
+    // The Android app says so when it runs on Firebase Test Lab, which is where Google's pre-launch checks run.
+    ...(client === 'android' && api.req.headers.get('X-Test-Lab') === '1' ? [api.q('UPDATE users SET test=1 WHERE id=? AND test IS NULL', uid)] : []), api.q('UPDATE users SET seen=? WHERE id=?', t, uid), api.q('INSERT OR IGNORE INTO active VALUES(?,?)', dayOf(), uid),
   ]);
 }
 export const forget = (api, uid) => [...['active', 'visits', 'owner_devices', 'notes'].map(t => api.q(`DELETE FROM ${t} WHERE uid=?`, uid)), api.q('UPDATE desk_log SET uid=NULL WHERE uid=?', uid)];
@@ -57,10 +59,17 @@ export const messageTotals = api => kept(api, 'totals', 600, async () =>
 
 // Google signs in to every build it checks (the pre-launch report, and its reviewers) with throwaway accounts named
 // like almabecker.44442@gmail.com. They are kept, marked, and left out of the numbers about people.
-export const realOnly = (email = 'email') => `NOT (coalesce(${email},'') GLOB '*[a-z].[0-9][0-9][0-9][0-9][0-9]@gmail.com')`;
-export const googleTest = email => typeof email === 'string' && /^[a-z]+[a-z.]*\.\d{5}@gmail\.com$/.test(email);
-export const face = (api, u) => ({ id: u.uid ?? u.id, handle: u.handle, name: u.name, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: u.verified === 1, official: u.verified === 2, staff: u.verified === 3, plus: u.plus_until > now(), ...(googleTest(u.email) ? { googleTest: true } : {}) });
-const FACE = 'u.handle,u.name,u.avatar,u.verified,u.plus_until';
+// Google's test accounts stay out of the people numbers. Only a strong sign marks one by itself: an address on Google's
+// Test Lab domain, or the app reporting Firebase Test Lab (saved as test=1). Staff can mark or clear any account.
+// An address shaped like Google's review accounts (name.12345@gmail.com) is only a hint shown to staff, since real people use it too.
+const LAB = '%@cloudtestlabaccounts.com';
+export const isTest = (email = 'email') => { const t = email.includes('.') ? email.split('.')[0] + '.test' : 'test'; return `coalesce(${t},CASE WHEN coalesce(${email},'') LIKE '${LAB}' THEN 1 ELSE 0 END)=1`; };
+export const realOnly = (email = 'email') => `NOT (${isTest(email)})`;
+export const HINT = "'*[a-z].[0-9][0-9][0-9][0-9][0-9]@gmail.com'";
+export const googleTest = u => u.test === 1 || (u.test == null && typeof u.email === 'string' && u.email.toLowerCase().endsWith('@cloudtestlabaccounts.com'));
+export const maybeTest = u => u.test == null && !googleTest(u) && typeof u.email === 'string' && /^[a-z]+[a-z.]*\.\d{5}@gmail\.com$/.test(u.email);
+export const face = (api, u) => ({ id: u.uid ?? u.id, handle: u.handle, name: u.name, avatar: u.avatar ? api.url.origin + picUrl(u.avatar) : null, verified: u.verified === 1, official: u.verified === 2, staff: u.verified === 3, plus: u.plus_until > now(), ...(googleTest(u) ? { googleTest: true } : maybeTest(u) ? { maybeTest: true } : {}) });
+const FACE = 'u.handle,u.name,u.avatar,u.verified,u.plus_until,u.test,u.email';
 // Only answers their owner has published. A private message never leaves through here.
 export const heard = (api, m) => (m.voice ? { voice: api.url.origin + voiceUrl(m.voice), secs: m.voice_secs } : {});
 const answer = async (api, m) => ({ id: m.id, at: m.replied, likes: m.likes, text: await api.keys.open(m.body, 'msg:' + m.uid), reply: await api.keys.open(m.reply, 'reply:' + m.uid), pic: m.pic ? api.url.origin + picUrl(m.pic) : null, ...heard(api, m), by: face(api, m) });
@@ -96,13 +105,15 @@ export const overview = (api, span) => kept(api, 'overview:' + span, 300, async 
     api.q(`SELECT count(DISTINCT CASE WHEN day=?1 THEN uid END) AS day,count(DISTINCT CASE WHEN day>?1-7 THEN uid END) AS week,count(DISTINCT uid) AS month FROM active WHERE day>?1-30 AND uid NOT IN (SELECT id FROM users WHERE NOT ${realOnly()})`, today),
     // People who joined one to two weeks ago, and how many of them came back during the past week.
     api.q(`SELECT count(*) AS joined,coalesce(sum(EXISTS(SELECT 1 FROM active a WHERE a.uid=u.id AND a.day>?3-7 AND a.day>u.created/86400)),0) AS stayed FROM users u WHERE u.created>?1 AND u.created<=?2 AND ${realOnly('u.email')}`, now() - 14 * DAY, now() - 7 * DAY, today),
+    // Left out of the numbers, and the ones only shaped like Google's accounts, so staff can check both.
+    api.q(`SELECT coalesce(sum(${isTest('u.email')}),0) AS left_out,coalesce(sum(u.test IS NULL AND coalesce(u.email,'') GLOB ${HINT} AND NOT (${isTest('u.email')})),0) AS maybe FROM users u`),
   ]);
   const r = sets.map(s => s.results), t = table(first, 2 * span);
   ['accounts', 'messages', 'replies', 'follows', 'likes', 'reports'].forEach((f, i) => { for (const x of r[i]) { const d = dayOf(x.h * 3600); t.add(d, f, x.n); if (f === 'replies') t.add(d, 'published', x.p); } });
   for (const x of r[6]) t.add(x.day, 'visits', x.n); for (const x of r[7]) t.add(x.day, 'active', x.n);
   const sum = rows => Object.fromEntries(FIELDS.map(f => [f, rows.reduce((a, d) => a + d[f], 0)]));
   return { span, days: t.list.slice(span), total: sum(t.list.slice(span)), before: sum(t.list.slice(0, span)), answered: r[8][0], reasons: r[9], devices: r[10], countries: r[11],
-    pages: r[12].map(u => ({ ...face(api, u), messages: u.messages, visits: u.visits })), joined: r[13].map(u => ({ ...face(api, u), created: u.created, status: u.status })), people: r[14][0], returning: r[15][0],
+    pages: r[12].map(u => ({ ...face(api, u), messages: u.messages, visits: u.visits })), joined: r[13].map(u => ({ ...face(api, u), created: u.created, status: u.status })), people: r[14][0], returning: r[15][0], tests: { out: r[16][0].left_out, maybe: r[16][0].maybe },
     best: (await answers(api, { sort: 'top', size: 5 })).items };
 });
 
