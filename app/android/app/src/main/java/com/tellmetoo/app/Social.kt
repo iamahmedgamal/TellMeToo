@@ -192,7 +192,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
             if (!showWho) Text(ago(a.at), style = fine, color = l.soft, modifier = Modifier.padding(start = 6.dp))
             Spacer(Modifier.weight(1f))
             if (!mine && Api.opened("gifts")) IconBtn(t("ابعت هدية", "Send a gift"), { gift = true }) { Glyph(GIFTBOX, 21.dp, l.ink) }
-            if (mine && !pinned && onPin != null) IconBtn(t("ثبّته فوق صفحتك", "Pin to the top of your page"), { scope.launch { runCatching { Api.pin(a.id, true); onPin() } } }) { Glyph(PIN, 21.dp, l.ink) }
+            if (mine && !pinned && onPin != null) IconBtn(t("ثبّته فوق صفحتك", "Pin to the top of your page"), { scope.launch { runCatching { Api.pin(a.id, true); onPin() }.onSuccess { android.widget.Toast.makeText(context, t("اتثبّت في أول صفحتك", "Pinned to the top of your page"), android.widget.Toast.LENGTH_SHORT).show() } } }) { Glyph(PIN, 21.dp, l.ink) }
             IconBtn(t("صورة للستوري", "Picture for your story"), { scope.launch {
                 val pic = a.pic?.let { runCatching { Api.bytes(it) }.getOrNull() }?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
                 shareStory(context, drawStory(context, a.theme, a.text, note = a.reply.ifEmpty { null }, url = "${BuildConfig.API_HOST}/${a.handle}", pic = pic), answerLink(a.id))
@@ -346,7 +346,7 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
             }
             item { RandomAsk(onOpen) }
             item {
-                FlowRow(Modifier.padding(horizontal = 22.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((k, label) in listOf("today" to t("الأشهر النهارده", "Top today"), "week" to t("الأشهر الأسبوع ده", "Top this week"), "new" to t("الجديد", "Newest"), "random" to t("عشوائي", "Random"))) {
                         val on = view == k
                         Text(label, style = strong, color = if (on) l.btnInk else l.ink, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) l.btn else Color.Transparent)

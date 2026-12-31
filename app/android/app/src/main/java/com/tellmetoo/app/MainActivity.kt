@@ -1,5 +1,6 @@
 package com.tellmetoo.app
 
+import androidx.compose.animation.togetherWith
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -101,7 +102,8 @@ fun Root() {
                 Column(Modifier.fillMaxSize()) {
                 notice?.let { (ar, en) -> Text(t(ar.ifBlank { en }, en.ifBlank { ar }), style = strong, color = l.page, modifier = Modifier.fillMaxWidth().background(l.ink).statusBarsPadding().padding(horizontal = 22.dp, vertical = 10.dp)) }
                 Box(Modifier.fillMaxSize().then(if (notice != null) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier).background(if (screen == Screen.Start || screen == Screen.Loading) l.poster else l.page)) {
-                    when (screen) {
+                    // Moving between screens fades, never jumps.
+                    androidx.compose.animation.AnimatedContent(screen, transitionSpec = { androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)) togetherWith androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(120)) }, label = "screen") { shown -> when (shown) {
                         Screen.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Splash(l.posterInk, if (dark) l.c else Color.White) }
                         Screen.Offline -> Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.Center) {
                             Logo(30.dp)
@@ -117,7 +119,7 @@ fun Root() {
                                 onBack = { screen = Screen.Home }, onOut = { me = null; screen = Screen.Start }, onSupport = { screen = Screen.Support })
                         }
                         Screen.Support -> { BackHandler { screen = Screen.Settings }; SupportScreen(onBack = { screen = Screen.Settings }) }
-                    }
+                    } }
                 }
                 }
                 if (AppLock.locked && AppLock.on && Api.token != null) LockScreen()

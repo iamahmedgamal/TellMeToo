@@ -603,3 +603,20 @@ html:not([data-mode=dark]) .poster .card .slip { background: #fff; }
 /* The picture's two buttons stay together beside it, and the edit button keeps off the rule under it. */
 .pic-actions { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; }
 .plain > .btn.wide { margin-bottom: 1rem; }
+
+/* One even line for tabs and filters: they slide sideways on a narrow phone, and never leave one alone on a second line. */
+.chips, .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar, .filters::-webkit-scrollbar { display: none; }
+.chips > *, .filters > * { flex: none; }
+/* Figures share the width equally. */
+.stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: .6rem; text-align: center; }
+.stats div { align-items: center; }
+/* Sheets rise, pages settle in. */
+@media (prefers-reduced-motion: no-preference) {
+  .sheet[open] { animation: sheet-up .28s cubic-bezier(.2, .8, .2, 1); }
+  .sheet[open]::backdrop { animation: fade-in .2s ease-out; }
+  .signed-in > :is(.home, main, div:not(.acting)) { animation: fade-in .18s ease-out; }
+  @keyframes sheet-up { from { transform: translateY(48px); opacity: 0; } }
+  @keyframes fade-in { from { opacity: 0; } }
+}
+.inbox-head { margin-bottom: .6rem; }
