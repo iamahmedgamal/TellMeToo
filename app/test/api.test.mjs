@@ -301,7 +301,8 @@ test('activity, one answer on its own page, reports on answers, pin and unpublis
   const act = (await owner.call('GET', '/api/activity')).data.items;
   assert.deepEqual(act.map(i => [i.kind, i.n]).sort(), [['follow', 1], ['like', 1], ['message', 2]]);
   assert.equal(act.find(i => i.kind === 'like').text, 'أحلى أكلة؟');
-  assert.ok(!JSON.stringify(act).includes('actfan'));
+  assert.ok(!JSON.stringify(act.filter(i => i.kind !== 'like')).includes('actfan'), 'followers stay a number');
+  assert.equal(act.find(i => i.kind === 'like').who[0].handle, 'actfan');
   const old = (await owner.call('GET', '/api/activity', undefined, { 'X-App': '5 1.4' })).data.items;
   assert.ok(!old.some(i => i.kind === 'message'), 'an older app would show it as a like');
   await owner.call('POST', '/api/activity/seen', {});
