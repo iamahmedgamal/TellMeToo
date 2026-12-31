@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, ago, copy, link, uploadPic, uploadVoice, useConfig, toast, mode, setMode } from './lib.mjs';
+import { api, T, why, ago, copy, go, link, uploadPic, uploadVoice, useConfig, toast, mode, setMode } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Viewer, Voice, Recorder, canRecord } from './parts.jsx';
-import { Glyph } from './social.jsx';
+import { Glyph, ActivityBell } from './social.jsx';
 import { WeekCard, BirthdayCard, PromptLinks } from './extras.jsx';
 import { GAMES } from './games.mjs';
 import { drawCard, shareCard } from './card.mjs';
@@ -11,7 +11,7 @@ const ask = me => me.prompt || T('قولّي اللي في بالك بصراحة
 
 export function Home({ me, setMe }) {
   const cfg = useConfig();
-  const [box, setBox] = useState('inbox'), [list, setList] = useState(), [error, setError] = useState(''), [open, setOpen] = useState(), [note, setNote] = useState(''), [edit, setEdit] = useState(false), [selfAsk, setSelfAsk] = useState(false), [who, setWho] = useState(''), [old, setOld] = useState(false);
+  const [box, setBox] = useState('inbox'), [list, setList] = useState(), [error, setError] = useState(''), [open, setOpen] = useState(), [note, setNote] = useState(''), [edit, setEdit] = useState(false), [who, setWho] = useState(''), [old, setOld] = useState(false), [filters, setFilters] = useState(false);
   // Inside the messages box: waiting for a reply (first), or already answered.
   const [state, setState] = useState('open');
   async function load(more) {
@@ -32,27 +32,24 @@ export function Home({ me, setMe }) {
   function read(m) { setOpen(m.id); if (!m.read) api('POST', `/messages/${m.id}/read`, {}).then(x => change(m.id, x), () => {}); }
   async function story() { setNote(T('بنجهّز الصورة…', 'Making the picture…')); const r = await shareCard(await drawCard({ theme: me.theme, title: ask(me), url: link(me.handle) }), 'https://' + link(me.handle)); setNote(r === 'saved' ? T('الصورة نزلت عندك', 'Picture saved') : ''); }
   const current = list?.items.find(m => m.id === open);
+  // The folded filter button says what is chosen, so a short list never looks like missing messages.
+  const filterName = [who === 'anon' ? T('مجهول', 'Anonymous') : who === 'named' ? T('بأسماء', 'With names') : '', old ? T('الأقدم الأول', 'Oldest first') : ''].filter(Boolean).join(T('، ', ', ')) || T('فلتر وترتيب', 'Filter and sort');
   return <div className="home">
     <header className={'mylink t-' + me.theme}>
-      <div className="top"><Logo height={30} /><A to="/settings" className="btn small line">{T('الإعدادات', 'Settings')}</A></div>
-      <div className="byline"><A to="/settings" aria-label={T('غيّر صورتك', 'Change your picture')}><Face p={me} size={56} /></A><p><Who p={me} />{me.plus && <span className="plus-pill">Plus</span>}</p></div>
-      <h1 className="big" dir="auto">{ask(me)}</h1>
-      <div className="tools"><button className="btn small line" onClick={() => setEdit(true)}><Glyph d="pen" size={18} />{T('غيّر السؤال', 'Change the question')}</button>
-        {me.streak > 0 && <span className="streak" title={T('أيام ورا بعض رديت فيها', 'Days in a row you answered')}><Glyph d="flame" size={18} filled />{T(me.streak === 1 ? 'يوم واحد' : `${me.streak} أيام ورا بعض`, me.streak === 1 ? '1 day' : `${me.streak} days in a row`)}</span>}</div>
+      <div className="social-top"><h1 className="big">{T('رسايلي', 'Messages')}</h1><span className="top-end"><ActivityBell me={me} /><Logo height={22} /></span></div>
+      <div className="link-q"><p className="strong" dir="auto">{ask(me)}</p><button className="btn small line" onClick={() => setEdit(true)}><Glyph d="pen" size={18} />{T('غيّر السؤال', 'Change the question')}</button></div>
       <p className="url" dir="ltr">{link(me.handle)}</p>
-      <p className="counts">{me.followers === 0 ? T('لسه محدش بيتابعك', 'No followers yet') : T(me.followers === 1 ? 'شخص واحد بيتابعك' : `${me.followers.toLocaleString('en')} بيتابعوك`, me.followers === 1 ? '1 follower' : `${me.followers.toLocaleString('en')} followers`)}{T('، ', ', ')}<A to="/following" className="btn small line">{T('اللي بتتابعهم', 'People you follow')}</A></p>
-      {cfg?.question && <Daily me={me} setMe={setMe} onNote={setNote} />}
       {me.paused && <p className="strong">{T('الاستقبال متوقف. شغّله من الإعدادات.', 'You’ve paused messages. Turn them back on in settings.')}</p>}
       <div className="actions"><button className="btn" onClick={story}><Glyph d="story" size={20} />{T('صورة للستوري', 'Picture for your story')}</button><button className="btn line" onClick={() => copy('https://' + link(me.handle)).then(() => setNote(T('اللينك اتنسخ', 'Link copied')))}>{T('انسخ اللينك', 'Copy link')}</button></div>
     </header>
     <main className="inbox">
       <BirthdayCard me={me} />
-      <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2>{cfg?.selfAsk !== false && <button className="btn small" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button>}</div>
       <div className="chips" role="tablist">{[['open', T('مستني ردك', 'To answer') + (list?.waiting ? ` ${list.waiting}` : '')], ['done', T('رديت عليها', 'Answered')], ['starred', T('بنجمة', 'Starred') + (list?.starred ? ` ${list.starred}` : '')], ['filtered', T('المتفلتر', 'Filtered') + (list?.filtered ? ` ${list.filtered}` : '')]].map(([k, l]) =>
         { const reply = k === 'open' || k === 'done', on = reply ? box === 'inbox' && state === k : box === k; return <button key={k} role="tab" aria-selected={on} className={on ? 'chip on' : 'chip'} onClick={() => { if (reply) { setState(k); setBox('inbox'); } else setBox(k); }}>{l}</button>; })}</div>
-      <div className="filters">{[['', T('من الكل', 'Everyone')], ['anon', T('مجهول', 'Anonymous')], ['named', T('بأسماء', 'With names')]].map(([k, l]) =>
+      <div className="filter-line"><button className={'chip small' + (who || old ? ' on' : '')} aria-expanded={filters} onClick={() => setFilters(!filters)}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>{filterName}</button></div>
+      {filters && <div className="filters">{[['', T('من الكل', 'Everyone')], ['anon', T('مجهول', 'Anonymous')], ['named', T('بأسماء', 'With names')]].map(([k, l]) =>
         <button key={k} aria-pressed={who === k} className={who === k ? 'chip small on' : 'chip small'} onClick={() => setWho(k)}>{l}</button>)}
-        <button className="chip small sort" aria-pressed={old} onClick={() => setOld(!old)}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>{old ? T('الأقدم الأول', 'Oldest first') : T('الأحدث الأول', 'Newest first')}</button></div>
+        <button className="chip small sort" aria-pressed={old} onClick={() => setOld(!old)}><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>{old ? T('الأقدم الأول', 'Oldest first') : T('الأحدث الأول', 'Newest first')}</button></div>}
       {box === 'inbox' && list?.filtered > 0 && <div className="hidden-note"><p>{T(`خبّينا ${list.filtered} رسايل ممكن تكون مؤذية أو فيها كلمات إنت مخبّيها.`, `We hid ${list.filtered} messages that may be hurtful or contain words you hid.`)}</p><button className="btn small line" onClick={() => setBox('filtered')}>{T('وريني', 'Show them')}</button></div>}
       {box === 'filtered' && <p className="fine">{T('شتايم ولينكات وأرقام وكلمات إنت مخبّيها. بتتمسح لوحدها بعد 30 يوم.', 'Insults, links, numbers and words you chose to hide. Deleted after 30 days.')}</p>}
       {error && <Err>{error} <button className="btn small line" onClick={() => load()}>{T('حمّل تاني', 'Reload')}</button></Err>}
@@ -66,11 +63,10 @@ export function Home({ me, setMe }) {
       <div className="below">
         <PromptLinks me={me} />
         <WeekCard me={me} setMe={setMe} />
-        <Questions setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />
+        {cfg?.follows === false && <Questions me={me} setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />}
       </div>
     </main>
     {current && <Message key={current.id} m={current} me={me} onClose={() => { setOpen(null); if (box === 'inbox' && !!(current.reply || current.pic) !== (state === 'done')) load(); }} onChange={x => { change(current.id, x); if (!x.id || x.filtered !== current.filtered || (box === 'starred' && !x.star)) { setOpen(null); load(); } }} />}
-    {selfAsk && <AskSelf onClose={() => setSelfAsk(false)} onDone={m => { setSelfAsk(false); if (box !== 'inbox') setBox('inbox'); else setList(l => l && { ...l, items: [m, ...l.items] }); setOpen(m.id); }} />}
     {me.welcome && <Welcome me={me} setMe={setMe} onStory={story} />}
     {edit && <Question me={me} onClose={() => setEdit(false)} onSave={x => { setMe(x); setEdit(false); }} />}
     {note && <p className="toast" role="status">{note}</p>}
@@ -83,6 +79,7 @@ function Question({ me, onClose, onSave }) {
   const allowed = g => !c?.themes || c.themes.includes(g.theme);
   return <Sheet title={T('السؤال اللي الناس هتشوفه', 'The question people will see')} onClose={onClose}><form className="fields" onSubmit={e => { e.preventDefault(); api('PATCH', '/me', { prompt: text, ...(theme !== me.theme ? { theme } : {}) }).then(onSave, x => setError(why(x))); }}>
     <textarea aria-label={T('السؤال', 'Question')} rows={2} maxLength={100} dir="auto" value={text} onChange={e => setText(e.target.value.replace(/\n/g, ' '))} />
+    {c?.question && <Daily text={text} onPick={setText} />}
     {c?.cards !== false && <><h3 className="games-title">{T('أو اختار كارت جاهز', 'Or pick a ready card')}</h3>
     <div className="games">{GAMES.filter(allowed).map(g => { const q = T(...g.ask); return <button type="button" key={g.id} className={'game t-' + g.theme + (text === q ? ' on' : '')} aria-pressed={text === q} onClick={() => { setText(q); setTheme(g.theme); }}>
       <span className="game-name">{T(g.ar, g.en)}</span><span className="game-q" dir="auto">{q}</span></button>; })}</div></>}
@@ -159,19 +156,21 @@ function Welcome({ me, setMe, onStory }) {
 }
 
 // Questions TellMeToo picked for you: your own random ones, one more each day. Unanswered ones wait here.
-function Questions({ setMe, onAnswered }) {
-  const c = useConfig(), [items, setItems] = useState(), [open, setOpen] = useState(null), [busy, setBusy] = useState(false);
+export function Questions({ me, setMe, onAnswered }) {
+  const c = useConfig(), [selfAsk, setSelfAsk] = useState(false), [items, setItems] = useState(), [open, setOpen] = useState(null), [busy, setBusy] = useState(false);
   useEffect(() => { api('GET', '/questions').then(r => setItems(r.items), () => setItems([])); }, []);
   if (c?.daily === false || !items) return null;
   const more = () => { setBusy(true); api('POST', '/questions/more', {}).then(r => setItems(l => [r.item, ...l]), e => toast(e.code === 'no_question' ? T('خلّصت كل الأسئلة النهارده. ارجع بكرة.', 'That’s all for today. Come back tomorrow.') : why(e))).finally(() => setBusy(false)); };
   const skip = q => api('POST', `/questions/${q.id}/skip`, {}).then(() => setItems(l => l.filter(x => x.id !== q.id)), e => toast(why(e)));
   return <section className="qday">
-    <div className="qday-head"><h2>{T('أسئلة ليك', 'Questions for you')}</h2><button className="btn small line" disabled={busy} onClick={more}><Glyph d="ask" size={18} />{T('سؤال تاني', 'Another question')}</button></div>
+    <div className="qday-head"><h2>{T('أسئلة ليك', 'Questions for you')}</h2>{me.streak > 0 && <span className="streak" title={T('أيام ورا بعض رديت فيها', 'Days in a row you answered')}><Glyph d="flame" size={18} filled />{T(me.streak === 1 ? 'يوم واحد' : `${me.streak} أيام ورا بعض`, me.streak === 1 ? '1 day' : `${me.streak} days in a row`)}</span>}</div>
     {!items.length ? <p className="fine">{T('جاوبت كل أسئلتك. دوس "سؤال تاني" لو عايز كمان.', 'You’ve answered them all. Tap “Another question” for more.')}</p>
       : <div className="qday-list">{items.map((q, i) => <article key={q.id} className={'qcard t-' + ['yellow', 'pink', 'blue', 'green', 'red'][q.id % 5]}>
         <span className="qcard-when">{i === 0 && Date.now() / 1000 - q.at < 86400 ? T('سؤال النهارده', 'Today’s question') : ago(q.at)}</span>
         <p className="qcard-q" dir="auto">{T(q.ar, q.en)}</p>
         <div className="qcard-foot"><button className="btn small" onClick={() => setOpen(q)}>{T('جاوب', 'Answer')}</button><button className="btn small line" onClick={() => skip(q)}>{T('تخطّي', 'Skip')}</button></div></article>)}</div>}
+    <div className="qday-more"><button className="btn small line" disabled={busy} onClick={more}>{T('سؤال تاني', 'Another question')}</button>{c?.selfAsk !== false && <button className="btn small line" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button>}</div>
+    {selfAsk && <AskSelf onClose={() => setSelfAsk(false)} onDone={m => { setSelfAsk(false); go('/?m=' + m.id); }} />}
     {open && <QAnswer q={open} onClose={() => setOpen(null)} onDone={m => { setItems(l => l.filter(x => x.id !== open.id)); setOpen(null); api('GET', '/me').then(setMe, () => {}); onAnswered(m); }} />}
   </section>;
 }
@@ -201,9 +200,9 @@ function Bell() {
   return <p className="bell">{T('تحب نبّهك لما توصلك رسالة؟', 'Want to know when a message arrives?')} <button className="btn small line" onClick={() => pushOn(s).then(sub => setS({ ...s, sub: sub || true }), () => setS(null))}>{T('شغّل الإشعارات', 'Turn on notifications')}</button></p>;
 }
 
-// The question of the day, from TellMeToo. Hidden once it is already the owner's question.
-function Daily({ me, setMe, onNote }) {
+// The question of the day, from TellMeToo. Hidden once it is already the one written.
+function Daily({ text, onPick }) {
   const c = useConfig(), q = c?.question ? T(c.question.ar || c.question.en, c.question.en || c.question.ar) : T(...today());
-  if (me.prompt === q) return null;
-  return <p className="daily"><span className="when">{T('سؤال النهارده من TellMeToo', 'Today’s question from TellMeToo')}</span><br /><bdi dir="auto">{q}</bdi> <button className="btn small line" onClick={() => api('PATCH', '/me', { prompt: q }).then(x => { setMe(x); onNote(T('بقى سؤالك', 'It’s your question now')); }, e => onNote(why(e)))}>{T('خليه سؤالي', 'Use it')}</button></p>;
+  if (text === q) return null;
+  return <p className="daily"><span className="when">{T('سؤال النهارده من TellMeToo', 'Today’s question from TellMeToo')}</span><br /><bdi dir="auto">{q}</bdi> <button type="button" className="btn small line" onClick={() => onPick(q)}>{T('خليه سؤالي', 'Use it')}</button></p>;
 }
