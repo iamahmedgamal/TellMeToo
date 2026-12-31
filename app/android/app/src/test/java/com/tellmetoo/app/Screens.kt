@@ -73,7 +73,9 @@ class Screens {
         val tab = if (en) "Messages" else "رسايلي"
         waitFor(tab)
         // A tap made while Home is still arriving is sometimes lost, so tap until the tab is the chosen one.
-        rule.waitUntil(30_000) { rule.onNodeWithText(tab).performClick(); rule.waitForIdle(); runCatching { rule.onNodeWithText(tab).assertIsSelected() }.isSuccess }
+        // The screen's own title says the same word, so look for the one that can be tapped.
+        val button = hasText(tab) and hasClickAction()
+        rule.waitUntil(30_000) { rule.onNode(button).performClick(); rule.waitForIdle(); runCatching { rule.onNode(button).assertIsSelected() }.isSuccess }
     }
     @Test fun inbox() { open(true); messages(); seek("بنجمة"); shot("2-inbox") }
     @Test fun feed() { open(true); waitFor("ناس ممكن تعجبك"); waitFor("@"); shot("2a-home") }
