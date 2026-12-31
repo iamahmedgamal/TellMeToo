@@ -46,9 +46,6 @@ export function Home({ me, setMe }) {
     </header>
     <main className="inbox">
       <BirthdayCard me={me} />
-      <PromptLinks me={me} />
-      <WeekCard me={me} setMe={setMe} />
-      <Questions setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />
       <div className="inbox-head"><h2>{T('رسايلك', 'Your messages')}</h2>{cfg?.selfAsk !== false && <button className="btn small" onClick={() => setSelfAsk(true)}><Glyph d="ask" size={18} />{T('اسأل نفسك', 'Ask yourself')}</button>}</div>
       <div className="chips" role="tablist">{[['open', T('مستني ردك', 'To answer') + (list?.waiting ? ` ${list.waiting}` : '')], ['done', T('رديت عليها', 'Answered')], ['starred', T('بنجمة', 'Starred') + (list?.starred ? ` ${list.starred}` : '')], ['filtered', T('المتفلتر', 'Filtered') + (list?.filtered ? ` ${list.filtered}` : '')]].map(([k, l]) =>
         { const reply = k === 'open' || k === 'done', on = reply ? box === 'inbox' && state === k : box === k; return <button key={k} role="tab" aria-selected={on} className={on ? 'chip on' : 'chip'} onClick={() => { if (reply) { setState(k); setBox('inbox'); } else setBox(k); }}>{l}</button>; })}</div>
@@ -65,6 +62,11 @@ export function Home({ me, setMe }) {
       <ul className="msgs">{list?.items.map(m => <li key={m.id} className={m.read ? '' : 'new'}><button onClick={() => read(m)}>{m.self && <span className="from self-tag">{T('سؤال سألته لنفسك', 'You asked yourself')}</span>}{m.prompt && <span className="from prompt-tag">{T('من لينك: ', 'Via link: ')}<bdi>{m.prompt.text}</bdi></span>}{m.from && <span className="from"><Face p={m.from} size={22} /><Who p={m.from} /></span>}<span dir="auto" className="words">{m.text}</span><span className="when">{m.star && <span className="star" aria-label={T('بنجمة', 'Starred')}>★</span>}{!m.read && <b>{T('جديدة', 'New')}</b>} {ago(m.at)}{m.reply && (m.public ? T('، رديت ونشرت', ', published') : T('، رديت', ', replied'))}</span></button></li>)}</ul>
       {list?.next && <button className="btn line wide" onClick={() => load(true)}>{T('رسايل أقدم', 'Older messages')}</button>}
       <Bell />
+      <div className="below">
+        <PromptLinks me={me} />
+        <WeekCard me={me} setMe={setMe} />
+        <Questions setMe={setMe} onAnswered={() => { if (box === 'inbox') load(); }} />
+      </div>
     </main>
     {current && <Message key={current.id} m={current} me={me} onClose={() => { setOpen(null); if (box === 'inbox' && !!(current.reply || current.pic) !== (state === 'done')) load(); }} onChange={x => { change(current.id, x); if (!x.id || x.filtered !== current.filtered || (box === 'starred' && !x.star)) { setOpen(null); load(); } }} />}
     {selfAsk && <AskSelf onClose={() => setSelfAsk(false)} onDone={m => { setSelfAsk(false); if (box !== 'inbox') setBox('inbox'); else setList(l => l && { ...l, items: [m, ...l.items] }); setOpen(m.id); }} />}

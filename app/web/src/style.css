@@ -90,6 +90,8 @@ textarea { resize: vertical; display: block; }
 .url { font-weight: 600; font-size: 1.15rem; margin-top: .6rem; overflow-wrap: anywhere; }
 [dir=rtl] .url { text-align: right; }
 .inbox { padding: 1.4rem 1.4rem 3rem; }
+/* Messages come first; the things that invite more of them follow. */
+.inbox .below { margin-top: 2.4rem; }
 .inbox-head { display: flex; justify-content: space-between; align-items: baseline; }
 .none { padding: 1.4rem 0; max-width: 30em; }
 .msgs { margin-top: .6rem; }

@@ -57,5 +57,8 @@ function App() {
   }
   return <SendPage key={path} handle={path.slice(1).replace(/\/$/, '')} />;
 }
+// The app's addresses for the messages box and one message, opened in a browser instead.
+const deep = location.pathname.match(/^\/(?:messages|m\/(\d+))\/?$/);
+if (deep) history.replaceState(null, '', deep[1] ? '/?m=' + deep[1] : '/');
 createRoot(document.getElementById('root')).render(<><Notice /><App /><Toast /></>);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
