@@ -1,0 +1,64 @@
+name: App
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run deploy:check
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      # The screen tests run the real app screens against the real server, started locally with sample messages.
+      - name: Start a local server
+        working-directory: app
+        run: |
+          npm ci && npm run build
+          PORT=8799 node test/local.mjs > /tmp/local.log 2>&1 &
+          for i in $(seq 30); do grep -q tmt_s /tmp/local.log && break; sleep 1; done
+          echo "TMT_TOKEN=$(tail -1 /tmp/local.log | cut -d= -f2)" >> "$GITHUB_ENV"
+      - run: gradle :app:assembleDebug :app:testDebugUnitTest --no-daemon -Dtmt.server=http://127.0.0.1:8799 -Dtmt.token=$TMT_TOKEN -Dtmt.shots=$GITHUB_WORKSPACE/shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TellMeToo-android
+          path: app/android/app/build/outputs/apk/debug/*.apk
+      # Also in the log, for tools that can read logs but not download artifacts.
+      - name: Screens in the log
+        if: always()
+        run: for f in $GITHUB_WORKSPACE/shots/*.png; do echo "SHOT $(basename $f) $(base64 -w0 $f)"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TellMeToo-android-screens
+          path: shots/

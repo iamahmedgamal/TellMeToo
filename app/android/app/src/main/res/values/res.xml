@@ -1,0 +1,9 @@
+<resources>
+    <string name="widget_about">New messages on TellMeToo</string>
+    <color name="yellow">#FFC815</color>
+    <color name="night">#161616</color>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/yellow</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
