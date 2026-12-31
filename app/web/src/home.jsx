@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, T, why, ago, copy, link, uploadPic, uploadVoice, useConfig, toast, mode, setMode } from './lib.mjs';
+import { api, T, why, ago, copy, link, uploadPic, uploadVoice, useConfig, toast, mode, setMode, share } from './lib.mjs';
 import { A, Err, Face, Logo, ReportForm, Sheet, Who, Viewer, Voice, Recorder, canRecord } from './parts.jsx';
 import { Glyph } from './social.jsx';
 import { WeekCard, BirthdayCard, PromptLinks } from './extras.jsx';
@@ -60,6 +60,7 @@ export function Home({ me, setMe }) {
       {list && !list.items.length && box === 'inbox' && state === 'done' && <p className="none">{T('الرسايل اللي ترد عليها هتلاقيها هنا.', 'Messages you answer move here.')}</p>}
       {list && !list.items.length && box === 'inbox' && state === 'open' && me.answers > 0 && <p className="none">{T('مفيش حاجة مستنية ردك.', 'Nothing is waiting for your reply.')}</p>}
       {list && !list.items.length && box === 'inbox' && state === 'open' && !(me.answers > 0) && <p className="none">{T('لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.', 'No messages yet. Put your link in your story or bio and the first one will show up here.')}</p>}
+      {list && !list.items.length && box === 'inbox' && state === 'open' && !(me.answers > 0) && <div className="actions share-now"><button className="btn" onClick={story}><Glyph d="story" size={20} />{T('شاركه في الستوري', 'Share it to your story')}</button><button className="btn line" onClick={() => share('https://' + link(me.handle), T('ابعتلي رسالة على TellMeToo', 'Send me a message on TellMeToo'))}>{T('ابعت اللينك', 'Send the link')}</button></div>}
       <ul className="msgs">{list?.items.map(m => <li key={m.id} className={m.read ? '' : 'new'}><button onClick={() => read(m)}>{m.self && <span className="from self-tag">{T('سؤال سألته لنفسك', 'You asked yourself')}</span>}{m.prompt && <span className="from prompt-tag">{T('من لينك: ', 'Via link: ')}<bdi>{m.prompt.text}</bdi></span>}{m.from && <span className="from"><Face p={m.from} size={22} /><Who p={m.from} /></span>}<span dir="auto" className="words">{m.text}</span><span className="when">{m.star && <span className="star" aria-label={T('بنجمة', 'Starred')}>★</span>}{!m.read && <b>{T('جديدة', 'New')}</b>} {ago(m.at)}{m.reply && (m.public ? T('، رديت ونشرت', ', published') : T('، رديت', ', replied'))}</span></button></li>)}</ul>
       {list?.next && <button className="btn line wide" onClick={() => load(true)}>{T('رسايل أقدم', 'Older messages')}</button>}
       <Bell />
@@ -154,7 +155,7 @@ function Welcome({ me, setMe, onStory }) {
       <div className="dots" aria-hidden="true">{steps.map((_, i) => <i key={i} className={i === step ? 'on' : ''} />)}</div>
       <Logo height={28} />
       <h2 className="big">{title}</h2><p>{body}</p>{extra}
-      <div className="welcome-foot">{step < steps.length - 1 ? <><button className="btn small line" onClick={done}>{T('تخطّي', 'Skip')}</button><button className="btn" onClick={() => setStep(step + 1)}>{T('التالي', 'Next')}</button></> : <button className="btn wide" onClick={done}>{T('يلا نبدأ', 'Let’s go')}</button>}</div>
+      <div className="welcome-foot">{step < steps.length - 1 ? <><button className="btn small line" onClick={() => setStep(steps.length - 1)}>{T('تخطّي', 'Skip')}</button><button className="btn" onClick={() => setStep(step + 1)}>{T('التالي', 'Next')}</button></> : <button className="btn wide" onClick={done}>{T('يلا نبدأ', 'Let’s go')}</button>}</div>
     </div></div>;
 }
 

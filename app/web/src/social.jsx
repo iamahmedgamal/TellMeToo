@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, T, why, ago, copy, link, useConfig, share, answerLink, toast, go, uploadPic } from './lib.mjs';
-import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer, Voice } from './parts.jsx';
+import { A, Err, Face, Logo, ReportForm, Sheet, Who, Art, Viewer, Voice, When } from './parts.jsx';
 import { drawCard, shareCard } from './card.mjs';
 import { Badges, Polls, Reactions, Visitors, QR, Invite, GiftSheet, GiftsRow, BoostSheet, RandomAsk } from './extras.jsx';
 
@@ -47,26 +47,26 @@ export function Like({ a, onChange }) {
 // Placeholders in the shape of answers while they load, so the page never jumps.
 export const Loading = ({ n = 3 }) => <div className="cards" aria-busy="true" aria-label={T('بيحمّل', 'Loading')}>{Array.from({ length: n }, (_, i) => <div key={i} className="card ghost"><span className="g-who" /><span className="g-slip" /><span className="g-line" /><span className="g-line short" /></div>)}</div>;
 
-export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone }) {
+export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone, onPass }) {
   const p = who || a, [menu, setMenu] = useState(false), [big, setBig] = useState(false), [gift, setGift] = useState(false), c = useConfig();
   return <article className={'card' + (pinned ? ' pinned' : '') + (a.promoted ? ' promoted' : '')}>
     {a.promoted && <p className="promo-note">{T('مروَّج', 'Promoted')}</p>}
     {pinned && <p className="pin-note"><Glyph d="pin" size={16} />{T('رد مثبّت', 'Pinned answer')}</p>}
-    {!who && <A to={'/' + a.handle} className="card-who"><Face p={a} size={40} /><span><Who p={a} /><span className="when"><bdi dir="ltr">@{a.handle}</bdi> · {ago(a.at)}</span></span></A>}
+    {!who && <A to={'/' + a.handle} className="card-who"><Face p={a} size={40} /><span><Who p={a} /><span className="when"><bdi dir="ltr">@{a.handle}</bdi></span></span></A>}
     {a.from && <A to={'/' + a.from.handle} className="asked-by"><Face p={a.from} size={20} /><span>{T('سؤال من ', 'Asked by ')}<Who p={a.from} className="" /></span></A>}
     <p dir="auto" className={'slip t-' + (theme || a.theme || 'yellow')}>{a.text}</p>
     {a.reply && <p dir="auto" className="reply">{a.reply}</p>}
     {a.voice && <Voice src={a.voice} secs={a.secs} />}
     {a.pic && <button className="pic" onClick={() => setBig(true)} aria-label={T('كبّر الصورة', 'Open the picture')}><img src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} loading="lazy" /></button>}
     {big && <Viewer src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} onClose={() => setBig(false)} />}
-    <div className="card-foot"><Like a={a} onChange={onChange} /><Reactions a={a} onChange={onChange} />{who && <span className="when">{ago(a.at)}</span>}<span className="grow" />
+    <div className="card-foot"><Like a={a} onChange={onChange} /><Reactions a={a} onChange={onChange} /><When at={a.at} /><span className="grow" />
       {mine && onPin && <button className={'icon' + (pinned ? ' on' : '')} aria-pressed={!!pinned} onClick={() => api(pinned ? 'DELETE' : 'POST', `/answers/${a.id}/pin`, {}).then(() => { onPin(pinned ? null : a); toast(pinned ? T('الرد مبقاش مثبّت', 'Unpinned') : T('اتثبّت في أول صفحتك', 'Pinned to the top of your page')); }, e => toast(why(e)))} aria-label={pinned ? T('شيل التثبيت', 'Unpin') : T('ثبّت الرد في أول صفحتك', 'Pin to the top of your page')}><Glyph d="pin" size={21} filled={!!pinned} /></button>}
       {c?.gifts && !mine && <button className="icon" onClick={() => setGift(true)} aria-label={T('ابعت هدية', 'Send a gift')}><span aria-hidden="true" className="gift-ico">🎁</span></button>}
       <button className="icon" onClick={() => storyOf(a, p, theme)} aria-label={T('صورة للستوري', 'Picture for your story')}><Glyph d="story" size={21} /></button>
       <button className="icon" onClick={() => share(answerLink(a.id), T(`رد من ${p.name}`, `A reply from ${p.name}`))} aria-label={T('شارك الرد', 'Share this answer')}><Glyph d="share" size={21} /></button>
       <button className="icon" onClick={() => setMenu(true)} aria-label={T('اختيارات تانية', 'More options')}><Glyph d="more" size={21} /></button></div>
     {gift && <GiftSheet a={a} onClose={() => setGift(false)} />}
-    {menu && <AnswerMenu a={a} name={p.name} mine={mine} pinned={pinned} onPin={onPin} onGone={onGone} onClose={() => setMenu(false)} />}
+    {menu && <AnswerMenu a={a} name={p.name} mine={mine} pinned={pinned} onPin={onPin} onGone={onGone} onPass={onPass} onClose={() => setMenu(false)} />}
   </article>;
 }
 
@@ -77,7 +77,7 @@ export async function storyOf(a, p, theme) {
   catch { toast(T('معرفناش نعمل الصورة. جرّب تاني.', 'Couldn’t make the picture. Try again.')); }
 }
 
-function AnswerMenu({ a, name, mine, pinned, onPin, onGone, onClose }) {
+function AnswerMenu({ a, name, mine, pinned, onPin, onGone, onPass, onClose }) {
   const [step, setStep] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), c = useConfig();
   if (step === 'boost') return <BoostSheet a={a} onClose={onClose} />;
   const run = async (f, note) => { setBusy(true); setError(''); try { await f(); toast(note); onClose(); } catch (e) { setError(why(e)); } finally { setBusy(false); } };
@@ -96,7 +96,8 @@ function AnswerMenu({ a, name, mine, pinned, onPin, onGone, onClose }) {
         <button disabled={busy} onClick={() => run(async () => { await api(pinned ? 'DELETE' : 'POST', `/answers/${a.id}/pin`, {}); onPin?.(pinned ? null : a); }, pinned ? T('الرد مبقاش مثبّت', 'Unpinned') : T('الرد اتثبّت في أول صفحتك', 'Pinned to the top of your page'))}>{pinned ? T('شيل التثبيت', 'Unpin') : T('ثبّته في أول صفحتك', 'Pin to the top of your page')}</button>
         {c?.boosts && <button onClick={() => setStep('boost')}>{T('روّج الرد في استكشف', 'Promote in Explore')}</button>}
         <button className="red" onClick={() => setStep('hide')}>{T('شيله من صفحتك', 'Take off your page')}</button></>
-        : <button className="red" onClick={() => setStep('report')}>{T('بلّغ عن الرد', 'Report this answer')}</button>}
+        : <>{onPass && on(c, 'notInterested') && <button disabled={busy} onClick={() => run(async () => { await api('POST', `/answers/${a.id}/pass`, {}); onPass(a); }, T('مش هنعرضه عليك تاني', 'You won’t see it again'))}>{T('مش مهتم', 'Not interested')}</button>}
+        <button className="red" onClick={() => setStep('report')}>{T('بلّغ عن الرد', 'Report this answer')}</button></>}
     </div>}
   </Sheet>;
 }
@@ -163,16 +164,22 @@ export function Explore({ me }) {
       <People title={T('ناس تتابعها', 'People to follow')} list={people.filter(s => s.handle !== me.handle)} onChange={s => setPeople(p => swap(p, s, 'handle'))} />
       {!data && !error && <Loading />}
       {data && !data.items.length && <p className="fine">{T('مفيش ردود هنا لسه. جرّب "الجديد" أو "عشوائي".', 'No replies here yet. Try Newest or Random.')}</p>}
-      <div className="cards">{data?.items.map(a => <Answer key={a.id} a={a} onChange={x => setData(d => ({ ...d, items: swap(d.items, x) }))} />)}</div>
+      <div className="cards">{data?.items.map(a => <Answer key={a.id} a={a} onPass={a.handle !== me.handle ? () => setData(d => ({ ...d, items: d.items.filter(x => x.id !== a.id) })) : undefined} onChange={x => setData(d => ({ ...d, items: swap(d.items, x) }))} />)}</div>
       {view === 'random' && data ? <button className="btn line wide" onClick={() => load()}>{T('هات غيرهم', 'Show me others')}</button>
         : data?.next != null && <button className="btn line wide" onClick={() => load(true)}>{T('كمان', 'More')}</button>}</>}
   </Page>;
 }
 
 // --- your profile ---
+export const pagePath = (handle, sort, next) => '/p/' + handle + (sort ? '?sort=likes' + (next ? '&page=' + next : '') : next ? '?before=' + next : '');
+export function SortChips({ p, value, onPick }) {
+  if (!p?.likesSort || !(p.answerCount > 1)) return null;
+  return <div className="chips" role="tablist">{[['', T('الأحدث', 'Newest')], ['likes', T('الأكتر لايكات', 'Most liked')]].map(([k, l]) => <button key={k} role="tab" aria-selected={value === k} className={value === k ? 'chip on' : 'chip'} onClick={() => onPick(k)}>{l}</button>)}</div>;
+}
 export function Profile({ me, setMe }) {
-  const c = useConfig(), [p, setP] = useState(), [error, setError] = useState(''), [edit, setEdit] = useState(false), [note, setNote] = useState(''), [sheet, setSheet] = useState('');
-  const load = more => api('GET', '/p/' + me.handle + (more ? '?before=' + p.next : '')).then(r => setP(x => more ? { ...r, answers: [...x.answers, ...r.answers] } : r), e => setError(why(e)));
+  const c = useConfig(), [p, setP] = useState(), [error, setError] = useState(''), [edit, setEdit] = useState(false), [note, setNote] = useState(''), [sheet, setSheet] = useState(''), [sort, setSort] = useState('');
+  const load = (more, by = sort) => api('GET', pagePath(me.handle, by, more && p.next)).then(r => setP(x => more ? { ...r, answers: [...x.answers, ...r.answers] } : r), e => setError(why(e)));
+  const pick = by => { setSort(by); load(false, by); };
   useEffect(() => { load(); api('GET', '/me').then(setMe, () => {}); }, []);
   useEffect(() => { if (note) { const t = setTimeout(() => setNote(''), 2500); return () => clearTimeout(t); } }, [note]);
   return <main className="social">
@@ -185,7 +192,7 @@ export function Profile({ me, setMe }) {
       <Badges list={me.badges} />
       <dl className="stats">
         {on(c, 'follows') && <><div><dt>{T('متابع', 'followers')}</dt><dd>{n(me.followers)}</dd></div><div className="stat-link"><A to="/following"><dt>{T('بتتابعهم', 'following')}</dt><dd>{n(me.following)}</dd></A></div></>}
-        <div><dt>{T('رد منشور', 'answers')}</dt><dd>{n(me.answers)}</dd></div>{on(c, 'likes') && <div><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></div>}
+        <div><dt>{T('رد منشور', 'answers')}</dt><dd>{n(me.answers)}</dd></div>{on(c, 'likes') && (p?.likesSort && me.answers > 1 ? <div className="stat-link"><button onClick={() => { pick('likes'); document.getElementById('answers')?.scrollIntoView({ behavior: 'smooth' }); }}><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></button></div> : <div><dt>{T('لايك', 'likes')}</dt><dd>{n(me.likes)}</dd></div>)}
       </dl>
       <div className="actions"><button className="btn" onClick={() => setEdit(true)}>{T('عدّل البروفايل', 'Edit profile')}</button>
         <button className="btn line" onClick={() => share('https://' + link(me.handle), T(`ابعتلي رسالة على TellMeToo`, 'Send me a message on TellMeToo'))}>{T('شارك صفحتك', 'Share your page')}</button></div>
@@ -199,7 +206,8 @@ export function Profile({ me, setMe }) {
     {sheet === 'qr' && <QR me={me} onClose={() => setSheet('')} />}
     {sheet === 'invite' && <Invite onClose={() => setSheet('')} />}
     {me.followers > 0 && <p className="fine">{T('محدش غيرك بيشوف عدد متابعينك.', 'Only you see how many people follow you.')}</p>}
-    <h2 className="big sub">{T('ردودك المنشورة', 'Your published answers')}</h2>
+    <h2 className="big sub" id="answers">{T('ردودك المنشورة', 'Your published answers')}</h2>
+    <SortChips p={p} value={sort} onPick={pick} />
     {error && <Err>{error}</Err>}
     {!p && !error && <Loading n={2} />}
     {p?.pinned && <div className="cards"><Answer a={p.pinned} who={me} theme={me.theme} mine pinned onPin={() => load()} onGone={() => load()} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}

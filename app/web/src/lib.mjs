@@ -69,10 +69,11 @@ export const go = path => { history.pushState(null, '', path); dispatchEvent(new
 export const secret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 export const link = handle => location.host + '/' + handle;
 export function ago(at) {
-  const s = at - Date.now() / 1000, f = new Intl.RelativeTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en', { numeric: 'auto' });
+  const s = at - Date.now() / 1000, f = new Intl.RelativeTimeFormat(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en', { numeric: 'always' });
   if (s > -60) return T('دلوقتي', 'now');
   for (const [u, n] of [['day', 86400], ['hour', 3600], ['minute', 60]]) if (-s >= n) return -s > 7 * 86400 ? new Date(at * 1000).toLocaleDateString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en', { day: 'numeric', month: 'long' }) : f.format(Math.round(s / n), u);
 }
+export const exact = at => new Date(at * 1000).toLocaleString(lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const KEY = 'sent';
 export const sentList = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
 export const rememberSent = x => { try { localStorage.setItem(KEY, JSON.stringify([x, ...sentList()].slice(0, 50))); } catch {} };

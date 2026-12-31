@@ -122,7 +122,7 @@ fun Welcome(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Unit
                 else -> {}
             }
             Row(Modifier.fillMaxWidth().padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (step < 3) { Link(t("تخطّي", "Skip"), { done() }); Spacer(Modifier.weight(1f)); Btn(t("التالي", "Next"), { step++ }) }
+                if (step < 3) { Link(t("تخطّي", "Skip"), { step = 3 }); Spacer(Modifier.weight(1f)); Btn(t("التالي", "Next"), { step++ }) }
                 else Btn(t("يلا نبدأ", "Let’s go"), { done() }, wide = true)
             }
         }

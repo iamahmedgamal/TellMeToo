@@ -103,6 +103,12 @@ fun Settings(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Uni
             }
             Text(if (me.namedOnly) t("اللي عايز يكتبلك لازم يدخل بحسابه، واسمه هيظهر عندك.", "People have to sign in to write to you, and you’ll see who they are.") else t("كل واحد بيختار يظهر اسمه أو يفضل مجهول.", "Each person chooses to show their name or stay anonymous."), style = fine, color = l.soft)
         }
+        if (Api.on("likesSort") && Api.on("likes")) Part {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(me.likesSort, role = Role.Switch) { save("likesSort" to it) }, verticalAlignment = Alignment.CenterVertically) {
+                Text(t("الناس تقدر ترتّب ردودك بعدد اللايكات", "Visitors can sort your answers by likes"), modifier = Modifier.weight(1f).padding(end = 10.dp))
+                Switch(me.likesSort, null)
+            }
+        }
         if (Api.on("hiddenWords")) Part {
             Field(words, { words = it }, label = t("كلمات مش عايز تشوفها", "Words you don’t want to see"), lines = 3)
             Text(t("أي رسالة فيها كلمة منهم هتروح للمتفلتر. كلمة في كل سطر.", "Messages containing any of these go to Filtered. One word per line."), style = fine, color = l.soft, modifier = Modifier.padding(top = 6.dp))

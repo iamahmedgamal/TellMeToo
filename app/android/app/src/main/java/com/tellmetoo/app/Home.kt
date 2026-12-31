@@ -121,6 +121,10 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                             else if (box == "inbox") t("لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.", "No messages yet. Put your link in your story or bio, and the first one will show up here.")
                             else if (box == "starred") t("حط نجمة على الرسايل اللي عايز ترجعلها، هتلاقيها هنا.", "Star the messages you want to come back to and they’ll be here.")
                             else t("مفيش حاجة هنا.", "Nothing here."), modifier = Modifier.padding(vertical = 20.dp))
+                        if (page != null && page!!.items.isEmpty() && box == "inbox" && state != "done" && me.answers == 0) Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Btn(t("شاركه في الستوري", "Share to your story"), { scope.launch { shareStory(context, drawStory(context, me.theme, me.ask, url = me.link), "https://${me.link}") } }, icon = STORY)
+                            Btn(t("ابعت اللينك", "Send the link"), { shareText(context, "https://${me.link}") }, line = true)
+                        }
                         Spacer(Modifier.height(10.dp))
                     }
                 }

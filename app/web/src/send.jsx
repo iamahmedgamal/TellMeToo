@@ -3,7 +3,7 @@ import { api, T, why, secret, rememberSent, forgetSent, sentList, ago, useLang, 
 import { pushState, pushOn } from './home.jsx';
 import { A, Err, Face, LangSwitch, Logo, Mark, ReportForm, Sheet, Who } from './parts.jsx';
 import { Missing } from './legal.jsx';
-import { Answer } from './social.jsx';
+import { Answer, SortChips, pagePath } from './social.jsx';
 import { Badges, Polls } from './extras.jsx';
 
 const STARTERS = [
@@ -20,6 +20,8 @@ function Follow({ handle, on, onChange }) {
 
 export function SendPage({ handle }) {
   useLang();
+  const [sort, setSort] = useState('');
+  const pick = by => { setSort(by); api('GET', pagePath(p.handle, by)).then(r => setP(y => ({ ...y, next: r.next, pinned: r.pinned, answers: r.answers })), () => {}); };
   const [p, setP] = useState(), [failed, setFailed] = useState(), [text, setText] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [sent, setSent] = useState(), [report, setReport] = useState(false), [named, setNamed] = useState(false);
   const draft = useRef(secret()), start = useRef(0), box = useRef(null);
   const cfg = useConfig();
@@ -63,10 +65,11 @@ export function SendPage({ handle }) {
       <SenderNote />
     </form></main>}
     {p.polls?.length > 0 && <div className="answers"><Polls list={p.polls} onChange={l => setP(x => ({ ...x, polls: l }))} /></div>}
-    {(p.answers.length > 0 || p.pinned) && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</span></h2>
+    {(p.answers.length > 0 || p.pinned) && <section className="answers"><h2>{T('ردود منشورة', 'Published replies')} <span className="when">{p.answerCount.toLocaleString('en')}{p.likes > 0 && <> · {p.likesSort ? <button type="button" className="when-btn" onClick={() => pick('likes')}>{p.likes.toLocaleString('en')} {T('لايك', 'likes')}</button> : <>{p.likes.toLocaleString('en')} {T('لايك', 'likes')}</>}</>}</span></h2>
+      <SortChips p={p} value={sort} onPick={pick} />
       {p.pinned && <div className="cards"><Answer a={p.pinned} who={p} theme={p.theme} pinned mine={p.mine} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}
       <div className="cards">{p.answers.map(a => <Answer key={a.id} a={a} who={p} theme={p.theme} onChange={x => setP(y => ({ ...y, answers: y.answers.map(z => z.id === x.id ? x : z) }))} />)}</div>
-      {p.next && <button className="btn line wide" onClick={() => api('GET', `/p/${p.handle}?before=${p.next}`).then(r => setP(y => ({ ...y, next: r.next, answers: [...y.answers, ...r.answers] })), () => {})}>{T('ردود أقدم', 'Older replies')}</button>}</section>}
+      {p.next && <button className="btn line wide" onClick={() => api('GET', pagePath(p.handle, sort, p.next)).then(r => setP(y => ({ ...y, next: r.next, answers: [...y.answers, ...r.answers] })), () => {})}>{T('ردود أقدم', 'Older replies')}</button>}</section>}
     <footer className="foot"><A to="/" aria-label="TellMeToo"><Logo height={26} /></A><button className="btn small line" onClick={() => setReport(true)}>{T('بلّغ عن الصفحة', 'Report this page')}</button><LangSwitch /></footer>
     {report && <Sheet title={T('إيه المشكلة؟', 'What’s wrong?')} onClose={() => setReport(false)}>{report === 'done' ? <p>{T('وصلنا بلاغك وهنراجعه.', 'We got your report and will review it.')}</p> : <ReportForm onSend={reason => api('POST', `/p/${p.handle}/report`, { reason }).then(() => setReport('done'), x => { setReport(false); setError(why(x)); })} />}</Sheet>}
   </div>;

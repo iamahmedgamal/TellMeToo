@@ -623,3 +623,9 @@ html:not([data-mode=dark]) .poster .card .slip { background: #fff; }
   @keyframes fade-in { from { opacity: 0; } }
 }
 .inbox-head { margin-bottom: .6rem; }
+
+/* A time or a count you can tap, set like the text around it. */
+.when-btn { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-size: .85rem; color: var(--soft); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; min-height: 32px; }
+h2 .when .when-btn { font-size: inherit; }
+.stats .stat-link button { display: flex; flex-direction: column-reverse; align-items: center; background: none; border: 0; border-radius: 8px; padding: 0 .5rem; margin: 0 -.5rem; font: inherit; color: inherit; cursor: pointer; }
+.stats .stat-link button:hover, .stats .stat-link button:focus-visible { background: rgba(0,0,0,.08); }

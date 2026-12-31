@@ -60,10 +60,13 @@ fun ago(at: Long): String {
         s < 60 -> t("دلوقتي", "now")
         s < 3600 -> (s / 60).let { t("من ${num(it)} دقيقة", if (it == 1L) "1 minute ago" else "$it minutes ago") }
         s < 86400 -> (s / 3600).let { t(if (it == 1L) "من ساعة" else "من ${num(it)} ساعة", if (it == 1L) "1 hour ago" else "$it hours ago") }
-        s < 7 * 86400 -> (s / 86400).let { t(if (it == 1L) "امبارح" else "من ${num(it)} أيام", if (it == 1L) "yesterday" else "$it days ago") }
+        s < 7 * 86400 -> (s / 86400).let { t(if (it == 1L) "من يوم" else "من ${num(it)} أيام", if (it == 1L) "1 day ago" else "$it days ago") }
         else -> SimpleDateFormat("d MMMM", Lang.locale).format(Date(at * 1000))
     }
 }
+
+/** The day and the time, for when "3 days ago" isn't enough. */
+fun exact(at: Long): String = SimpleDateFormat("EEEE d MMMM yyyy، h:mm a", Lang.locale).format(Date(at * 1000))
 
 /** Username limits from the server's settings, so staff can change them. */
 object Handles {

@@ -141,7 +141,7 @@ fun answerLink(id: Long) = "https://${BuildConfig.API_HOST}/a/$id"
 
 /** Share, copy, open, report; for your own answers pin and take off your page. */
 @Composable
-fun AnswerMenu(a: Answer, mine: Boolean, pinned: Boolean, onOpen: ((Long) -> Unit)?, onPin: (() -> Unit)?, onGone: (() -> Unit)?, onClose: () -> Unit) {
+fun AnswerMenu(a: Answer, mine: Boolean, pinned: Boolean, onOpen: ((Long) -> Unit)?, onPin: (() -> Unit)?, onGone: (() -> Unit)?, onClose: () -> Unit, onPass: (() -> Unit)? = null) {
     val l = look
     val context = LocalContext.current
     val clip = LocalClipboardManager.current
@@ -187,7 +187,12 @@ fun AnswerMenu(a: Answer, mine: Boolean, pinned: Boolean, onOpen: ((Long) -> Uni
                     }
                     if (Api.opened("boosts")) Choice(t("روّج الرد في استكشف", "Promote in Explore")) { step = "boost" }
                     Choice(t("شيله من صفحتك", "Take off your page"), red = true) { step = "hide" }
-                } else Choice(t("بلّغ عن الرد", "Report this answer"), red = true) { step = "report" }
+                } else {
+                    if (onPass != null && Api.on("notInterested")) Choice(t("مش مهتم", "Not interested")) {
+                        scope.launch { busy = true; error = ""; try { Api.pass(a.id); android.widget.Toast.makeText(context, t("مش هنعرضه عليك تاني", "You won’t see it again"), android.widget.Toast.LENGTH_SHORT).show(); onClose(); onPass() } catch (e: Fail) { error = why(e) } finally { busy = false } }
+                    }
+                    Choice(t("بلّغ عن الرد", "Report this answer"), red = true) { step = "report" }
+                }
                 HorizontalDivider(color = l.rule, thickness = 1.dp)
             }
         }
