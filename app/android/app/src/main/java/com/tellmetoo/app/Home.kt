@@ -32,7 +32,7 @@ import org.json.JSONObject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit, onFollowing: () -> Unit, onOpen: (String) -> Unit) {
+fun Home(me: Me, setMe: (Me) -> Unit, onOut: () -> Unit, onBell: () -> Unit, onOpen: (String) -> Unit) {
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -47,7 +47,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
     var note by remember { mutableStateOf("") }
     var from by remember { mutableStateOf("") }
     var old by remember { mutableStateOf(false) }
-    var asking by remember { mutableStateOf(false) }
+    var filters by remember { mutableStateOf(false) }
     var bell by remember { mutableStateOf(!Checker.on && !Api.store.getBoolean("bellAsked", false)) }
 
     suspend fun load(more: Boolean = false) {
@@ -78,11 +78,12 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
     }
     fun bellOn() { if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else { Checker.set(context, true); bell = false } }
 
+    // Nobody has written yet: the empty list itself carries the share buttons, so the strip above doesn't repeat them.
+    val fresh = page?.items?.isEmpty() == true && box == "inbox" && state != "done" && me.answers == 0
     Box(Modifier.fillMaxSize()) {
         PullToRefreshBox(refreshing, { scope.launch { refreshing = true; load(); refreshing = false } }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-                item { MyLink(me, setMe, onSettings, onEdit = { editing = true }, onNote = { note = it }, onFollowing = onFollowing, onAsk = { asking = true }) }
-                item { StreakMend(me, setMe) }
+                item { MyLink(me, share = !fresh, onEdit = { editing = true }, onNote = { note = it }, onBell = onBell) }
                 item { BirthdayCard(me) }
                 item {
                     Column(Modifier.padding(horizontal = 22.dp).padding(top = 22.dp)) {
@@ -90,7 +91,6 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                             Text(t("تحب نبّهك لما توصل رسالة؟ ", "Want to know when a message arrives? "), modifier = Modifier.weight(1f, fill = false))
                             Btn(t("شغّل الإشعارات", "Turn on notifications"), { bellOn() }, small = true)
                         }
-                        Text(t("رسايلك", "Your messages"), style = big.copy(fontSize = 30.sp))
                         // Waiting, answered, starred, filtered: one row of chips that scrolls on a narrow phone.
                         Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val counts = mapOf("open" to (page?.waiting ?: 0), "starred" to (page?.starred ?: 0), "filtered" to (page?.filtered ?: 0))
@@ -102,7 +102,14 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                                         .border(2.dp, if (on) l.btn else l.edge, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).clickable(role = Role.Tab) { if (k == "open" || k == "done") { state = k; box = "inbox" } else box = k }.padding(horizontal = 14.dp, vertical = 6.dp))
                             }
                         }
-                        if (box == "inbox") FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (box == "inbox") Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            // The folded button says what is chosen, so a short list never looks like missing messages.
+                            val chosen = listOfNotNull(when (from) { "anon" -> t("المجهول", "Anonymous"); "named" -> t("بأسماء", "Named"); else -> null }, if (old) t("الأقدم الأول", "Oldest first") else null)
+                            Btn(if (chosen.isEmpty()) t("فلتر وترتيب", "Filter and sort") else chosen.joinToString(t("، ", ", ")), { filters = !filters }, small = true, line = chosen.isEmpty(), icon = SORT)
+                            Spacer(Modifier.weight(1f))
+                            if (Api.on("sentBox")) Btn(t("الردود اللي جاتلك", "Replies to you"), { Links.sent = true }, small = true, line = true)
+                        }
+                        if (box == "inbox" && filters) FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             for ((k, label) in listOf("" to t("الكل", "Everyone"), "anon" to t("المجهول", "Anonymous"), "named" to t("بأسماء", "Named"))) {
                                 val on = from == k
                                 Text(label, style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = if (on) Color.Black else l.ink,
@@ -121,7 +128,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                             else if (box == "inbox") t("لسه مفيش رسايل. حط اللينك في الستوري أو البايو، وأول رسالة هتظهر هنا.", "No messages yet. Put your link in your story or bio, and the first one will show up here.")
                             else if (box == "starred") t("حط نجمة على الرسايل اللي عايز ترجعلها، هتلاقيها هنا.", "Star the messages you want to come back to and they’ll be here.")
                             else t("مفيش حاجة هنا.", "Nothing here."), modifier = Modifier.padding(vertical = 20.dp))
-                        if (page != null && page!!.items.isEmpty() && box == "inbox" && state != "done" && me.answers == 0) Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (fresh) Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Btn(t("شاركه في الستوري", "Share to your story"), { scope.launch { shareStory(context, drawStory(context, me.theme, me.ask, url = me.link), "https://${me.link}") } }, icon = STORY)
                             Btn(t("ابعت اللينك", "Send the link"), { shareText(context, "https://${me.link}") }, line = true)
                         }
@@ -153,7 +160,7 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                 }
                 // Messages come first; the things that invite more of them follow.
                 item { PromptLinks(me) }
-                item { QuestionsRow(setMe, onAnswered = { m -> note = if (m.public) t("اتنشر على صفحتك", "Published on your page") else t("اتحفظ", "Saved"); scope.launch { load() } }) }
+                if (!Api.on("follows")) item { QuestionsRow(me, setMe, onAnswered = { m -> note = if (m.public) t("اتنشر على صفحتك", "Published on your page") else t("اتحفظ", "Saved"); scope.launch { load() } }) }
                 item { Spacer(Modifier.height(40.dp)) }
             }
         }
@@ -166,54 +173,33 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
             if (x == null || x.filtered != m.filtered || (box == "starred" && !x.star)) { open = null; scope.launch { load() } }
         })
     }
-    if (asking) AskSelfSheet(onClose = { asking = false }, onDone = { m -> asking = false; scope.launch { load() }; open = m.id; page = page?.let { p -> p.copy(items = listOf(m) + p.items) } })
     if (editing) QuestionSheet(me, onClose = { editing = false }, onSave = { setMe(it); editing = false })
 }
 
+/** A short strip for your link, so what arrived starts high on the screen. */
 @Composable
-private fun MyLink(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onEdit: () -> Unit, onNote: (String) -> Unit, onFollowing: () -> Unit, onAsk: () -> Unit) {
+private fun MyLink(me: Me, share: Boolean, onEdit: () -> Unit, onNote: (String) -> Unit, onBell: () -> Unit) {
     val l = look
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Ink(l.posterText) {
-        Column(Modifier.fillMaxWidth().background(l.poster).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 10.dp, bottom = 24.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Logo(28.dp, l.posterText, if (l.dark) l.c else Color.White)
-                Btn(t("الإعدادات", "Settings"), onSettings, small = true, line = true)
+        Column(Modifier.fillMaxWidth().background(l.poster).statusBarsPadding().padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 16.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(t("رسايلي", "Messages"), style = big.copy(fontSize = 34.sp, lineHeight = 40.sp), color = l.posterInk, modifier = Modifier.weight(1f))
+                Bell(me.activity, l.posterText, onBell); Spacer(Modifier.width(8.dp)); Logo(22.dp, l.posterText, if (l.dark) l.c else Color.White)
             }
-            Row(Modifier.padding(top = 20.dp).clickable(role = Role.Button, onClick = onSettings), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Face(me.who, 56.dp)
-                Who(me.who)
-                if (me.plus) PlusPill()
-            }
-            Text(me.ask, style = big, color = l.posterInk, modifier = Modifier.padding(top = 14.dp))
-            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(me.ask, style = strong, modifier = Modifier.weight(1f))
                 Btn(t("غيّر السؤال", "Change the question"), onEdit, small = true, line = true, icon = PEN)
-                StreakChip(me)
             }
-            Text("\u2066${me.link}\u2069", style = strong, modifier = Modifier.padding(top = 4.dp))
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(when (me.followers) { 0 -> t("لسه محدش بيتابعك", "No followers yet"); 1 -> t("شخص واحد بيتابعك", "1 follower"); else -> t("${num(me.followers.toLong())} بيتابعوك", "${num(me.followers.toLong())} followers") }, modifier = Modifier.weight(1f, fill = false))
-                Btn(t("اللي بتتابعهم", "People you follow"), onFollowing, small = true, line = true)
-            }
-            val set = Api.config?.optJSONObject("question")
-            val daily = if (set != null) t(set.optString("ar").ifEmpty { set.optString("en") }, set.optString("en").ifEmpty { set.optString("ar") }) else ""
-            if (set != null && daily.isNotEmpty() && me.prompt != daily) Column(Modifier.padding(top = 14.dp).fillMaxWidth().border(2.dp, if (l.dark) l.edge else l.posterText, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(t("سؤال النهارده من TellMeToo", "Today’s question from TellMeToo"), style = fine)
-                Text(daily, style = strong)
-                Btn(t("خليه سؤالي", "Use it"), { scope.launch { try { setMe(Api.update("prompt" to daily)); onNote(t("بقى سؤالك", "It’s your question now")) } catch (e: Fail) { onNote(why(e)) } } }, small = true, modifier = Modifier.padding(top = 6.dp))
-            }
+            Text("\u2066${me.link}\u2069", style = strong, modifier = Modifier.padding(top = 2.dp))
             if (me.paused) Text(t("الاستقبال متوقف. شغّله من الإعدادات.", "You’ve paused messages. Turn them back on in settings."), style = strong, modifier = Modifier.padding(top = 6.dp))
-            Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (share) Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Btn(t("صورة للستوري", "Picture for your story"), icon = STORY, onClick = {
                     onNote(t("بنجهّز الصورة…", "Making the picture…"))
                     scope.launch { shareStory(context, drawStory(context, me.theme, me.ask, url = me.link), "https://${me.link}") }
                 })
                 Btn(t("شارك اللينك", "Share link"), { shareText(context, "${me.ask}\nhttps://${me.link}") }, line = true)
-            }
-            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (Api.on("selfAsk")) Btn(t("اسأل نفسك", "Ask yourself"), onAsk, small = true, line = true, icon = ASK)
-                if (Api.on("sentBox")) Btn(t("الردود اللي جاتلك", "Replies to you"), { Links.sent = true }, small = true, line = true)
             }
         }
     }
@@ -375,6 +361,14 @@ private fun QuestionSheet(me: Me, onClose: () -> Unit, onSave: (Me) -> Unit) {
     Sheet(onClose) {
         Text(t("السؤال اللي الناس هتشوفه", "The question people will see"), style = big.copy(fontSize = 28.sp), modifier = Modifier.padding(bottom = 12.dp))
         Field(text, { text = it.replace("\n", " ").take(100) }, lines = 2)
+        // Today's question from the team, one tap to use it.
+        val set = Api.config?.optJSONObject("question")
+        val daily = if (set != null) t(set.optString("ar").ifEmpty { set.optString("en") }, set.optString("en").ifEmpty { set.optString("ar") }) else ""
+        if (daily.isNotEmpty() && text != daily) Column(Modifier.padding(top = 14.dp).fillMaxWidth().border(2.dp, l.edge, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(t("سؤال النهارده من TellMeToo", "Today’s question from TellMeToo"), style = fine)
+            Text(daily, style = strong)
+            Btn(t("خليه سؤالي", "Use it"), { text = daily.take(100) }, small = true, modifier = Modifier.padding(top = 6.dp))
+        }
         if (Api.on("cards")) Text(t("أو اختار كارت جاهز", "Or pick a ready card"), style = strong, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
         if (Api.on("cards")) GAMES.filter { allowed == null || it.theme in allowed }.chunked(2).forEach { pair ->
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

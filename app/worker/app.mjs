@@ -24,6 +24,7 @@ import { upload, claim, drop, dropAll, dropUnused, serve, picUrl } from './pics.
 import { uploadVoice, claimVoice, dropVoices, dropAllVoices, dropUnusedVoices, serveVoice, voiceUrl } from './voices.mjs';
 import { bannedPhone, cleanup, forget, messageTotals, openSession, sawMessage, sawOwner, sawVisit } from './insight.mjs';
 import { about, ban, manyReports, pauseNetwork, stopped, strike, trace } from './sender.mjs';
+const NAMED_SINCE = 1798734000;   // 31 Dec 2026: likes made before this were given without a name
 
 const MINUTE = 60, HOUR = 3600, DAY = 86400;
 const SESSION_TTL = 60 * DAY, PAGE = 20;
@@ -148,17 +149,17 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         + (SELECT count(*) FROM (SELECT 1 FROM follows WHERE followee=?1 AND created>?2 LIMIT 99))
         + (SELECT count(*) FROM (SELECT 1 FROM messages WHERE uid=?1 AND box='inbox' AND sender<>'self' AND created>?2 AND ?3 LIMIT 99)) AS n`, u.id, seen, this.linesMessages() ? 1 : 0).first('n');
     }
-    // What a notification has to say: the newest unread message, and likes and follows told apart. Never who liked or followed.
+    // What a notification has to say: the newest unread message, and likes and follows told apart. Never who followed.
     async news(u) {
       const seen = Math.max(u.activity_seen || 0, now() - 30 * DAY);
       const [msg, likes, follows] = await this.env.DB.batch([
         this.q("SELECT m.id,w.name FROM messages m LEFT JOIN users w ON w.id=m.from_uid AND w.status='active' WHERE m.uid=? AND m.box='inbox' AND m.read=0 AND m.sender<>'self' ORDER BY m.id DESC LIMIT 1", u.id),
         this.q('SELECT count(*) OVER () AS n,m.id,l.created AS at FROM likes l JOIN messages m ON m.id=l.mid AND m.uid=?1 AND m.reply_public=1 WHERE l.created>?2 AND l.uid<>?1 ORDER BY l.created DESC LIMIT 1', u.id, seen),
         this.q('SELECT count(*) AS n,max(created) AS at FROM follows WHERE followee=? AND created>?', u.id, seen)]);
-      const m = msg.results[0], l = likes.results[0];
-      return { newest: m ? { id: m.id, from: m.name || undefined } : undefined, newLikes: l?.n || 0, likedAnswer: l?.id, likedAt: l?.at, newFollows: follows.results[0].n, followedAt: follows.results[0].at || undefined };
+      const m = msg.results[0], l = likes.results[0], by = l ? (await this.likedBy([l.id], seen)).get(l.id)?.[0] : undefined;
+      return { newest: m ? { id: m.id, from: m.name || undefined } : undefined, newLikes: l?.n || 0, likedAnswer: l?.id, likedAt: l?.at, likedBy: by?.name, newFollows: follows.results[0].n, followedAt: follows.results[0].at || undefined };
     }
-    // Activity: who liked what is kept private like followers are, so each line is a count.
+    // Activity: likes name who (when staff leave that on), followers stay a count.
     async activity(u) {
       const since = now() - 30 * DAY, seen = u.activity_seen || 0;
       const [likes, follows, msgs] = await this.env.DB.batch([
@@ -167,8 +168,9 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         this.q('SELECT created/86400 AS d,count(*) AS n,max(created) AS at FROM follows WHERE followee=? AND created>? GROUP BY d ORDER BY d DESC LIMIT 30', u.id, since),
         // New messages, one line a day: a count only, so the sender stays as hidden here as in the inbox.
         this.q("SELECT created/86400 AS d,count(*) AS n,max(created) AS at FROM messages WHERE uid=? AND box='inbox' AND sender<>'self' AND created>? GROUP BY d ORDER BY d DESC LIMIT 30", u.id, since)]);
+      const by = await this.likedBy(likes.results.map(m => m.id), since);
       const items = [
-        ...await Promise.all(likes.results.map(async m => ({ kind: 'like', id: m.id, n: m.n, at: m.at, text: await this.keys.open(m.body, 'msg:' + m.uid), pic: picUrl(m.pic), new: m.at > seen || undefined }))),
+        ...await Promise.all(likes.results.map(async m => ({ kind: 'like', id: m.id, n: m.n, at: m.at, who: by.get(m.id)?.slice(0, 2), text: await this.keys.open(m.body, 'msg:' + m.uid), pic: picUrl(m.pic), new: m.at > seen || undefined }))),
         ...follows.results.map(f => ({ kind: 'follow', n: f.n, at: f.at, new: f.at > seen || undefined })),
         ...(this.linesMessages() ? msgs.results : []).map(f => ({ kind: 'message', n: f.n, at: f.at, new: f.at > seen || undefined })),
       ].sort((a, b) => b.at - a.at);
@@ -369,6 +371,20 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const items = await this.answers([...promo, ...rows.filter(r => !promo.some(x => x.id === r.id))], v);
       for (const a of items) if (promo.some(x => x.id === a.id)) a.promoted = true;
       return { items, next, people: first ? await this.popular(v) : undefined };
+    }
+    // Who liked, for the answer's owner only. Likes from before names were shown stay a number.
+    async likedBy(ids, after = 0) {
+      const by = new Map(); if (!ids.length || (await settings(this.env)).likers === false) return by;
+      const { results } = await this.q(`SELECT l.mid,w.handle,w.name,w.avatar,w.verified,w.plus_until FROM likes l JOIN messages m ON m.id=l.mid JOIN users w ON w.id=l.uid AND w.status='active'
+        WHERE l.mid IN (${ids.map(() => '?').join(',')}) AND l.uid<>m.uid AND l.created>? ORDER BY l.created DESC LIMIT 500`, ...ids, Math.max(after, NAMED_SINCE)).all();
+      for (const r of results) by.set(r.mid, [...by.get(r.mid) || [], { handle: r.handle, name: r.name, ...marks(r) }]);
+      return by;
+    }
+    async likers(u, id) {
+      await this.feature('likers');
+      const m = await this.q('SELECT id,likes FROM messages WHERE id=? AND uid=? AND reply_public=1', Number(id), u.id).first(); need(m, 404, 'no_message');
+      const items = (await this.likedBy([m.id])).get(m.id) || [];
+      return { items, others: Math.max(0, (m.likes || 0) - items.length) };
     }
     // "Not interested", from Explore. Only the person who said it ever sees the effect.
     async pass(u, id) {
@@ -623,8 +639,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, handleDays, ads, adBanner, adRewarded, plusSale, replyPush, sentBox, likesSort, notInterested, appPrompt, appUrl, senderNote, reactionSet } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, reactionSet: reactionSet.map(k => [k, REACTION_CATALOG[k]]), polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, replyPush, sentBox, likesSort, notInterested, appPrompt, appUrl, senderNote, handle: { min: handleMin, max: handleMax, dots: false, days: handleDays } };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, handleDays, ads, adBanner, adRewarded, plusSale, replyPush, sentBox, likesSort, notInterested, likers, appPrompt, appUrl, senderNote, reactionSet } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, reactionSet: reactionSet.map(k => [k, REACTION_CATALOG[k]]), polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, replyPush, sentBox, likesSort, notInterested, likers, appPrompt, appUrl, senderNote, handle: { min: handleMin, max: handleMax, dots: false, days: handleDays } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -676,6 +692,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if ((x = p.match(/^\/follow\/([\w.]+)$/)) && (m === 'POST' || m === 'DELETE')) return this.follow(u, x[1], m === 'POST');
       if (m === 'GET' && p === '/following') return this.followingList(u);
       if (m === 'POST' && (x = p.match(/^\/answers\/(\d+)\/pass$/))) return this.pass(u, x[1]);
+      if (m === 'GET' && (x = p.match(/^\/answers\/(\d+)\/likes$/))) return this.likers(u, x[1]);
       if ((x = p.match(/^\/answers\/(\d+)\/like$/)) && (m === 'POST' || m === 'DELETE')) return this.like(u, x[1], m === 'POST');
       if (m === 'POST' && (x = p.match(/^\/answers\/(\d+)\/react$/))) return extras.react(this, u, Number(x[1]), b.kind ?? null, need);
       if (m === 'GET' && p === '/week') return extras.weekly(this, u, async row => (await this.answers([row], u, false))[0]);

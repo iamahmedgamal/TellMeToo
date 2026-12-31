@@ -34,7 +34,7 @@ const DEFAULTS = { signups: true, sending: true, pictures: true, notice: null, q
   alertSupport: true, alertReports: true, alertTo: [],
   // Google Play's closed test: when it started (null until staff set it), how many testers and days it asks for.
   testStart: null, testGoal: 12, testDays: 14,
-  sentBox: true, likesSort: true, notInterested: true, replyPush: true, appPrompt: false, appUrl: 'https://play.google.com/store/apps/details?id=com.tellmetoo.app', senderNote: null,
+  sentBox: true, likesSort: true, notInterested: true, likers: true, replyPush: true, appPrompt: false, appUrl: 'https://play.google.com/store/apps/details?id=com.tellmetoo.app', senderNote: null,
   // Only the Android app has these.
   widget: true, appLock: true, ratePrompt: true,
   // An ad can bring back a missed day only once the app has ads, so that starts closed.
@@ -198,7 +198,7 @@ async function bans(api) {
 
 async function saveSettings(api, b, { need, line }) {
   const put = {};
-  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls', 'support', 'crashes', 'gifts', 'boosts', 'photoCheck', 'randomAsk', 'promptLinks', 'storyTemplates', 'birthdays', 'undo', 'hiddenWords', 'selfAsk', 'cards', 'weekly', 'instagram', 'widget', 'appLock', 'ratePrompt', 'ads', 'plusSale', 'sentBox', 'likesSort', 'notInterested', 'replyPush', 'alertSupport', 'alertReports', 'appPrompt', 'filterLinks', 'filterNumbers']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
+  for (const k of ['signups', 'sending', 'pictures', 'explore', 'likes', 'follows', 'daily', 'streak', 'streakAds', 'voice', 'holdFlagged', 'badges', 'visitors', 'reactions', 'invites', 'polls', 'support', 'crashes', 'gifts', 'boosts', 'photoCheck', 'randomAsk', 'promptLinks', 'storyTemplates', 'birthdays', 'undo', 'hiddenWords', 'selfAsk', 'cards', 'weekly', 'instagram', 'widget', 'appLock', 'ratePrompt', 'ads', 'plusSale', 'sentBox', 'likesSort', 'notInterested', 'likers', 'replyPush', 'alertSupport', 'alertReports', 'appPrompt', 'filterLinks', 'filterNumbers']) if (k in b) { need(typeof b[k] === 'boolean', 400, 'bad_value'); put[k] = b[k]; }
   for (const [k, low, high] of [['minAndroid', 0, 1e6], ['testGoal', 1, 100], ['testDays', 1, 60], ['maxMessage', 50, 500], ['voiceSeconds', 5, 60], ['undoSeconds', 3, 15], ['autoStrikes', 2, 50], ['autoReporters', 2, 50], ['sendsPerDay', 5, 500], ['sendsPerHour', 1, 200], ['mailPerDay', 1, 450], ['streakMaxDays', 0, 7], ['plusFreezes', 0, 10], ['inviteFreezes', 0, 5], ['invitePlusDays', 0, 30], ['handleMin', 3, 10], ['handleMax', 12, 24], ['handleDays', 0, 365]]) if (k in b) { need(Number.isInteger(b[k]) && b[k] >= low && b[k] <= high, 400, 'bad_number'); put[k] = b[k]; }
   for (const k of ['adBanner', 'adRewarded']) if (k in b) { need(typeof b[k] === 'string' && /^ca-app-pub-\d{16}\/\d{10}$/.test(b[k]), 400, 'bad_value'); put[k] = b[k]; }
   if ('reactionSet' in b) { need(Array.isArray(b.reactionSet) && b.reactionSet.length >= 1 && b.reactionSet.length <= 6 && b.reactionSet.every(k => Object.hasOwn(REACTION_CATALOG, k)), 400, 'bad_value'); put.reactionSet = [...new Set(b.reactionSet)]; }

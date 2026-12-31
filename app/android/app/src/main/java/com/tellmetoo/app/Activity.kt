@@ -202,7 +202,7 @@ fun AnswerMenu(a: Answer, mine: Boolean, pinned: Boolean, onOpen: ((Long) -> Uni
 // --- Activity: what happened around your answers. Counts only, like followers. ---
 
 @Composable
-fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onInbox: () -> Unit = {}, onProfile: () -> Unit = {}, onBack: () -> Unit) {
+fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onInbox: () -> Unit = {}, onProfile: () -> Unit = {}, onBack: () -> Unit, onOpen: (String) -> Unit = {}) {
     val l = look
     var list by remember { mutableStateOf<List<Happening>?>(null) }
     var error by remember { mutableStateOf("") }
@@ -228,17 +228,21 @@ fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onInbo
             if (error.isNotEmpty()) Column(Modifier.padding(horizontal = 22.dp)) { Err(error) }
             if (list == null && error.isEmpty()) Ghosts(2)
             if (list?.isEmpty() == true) Empty("activity", t("لسه مفيش جديد.", "Nothing new yet."),
-                t("لما توصلك رسالة، أو حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.", "New messages, likes on your answers and new followers show here. Nobody sees who liked or who follows."))
+                t("لما توصلك رسالة، أو حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش غيرك بيشوف النشاط ده، ومحدش بيعرف مين بيتابع.", "New messages, likes on your answers and new followers show here. Only you see this, and nobody sees who follows."))
         }
         items(list.orEmpty(), key = { it.kind + it.at + (it.id ?: 0) }) { h ->
             HorizontalDivider(color = l.rule, thickness = 1.dp)
             val line = if (h.kind == "message") (if (h.n == 1) t("وصلتك رسالة جديدة", "You got a new message") else t("وصلك ${num(h.n.toLong())} رسايل جديدة", "You got ${num(h.n.toLong())} new messages"))
                 else if (h.kind == "follow") (if (h.n == 1) t("حد جديد بدأ يتابعك", "Someone new followed you") else t("${num(h.n.toLong())} ناس جداد بدأوا يتابعوك", "${num(h.n.toLong())} new people followed you"))
+                else if (h.who.isNotEmpty()) (if (h.n == 1) t("لايك من ${h.who[0].name} على ردك", "${h.who[0].name} liked your answer") else t("لايك من ${h.who[0].name} و${num(h.n - 1L)} كمان على ردك", "${h.who[0].name} and ${h.n - 1} more liked your answer"))
                 else (if (h.n == 1) t("حد عمل لايك على ردك", "Someone liked your answer") else t("${num(h.n.toLong())} عملوا لايك على ردك", "${num(h.n.toLong())} people liked your answer"))
             Row(Modifier.fillMaxWidth().animateItem().background(if (h.new) Brush.horizontalGradient(listOf(l.c.copy(alpha = .28f), Color.Transparent)) else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent)))
                 .then(if (h.kind == "message") Modifier.clickable(role = Role.Button) { onInbox() } else if (h.kind == "follow") Modifier.clickable(role = Role.Button) { onProfile() } else if (h.id != null) Modifier.clickable(role = Role.Button) { onAnswer(h.id) } else Modifier).padding(horizontal = 22.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(40.dp).clip(PaperShape(14.dp)).background(when (h.kind) { "follow" -> l.c; "message" -> Yellow; else -> COLORS.getValue("pink") }).border(2.dp, Color.Black, PaperShape(14.dp)), contentAlignment = Alignment.Center) {
+                // A like with a name shows their picture, which opens their page; the rest of the line opens the answer.
+                val liker = if (h.kind == "like") h.who.firstOrNull() else null
+                if (liker != null) Box(Modifier.clickable(role = Role.Button) { onOpen(liker.handle) }) { Face(liker, 40.dp) }
+                else Box(Modifier.size(40.dp).clip(PaperShape(14.dp)).background(when (h.kind) { "follow" -> l.c; "message" -> Yellow; else -> COLORS.getValue("pink") }).border(2.dp, Color.Black, PaperShape(14.dp)), contentAlignment = Alignment.Center) {
                     if (h.kind == "message") Glyph(NOTE, 20.dp, Color.Black) else Glyph(if (h.kind == "follow") FOLLOWER else LOVE, 20.dp, Color.Black, filled = true)
                 }
                 Column(Modifier.weight(1f)) {
@@ -249,7 +253,7 @@ fun ActivityScreen(me: Me, setMe: (Me) -> Unit, onAnswer: (Long) -> Unit, onInbo
             }
         }
         item {
-            if (!list.isNullOrEmpty()) { HorizontalDivider(color = l.rule, thickness = 1.dp); Text(t("محدش غيرك بيشوف النشاط ده، ومحدش بيعرف مين عمل لايك.", "Only you see this, and nobody sees who liked."), style = fine, color = l.soft, modifier = Modifier.padding(22.dp)) }
+            if (!list.isNullOrEmpty()) { HorizontalDivider(color = l.rule, thickness = 1.dp); Text(t("محدش غيرك بيشوف النشاط ده.", "Only you see this."), style = fine, color = l.soft, modifier = Modifier.padding(22.dp)) }
             Spacer(Modifier.height(30.dp))
         }
     }

@@ -624,6 +624,24 @@ html:not([data-mode=dark]) .poster .card .slip { background: #fff; }
 }
 .inbox-head { margin-bottom: .6rem; }
 
+/* Messages: a short strip for your link, so what arrived starts high on the screen. */
+.mylink .social-top { margin: 0 0 .6rem; }
+.mylink .social-top .big { margin: 0; font-size: clamp(2rem, 8vw, 2.6rem); }
+.link-q { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
+.link-q p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.link-q .btn { flex: none; }
+.mylink .url { margin: .3rem 0 0; }
+.mylink .actions { margin-top: .8rem; }
+.mylink { padding-bottom: 1.1rem; }
+.top-end .bell { margin-top: 0; }
+.random-ask { justify-content: flex-start; margin: 0 0 1rem; }
+.filter-line { display: flex; margin: -.3rem 0 .8rem; }
+.filter-line + .filters { margin-top: -.2rem; }
+.qday-more { display: flex; gap: .6rem; flex-wrap: wrap; }
+.settings-list .row-link { min-height: 68px; gap: .9rem; }
+.settings-list .row-link > span:not(.face) { flex: 1; min-width: 0; }
+.settings-list small { display: block; font-weight: 400; }
+
 /* A time or a count you can tap, set like the text around it. */
 .when-btn { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-size: .85rem; color: var(--soft); cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; min-height: 32px; }
 h2 .when .when-btn { font-size: inherit; }
@@ -632,3 +650,7 @@ h2 .when .when-btn { font-size: inherit; }
 
 /* Text in the other script keeps its own direction but lines up with the rest of the screen. */
 [dir=auto]:not(input):not(textarea) { text-align: -webkit-match-parent; text-align: match-parent; }
+
+.like-group { display: inline-flex; align-items: center; }
+.like.like-who { min-width: 36px; justify-content: center; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.act-face { flex: none; line-height: 0; }
