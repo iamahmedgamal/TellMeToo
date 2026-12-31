@@ -82,10 +82,8 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
         PullToRefreshBox(refreshing, { scope.launch { refreshing = true; load(); refreshing = false } }, Modifier.fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
                 item { MyLink(me, setMe, onSettings, onEdit = { editing = true }, onNote = { note = it }, onFollowing = onFollowing, onAsk = { asking = true }) }
-                item { QuestionsRow(setMe, onAnswered = { m -> note = if (m.public) t("اتنشر على صفحتك", "Published on your page") else t("اتحفظ", "Saved"); scope.launch { load() } }) }
                 item { StreakMend(me, setMe) }
                 item { BirthdayCard(me) }
-                item { PromptLinks(me) }
                 item {
                     Column(Modifier.padding(horizontal = 22.dp).padding(top = 22.dp)) {
                         if (bell) Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -148,8 +146,11 @@ fun Home(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit,
                 item {
                     if (page?.items?.isNotEmpty() == true) HorizontalDivider(color = l.rule, thickness = 1.dp)
                     if (page?.next != null) Btn(t("رسايل أقدم", "Older messages"), { scope.launch { load(true) } }, line = true, wide = true, modifier = Modifier.padding(22.dp))
-                    Spacer(Modifier.height(40.dp))
                 }
+                // Messages come first; the things that invite more of them follow.
+                item { PromptLinks(me) }
+                item { QuestionsRow(setMe, onAnswered = { m -> note = if (m.public) t("اتنشر على صفحتك", "Published on your page") else t("اتحفظ", "Saved"); scope.launch { load() } }) }
+                item { Spacer(Modifier.height(40.dp)) }
             }
         }
         if (note.isNotEmpty()) Text(note, style = strong, color = l.btnInk, modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).background(l.btn).padding(horizontal = 18.dp, vertical = 10.dp))
