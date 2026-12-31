@@ -1,4 +1,5 @@
 import { BUILTIN } from './filter.mjs';
+import { RESERVED } from './reserved.mjs';
 import { cancel, groups, inside, send, sent, takeBack } from './notices.mjs';
 import * as held from './held.mjs';
 import * as support from './support.mjs';
@@ -276,7 +277,7 @@ export async function desk(api, m, p, kit) {
     if (p === '/desk/testing') return testing(api);
     if (p === '/desk/coins') return shop.overview(api);
     if (p === '/desk/coins/moves') return shop.more(api);
-    if (p === '/desk/settings') return { ...await settings(api.env, true), reactionCatalog: REACTION_CATALOG, builtinWords: BUILTIN };
+    if (p === '/desk/settings') return { ...await settings(api.env, true), reactionCatalog: REACTION_CATALOG, builtinWords: BUILTIN, builtinNames: RESERVED };
     if (p === '/desk/daily') return daily(api, need);
     if (p === '/desk/log') {
       const f = api.url.searchParams, uid = f.get('uid'), staff = f.get('staff'), action = f.get('action');
@@ -333,6 +334,6 @@ export async function desk(api, m, p, kit) {
     const gone = await api.q("DELETE FROM bans WHERE key=? AND kind<>'account'", x[1]).run(); need(gone.meta.changes, 404, 'not_found');
     await log(api, 'sender_unban').run(); return { ok: true };
   }
-  if (m === 'PATCH' && p === '/desk/settings') return { ...await saveSettings(api, await api.body(), kit), reactionCatalog: REACTION_CATALOG, builtinWords: BUILTIN };
+  if (m === 'PATCH' && p === '/desk/settings') return { ...await saveSettings(api, await api.body(), kit), reactionCatalog: REACTION_CATALOG, builtinWords: BUILTIN, builtinNames: RESERVED };
   need(false, 404, 'not_found');
 }
