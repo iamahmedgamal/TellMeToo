@@ -37,9 +37,9 @@ const Y = '#FFC815', P = '#FF9EC4', B = '#7DB1FF', G = '#2DC07F', R = '#FF6B4A',
 
 const panels = [
   [Y, head('اعرف اللي في<br>بال الناس', 'رسايل بتوصلك من غير اسم، وإنت تقرر ترد ولا لأ') +
-    phone('2-inbox', { x: 190, y: 560 }) +
-    note('ضحكتك هي اللي بتفرق في يومي', { x: 46, y: 1600, w: 640, tilt: -4, who: 'رسالة من مجهول' }) +
-    note('إنت أحن واحد لما حد يقع', { x: 450, y: 1750, w: 580, tilt: 3, paper: K, fold: W, who: '<span style="color:#fff">رسالة من مجهول</span>' }).replace('text-align:right', '').replace('class="note" style="', 'class="note" style="color:#fff;')],
+    phone('2-inbox', { x: 190, y: 560, cut: 690 }) +
+    note('ضحكتك هي اللي بتفرق في يومي', { x: 46, y: 1520, w: 640, tilt: -4, who: 'رسالة من مجهول' }) +
+    note('إنت أحن واحد لما حد يقع', { x: 450, y: 1720, w: 580, tilt: 3, paper: K, fold: W, who: '<span style="color:#fff">رسالة من مجهول</span>' }).replace('text-align:right', '').replace('class="note" style="', 'class="note" style="color:#fff;')],
   [K, head('ابعت من<br>غير اسمك', 'ومن غير ما تعمل حساب', { ink: Y }) +
     phone('2e-ask', { x: 140, y: 560, cut: 760 }) +
     note('اسمك مش هيظهر', { x: 60, y: 1745, w: 470, tilt: -5, paper: Y, fold: W })],
