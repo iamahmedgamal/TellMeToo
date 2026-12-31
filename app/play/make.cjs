@@ -37,24 +37,24 @@ const Y = '#FFC815', P = '#FF9EC4', B = '#7DB1FF', G = '#2DC07F', R = '#FF6B4A',
 
 const panels = [
   [Y, head('اعرف اللي في<br>بال الناس', 'رسايل بتوصلك من غير اسم، وإنت تقرر ترد ولا لأ') +
-    phone('2-inbox', { x: 190, y: 560, cut: 1010 }) +
-    note('ضحكتك هي اللي بتفرق في يومي', { x: 46, y: 1480, w: 640, tilt: -4, who: 'رسالة من مجهول' }) +
-    note('إنت أحن واحد لما حد يقع', { x: 450, y: 1700, w: 580, tilt: 3, paper: K, fold: W, who: '<span style="color:#fff">رسالة من مجهول</span>' }).replace('text-align:right', '').replace('class="note" style="', 'class="note" style="color:#fff;')],
+    phone('2-inbox', { x: 190, y: 560 }) +
+    note('ضحكتك هي اللي بتفرق في يومي', { x: 46, y: 1600, w: 640, tilt: -4, who: 'رسالة من مجهول' }) +
+    note('إنت أحن واحد لما حد يقع', { x: 450, y: 1750, w: 580, tilt: 3, paper: K, fold: W, who: '<span style="color:#fff">رسالة من مجهول</span>' }).replace('text-align:right', '').replace('class="note" style="', 'class="note" style="color:#fff;')],
   [K, head('ابعت من<br>غير اسمك', 'ومن غير ما تعمل حساب', { ink: Y }) +
     phone('2e-ask', { x: 140, y: 560, cut: 760 }) +
     note('اسمك مش هيظهر', { x: 60, y: 1745, w: 470, tilt: -5, paper: Y, fold: W })],
   [P, head('رد بالطريقة<br>اللي تعجبك', 'رد خاص، أو انشره على صفحتك، ومعاه صورة') +
-    phone('3-message', { x: 140, y: 645 })],
+    phone('3-message', { x: 140, y: 645, cut: 700 })],
   [B, head('لينكك في<br>الستوري', 'صورة جاهزة بلينك صفحتك في ضغطة') +
     ['8b-story-blue', '8-story'].map((n, i) => `<img src="${img(n).src}" style="position:absolute;width:590px;top:${i ? 640 : 590}px;left:${i ? 90 : 420}px;transform:rotate(${i ? -6 : 7}deg);border:14px solid #000;border-radius:40px;box-shadow:-26px 30px 0 rgba(0,0,0,.2)">`).join('')],
   [G, head('مش عارف<br>تسأل إيه؟', 'أسئلة وكروت جاهزة تخلّي الناس تكتب') +
     phone('2i-games', { x: 140, y: 560 })],
   [R, head('تابع أصحابك', 'شوف ردودهم، واعمل لايك، وشارك', { subTop: 260 }) +
-    phone('2a-home', { x: 140, y: 430, h: 1700, cut: 1180 })],
+    phone('2b-explore', { x: 140, y: 430, h: 1700 })],
   [W, head('صفحة شبهك<br>بلينك واحد', 'صورتك ولونك ونبذة عنك') +
     `<div style="position:absolute;left:0;right:0;top:1100px;bottom:0;background:${Y}"></div>` + phone('2c-profile', { x: 140, y: 560 })],
   [Y, head('فاتح<br>أو غامق', 'زي ما عينك ترتاح') +
-    phone('2a-home', { x: 400, y: 640, w: 640, h: 1400, cut: 1180, tilt: 4 }) + phone('6b-profile-dark', { x: 40, y: 760, w: 640, h: 1400, tilt: -4, dark: true })],
+    phone('2a-home', { x: 400, y: 640, w: 640, h: 1400, tilt: 4 }) + phone('6b-profile-dark', { x: 40, y: 760, w: 640, h: 1400, tilt: -4, dark: true })],
 ];
 (async () => {
   fs.mkdirSync(out, { recursive: true });
