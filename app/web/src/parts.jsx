@@ -27,11 +27,11 @@ export function Face({ p, size = 56 }) {
   const [bad, setBad] = useState(null); if (bad && bad !== p.avatar) setBad(null);
   if (p.avatar && bad === p.avatar) p = { ...p, avatar: null };
   return <svg className={'face' + (p.plus ? ' plus' : '')} width={size} height={size} viewBox="0 0 100 100" role="img" aria-label={p.plus ? T(`صورة ${p.name}، مشترك Plus`, `${p.name}, Plus member`) : T(`صورة ${p.name}`, `${p.name}`)}>
-    <clipPath id={id}><path d={SHEET} /></clipPath>
-    {p.avatar ? <image href={p.avatar} x="14" y="12" width="72" height="76" preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id})`} onError={() => setBad(p.avatar)} />
-      : <><path d={SHEET} className="face-bg" /><text x="52" y="60" textAnchor="middle" dominantBaseline="middle" className="face-letter">{first}</text></>}
-    <path d={SHEET} className="face-edge" />
-    <path d={FOLD} className="face-fold" />
+    {/* A real photo is shown whole, in a circle. The folded note stands in only for people without one. */}
+    {p.avatar ? <><clipPath id={id}><circle cx="50" cy="50" r="46" /></clipPath>
+      <image href={p.avatar} x="4" y="4" width="92" height="92" preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id})`} onError={() => setBad(p.avatar)} />
+      <circle cx="50" cy="50" r="46" className="face-edge" /></>
+      : <><path d={SHEET} className="face-bg" /><text x="52" y="60" textAnchor="middle" dominantBaseline="middle" className="face-letter">{first}</text><path d={SHEET} className="face-edge" /><path d={FOLD} className="face-fold" /></>}
   </svg>;
 }
 // Given by staff by hand, so a famous name on TellMeToo is really them.

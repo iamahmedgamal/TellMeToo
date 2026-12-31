@@ -662,3 +662,4 @@ h2 .when .when-btn { font-size: inherit; }
 [data-mode=dark] .page-tabs [aria-selected=true] { border-color: var(--c); }
 .page-tabs button:focus-visible { outline: 3px solid var(--ink); outline-offset: -3px; }
 .page-tabs + .polls { margin-top: 0; }
+.face.plus circle.face-edge { stroke: #E8A900; }

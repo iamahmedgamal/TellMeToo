@@ -69,7 +69,7 @@ export function SendPage({ handle }) {
     {(hasPolls || hasAnswers) && <section className="answers">
       {hasPolls && hasAnswers ? <PageTabs polls={onPolls} count={p.polls.length} onPick={setTab} /> : <h2>{hasPolls ? T('استطلاعات', 'Polls') : <>{T('ردود منشورة', 'Published replies')} {counts}</>}</h2>}
       {onPolls ? <Polls list={p.polls} onChange={l => setP(x => ({ ...x, polls: l }))} /> : <>
-      {hasPolls && <p>{counts}</p>}
+      {hasPolls && <p>{T('ردود منشورة', 'Published replies')} {counts}</p>}
       <SortChips p={p} value={sort} onPick={pick} />
       {p.pinned && <div className="cards"><Answer a={p.pinned} who={p} theme={p.theme} pinned mine={p.mine} onChange={x => setP(y => ({ ...y, pinned: x }))} /></div>}
       <div className="cards">{p.answers.map(a => <Answer key={a.id} a={a} who={p} theme={p.theme} mine={p.mine} onChange={x => setP(y => ({ ...y, answers: y.answers.map(z => z.id === x.id ? x : z) }))} />)}</div>

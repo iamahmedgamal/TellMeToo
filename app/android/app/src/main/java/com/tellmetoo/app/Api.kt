@@ -140,8 +140,12 @@ object Api {
     /** Tests point this at a local server. */
     var base = "https://${BuildConfig.API_HOST}"
 
+    // Google checks each build on phones in Firebase Test Lab; the server leaves those accounts out of the numbers.
+    private var testLab = false
+
     fun init(context: Context) {
         if (::prefs.isInitialized) return
+        testLab = android.provider.Settings.System.getString(context.contentResolver, "firebase.test.lab") == "true"
         prefs = context.applicationContext.getSharedPreferences("tellmetoo", Context.MODE_PRIVATE)
         if (prefs.contains("ar")) Lang.ar = prefs.getBoolean("ar", true)
     }
@@ -158,7 +162,7 @@ object Api {
             .header("Accept", "application/json")
             .header("X-App", "${BuildConfig.VERSION_CODE} ${BuildConfig.VERSION_NAME}")
             .header("X-Phone", PHONE)
-            .apply { token?.let { header("Authorization", "Bearer $it") }; if (acting && !own(method, path)) header("X-Act-As", "official"); device?.let { header("X-Device", it) }; extra.forEach { (k, v) -> header(k, v) }; if (background) header("X-Background", "1") }
+            .apply { token?.let { header("Authorization", "Bearer $it") }; if (acting && !own(method, path)) header("X-Act-As", "official"); device?.let { header("X-Device", it) }; extra.forEach { (k, v) -> header(k, v) }; if (background) header("X-Background", "1"); if (testLab) header("X-Test-Lab", "1") }
             .build()
         val res = try { http.newCall(req).execute() } catch (e: IOException) { throw Fail("offline") }
         res.use {
