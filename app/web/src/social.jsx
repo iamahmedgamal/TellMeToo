@@ -32,8 +32,8 @@ export function Nav({ path, me }) {
 }
 
 // --- answers, likes, people ---
-export function Like({ a, onChange }) {
-  const c = useConfig(), [busy, setBusy] = useState(false), [pop, setPop] = useState(0);
+export function Like({ a, onChange, mine }) {
+  const c = useConfig(), [busy, setBusy] = useState(false), [pop, setPop] = useState(0), [who, setWho] = useState(false), named = mine && on(c, 'likers');
   if (!on(c, 'likes')) return null;
   async function flip() {
     const want = !a.liked; onChange({ ...a, liked: want, likes: Math.max(0, a.likes + (want ? 1 : -1)) }); if (want) { setPop(p => p + 1); navigator.vibrate?.(12); }
@@ -41,8 +41,20 @@ export function Like({ a, onChange }) {
     try { const r = await api(want ? 'POST' : 'DELETE', `/answers/${a.id}/like`, {}); onChange({ ...a, liked: r.liked, likes: r.likes }); }
     catch (e) { onChange(a); if (e.code === 'sign_in') location.href = '/'; } finally { setBusy(false); }
   }
-  return <button className={'like' + (a.liked ? ' on' : '')} onClick={flip} disabled={busy} aria-pressed={!!a.liked} aria-label={a.liked ? T('شيل اللايك', 'Unlike') : T('لايك', 'Like')}>
-    <span key={pop} className={pop ? 'pop' : ''}><Glyph d="heart" filled={a.liked} size={22} /></span>{a.likes > 0 && <span>{n(a.likes)}</span>}</button>;
+  return <span className="like-group"><button className={'like' + (a.liked ? ' on' : '')} onClick={flip} disabled={busy} aria-pressed={!!a.liked} aria-label={a.liked ? T('شيل اللايك', 'Unlike') : T('لايك', 'Like')}>
+    <span key={pop} className={pop ? 'pop' : ''}><Glyph d="heart" filled={a.liked} size={22} /></span>{a.likes > 0 && !named && <span>{n(a.likes)}</span>}</button>
+    {named && a.likes > 0 && <button type="button" className="like like-who" onClick={() => setWho(true)} aria-label={T(`مين عمل لايك، ${a.likes}`, `Who liked, ${a.likes}`)}>{n(a.likes)}</button>}
+    {who && <Likers id={a.id} onClose={() => setWho(false)} />}</span>;
+}
+function Likers({ id, onClose }) {
+  const [data, setData] = useState(), [error, setError] = useState('');
+  useEffect(() => { api('GET', `/answers/${id}/likes`).then(setData, e => setError(why(e))); }, [id]);
+  return <Sheet title={T('اللي عملوا لايك', 'Who liked this')} onClose={onClose}>
+    {error && <Err>{error}</Err>}
+    {!data && !error && <Loading n={1} />}
+    {data && <ul className="found">{data.items.map(p => <li key={p.handle}><A to={'/' + p.handle} className="card-who"><Face p={p} size={40} /><span><Who p={p} /><span className="when"><bdi dir="ltr">@{p.handle}</bdi></span></span></A></li>)}</ul>}
+    {data?.others > 0 && <p className="fine">{T(`وكمان ${n(data.others)} من غير أسماء.`, `And ${data.others} more without names.`)}</p>}
+  </Sheet>;
 }
 
 // Placeholders in the shape of answers while they load, so the page never jumps.
@@ -60,7 +72,7 @@ export function Answer({ a, who, theme, onChange, mine, pinned, onPin, onGone, o
     {a.voice && <Voice src={a.voice} secs={a.secs} />}
     {a.pic && <button className="pic" onClick={() => setBig(true)} aria-label={T('كبّر الصورة', 'Open the picture')}><img src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} loading="lazy" /></button>}
     {big && <Viewer src={a.pic} alt={T(`صورة رد بيها ${p.name}`, `A picture ${p.name} replied with`)} onClose={() => setBig(false)} />}
-    <div className="card-foot"><Like a={a} onChange={onChange} /><Reactions a={a} onChange={onChange} /><When at={a.at} /><span className="grow" />
+    <div className="card-foot"><Like a={a} onChange={onChange} mine={mine} /><Reactions a={a} onChange={onChange} /><When at={a.at} /><span className="grow" />
       {mine && onPin && <button className={'icon' + (pinned ? ' on' : '')} aria-pressed={!!pinned} onClick={() => api(pinned ? 'DELETE' : 'POST', `/answers/${a.id}/pin`, {}).then(() => { onPin(pinned ? null : a); toast(pinned ? T('الرد مبقاش مثبّت', 'Unpinned') : T('اتثبّت في أول صفحتك', 'Pinned to the top of your page')); }, e => toast(why(e)))} aria-label={pinned ? T('شيل التثبيت', 'Unpin') : T('ثبّت الرد في أول صفحتك', 'Pin to the top of your page')}><Glyph d="pin" size={21} filled={!!pinned} /></button>}
       {c?.gifts && !mine && <button className="icon" onClick={() => setGift(true)} aria-label={T('ابعت هدية', 'Send a gift')}><span aria-hidden="true" className="gift-ico">🎁</span></button>}
       <button className="icon" onClick={() => storyOf(a, p, theme)} aria-label={T('صورة للستوري', 'Picture for your story')}><Glyph d="story" size={21} /></button>
@@ -268,20 +280,22 @@ export function Activity({ me, setMe }) {
     ? (i.n === 1 ? T('وصلتك رسالة جديدة', 'You got a new message') : T(`وصلك ${n(i.n)} رسايل جديدة`, `You got ${n(i.n)} new messages`))
     : i.kind === 'follow'
     ? (i.n === 1 ? T('حد جديد بدأ يتابعك', 'Someone new followed you') : T(`${n(i.n)} ناس جداد بدأوا يتابعوك`, `${n(i.n)} new people followed you`))
+    : i.who?.length ? (i.n === 1 ? T(`لايك من ${i.who[0].name} على ردك`, `${i.who[0].name} liked your answer`) : T(`لايك من ${i.who[0].name} و${n(i.n - 1)} كمان على ردك`, `${i.who[0].name} and ${i.n - 1} more liked your answer`))
     : (i.n === 1 ? T('حد عمل لايك على ردك', 'Someone liked your answer') : T(`${n(i.n)} عملوا لايك على ردك`, `${n(i.n)} people liked your answer`));
   return <Page title={T('النشاط', 'Activity')}>
     {error && <Err>{error}</Err>}
     {!list && !error && <Loading n={2} />}
     {news.length > 0 && <ul className="news">{news.slice(0, 5).map(x => <li key={x.id} className={x.seen ? '' : 'new'}><p className="when">{T('من فريق TellMeToo', 'From the TellMeToo team')} · {ago(x.at)}</p>
       {x.title && <p className="strong" dir="auto">{x.title}</p>}<p dir="auto">{x.text}</p>{x.link && <A to={x.link} className="btn small line" onClick={() => api('POST', '/notices/opened', { id: x.id }).catch(() => {})}>{T('افتح', 'Open')}</A>}</li>)}</ul>}
-    {list && !list.length && <div className="empty"><Art kind="activity" /><p className="strong">{T('لسه مفيش جديد.', 'Nothing new yet.')}</p><p className="fine">{T('لما توصلك رسالة، أو حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش بيعرف مين عمل لايك ولا مين بيتابع.', 'New messages, likes on your answers and new followers show here. Nobody sees who liked or who follows.')}</p>
+    {list && !list.length && <div className="empty"><Art kind="activity" /><p className="strong">{T('لسه مفيش جديد.', 'Nothing new yet.')}</p><p className="fine">{T('لما توصلك رسالة، أو حد يعمل لايك على ردودك أو يبدأ يتابعك، هتلاقيه هنا. محدش غيرك بيشوف النشاط ده، ومحدش بيعرف مين بيتابع.', 'New messages, likes on your answers and new followers show here. Only you see this, and nobody sees who follows.')}</p>
       <A to="/" className="btn line">{T('رد على رسايلك', 'Answer your messages')}</A></div>}
     {list?.length > 0 && <ul className="activity">{list.map(i => <li key={i.kind + i.at + (i.id || '')} className={i.new ? 'new' : ''}>
-      <span className={'act-icon k-' + i.kind}><Glyph d={i.kind === 'follow' ? 'self' : i.kind === 'message' ? 'mail' : 'heart'} filled={i.kind !== 'message'} size={20} /></span>
+      {!(i.kind === 'like' && i.who?.[0]) && <span className={'act-icon k-' + i.kind}><Glyph d={i.kind === 'follow' ? 'self' : i.kind === 'message' ? 'mail' : 'heart'} filled={i.kind !== 'message'} size={20} /></span>}
+      {i.kind === 'like' && i.who?.[0] && <A to={'/' + i.who[0].handle} className="act-face" aria-label={i.who[0].name}><Face p={i.who[0]} size={40} /></A>}
       {i.kind === 'like' ? <A to={'/a/' + i.id} className="act-body"><span className="strong">{line(i)}</span><span dir="auto" className="act-q">{i.text}</span><span className="when">{ago(i.at)}</span></A>
         : i.kind === 'message' ? <A to="/" className="act-body"><span className="strong">{line(i)}</span><span className="when">{ago(i.at)}</span></A>
         : <A to="/profile" className="act-body"><span className="strong">{line(i)}</span><span className="when">{ago(i.at)}</span></A>}</li>)}</ul>}
-    {list?.length > 0 && <p className="fine">{T('محدش غيرك بيشوف النشاط ده، ومحدش بيعرف مين عمل لايك.', 'Only you see this, and nobody sees who liked.')}</p>}
+    {list?.length > 0 && <p className="fine">{T('محدش غيرك بيشوف النشاط ده.', 'Only you see this.')}</p>}
   </Page>;
 }
 

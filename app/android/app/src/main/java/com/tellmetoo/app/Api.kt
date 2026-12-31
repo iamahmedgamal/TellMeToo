@@ -25,7 +25,7 @@ data class Me(
     val official: Boolean = false, val staff: Boolean = false, val actAs: Boolean = false, val acting: Boolean = false, val avatarHeld: Boolean = false,
     val birthday: String? = null, val birthdayToday: Boolean = false, val coins: Int = 0,
     val handleNext: Long = 0, val handleFixed: Boolean = false,
-    val newest: Long = 0, val newestFrom: String? = null, val newLikes: Int = 0, val likedAnswer: Long = 0, val newFollows: Int = 0, val likedAt: Long = 0, val followedAt: Long = 0,
+    val newest: Long = 0, val newestFrom: String? = null, val likedBy: String? = null, val newLikes: Int = 0, val likedAnswer: Long = 0, val newFollows: Int = 0, val likedAt: Long = 0, val followedAt: Long = 0,
 ) {
     val link get() = "${BuildConfig.API_HOST}/$handle"
     val who get() = Person(handle, name, avatar, verified, plus, official, staff)
@@ -42,7 +42,7 @@ data class Me(
             j.optBoolean("official"), j.optBoolean("staff"), j.has("actAs"), j.has("acting"), j.optBoolean("avatarHeld"),
             j.str("birthday"), j.optBoolean("birthdayToday"), j.optInt("coins"),
             j.optLong("handleNext"), j.optBoolean("handleFixed"),
-            j.optJSONObject("newest")?.optLong("id") ?: 0, j.optJSONObject("newest")?.str("from"), j.optInt("newLikes"), j.optLong("likedAnswer"), j.optInt("newFollows"), j.optLong("likedAt"), j.optLong("followedAt"),
+            j.optJSONObject("newest")?.optLong("id") ?: 0, j.optJSONObject("newest")?.str("from"), j.str("likedBy"), j.optInt("newLikes"), j.optLong("likedAnswer"), j.optInt("newFollows"), j.optLong("likedAt"), j.optLong("followedAt"),
         )
     }
 }
@@ -111,8 +111,8 @@ data class Question(val id: Long, val ar: String, val en: String, val at: Long) 
 }
 fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else List(length()) { getJSONObject(it) }
 /** One line of activity: likes on one answer, or new followers on one day. Never who. */
-data class Happening(val kind: String, val n: Int, val at: Long, val id: Long?, val text: String, val new: Boolean) {
-    companion object { fun of(x: JSONObject) = Happening(x.getString("kind"), x.optInt("n"), x.getLong("at"), if (x.has("id")) x.getLong("id") else null, x.optString("text"), x.optBoolean("new")) }
+data class Happening(val kind: String, val n: Int, val at: Long, val id: Long?, val text: String, val new: Boolean, val who: List<Person> = emptyList()) {
+    companion object { fun of(x: JSONObject) = Happening(x.getString("kind"), x.optInt("n"), x.getLong("at"), if (x.has("id")) x.getLong("id") else null, x.optString("text"), x.optBoolean("new"), x.optJSONArray("who").objects().map { Person.of(it) }) }
 }
 data class Followed(val who: Person, val prompt: String) { val handle get() = who.handle }
 
@@ -215,6 +215,8 @@ object Api {
     /** [next] is a time when newest first, and a page number when sorted by likes. */
     suspend fun profile(handle: String, next: Long? = null, byLikes: Boolean = false) =
         Profile.of(call("GET", "/p/$handle" + if (byLikes) "?sort=likes" + (next?.let { "&page=$it" } ?: "") else next?.let { "?before=$it" } ?: ""))
+    /** Who liked your answer, and how many likes are only a number. */
+    suspend fun likers(id: Long): Pair<List<Person>, Int> { val j = call("GET", "/answers/$id/likes"); return j.optJSONArray("items").objects().map { Person.of(it) } to j.optInt("others") }
     suspend fun pass(id: Long) { call("POST", "/answers/$id/pass", JSONObject()) }
     /** Explore: answers for a tab, the next page, and pages to follow on the first page. */
     suspend fun explore(tab: String, range: String = "week", next: Long? = null): Triple<List<Answer>, Long?, List<Somebody>> {

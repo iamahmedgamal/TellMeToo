@@ -110,7 +110,7 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
                     Tab.Profile -> ProfileTab(me, setMe, open, onSettings, onFollowing, onBell = bell)
                 }
             }
-            if (activity) ActivityScreen(me, setMe, onAnswer = { answer = it }, onInbox = { activity = false; tab = Tab.Messages }, onProfile = { activity = false; tab = Tab.Profile }, onBack = { activity = false })
+            if (activity) ActivityScreen(me, setMe, onOpen = open, onAnswer = { answer = it }, onInbox = { activity = false; tab = Tab.Messages }, onProfile = { activity = false; tab = Tab.Profile }, onBack = { activity = false })
             people.lastOrNull()?.let { h -> key(h, people.size) { Box(Modifier.fillMaxSize().background(l.page)) { PersonScreen(h, me, open, onBack = { people = people.dropLast(1) }) } } }
             answer?.let { id -> key(id) { AnswerScreen(id, open, onBack = { answer = null }) } }
         }
@@ -141,7 +141,7 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
 // --- pieces shared by every list of answers ---
 
 @Composable
-fun LikeButton(a: Answer, onChange: (Answer) -> Unit) {
+fun LikeButton(a: Answer, onChange: (Answer) -> Unit, onWho: (() -> Unit)? = null) {
     val l = look
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -156,7 +156,33 @@ fun LikeButton(a: Answer, onChange: (Answer) -> Unit) {
     }.semantics { contentDescription = if (a.liked) t("شيل اللايك، ${a.likes} لايك", "Unlike, ${a.likes} likes") else t("لايك، ${a.likes} لايك", "Like, ${a.likes} likes") }
         .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Glyph(HEART, 22.dp, if (a.liked) l.red else l.ink, filled = a.liked, modifier = Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
-        if (a.likes > 0) Text(num(a.likes.toLong()), style = fine, color = l.soft)
+        if (a.likes > 0 && onWho == null) Text(num(a.likes.toLong()), style = fine, color = l.soft)
+    }
+    // On your own answer the number is its own button: it says who.
+    if (a.likes > 0 && onWho != null) Box(Modifier.heightIn(min = 44.dp).widthIn(min = 36.dp).clip(RoundedCornerShape(4.dp)).clickable(role = Role.Button, onClickLabel = t("مين عمل لايك", "Who liked"), onClick = onWho), contentAlignment = Alignment.Center) {
+        Text(num(a.likes.toLong()), style = strong.copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline), color = l.ink)
+    }
+}
+
+@Composable
+private fun LikersSheet(id: Long, onOpen: (String) -> Unit, onClose: () -> Unit) {
+    val l = look
+    var list by remember { mutableStateOf<Pair<List<Person>, Int>?>(null) }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(id) { try { list = Api.likers(id) } catch (e: Fail) { error = why(e) } }
+    Sheet(onClose) {
+        Text(t("اللي عملوا لايك", "Who liked this"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.padding(bottom = 8.dp))
+        if (error.isNotEmpty()) Err(error)
+        if (list == null && error.isEmpty()) Ghosts(1)
+        list?.let { (people, others) ->
+            people.forEach { p ->
+                HorizontalDivider(color = l.rule, thickness = 1.dp)
+                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onClose(); onOpen(p.handle) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Face(p, 40.dp); Column(Modifier.weight(1f)) { Who(p); Text("\u2066@${p.handle}\u2069", style = fine, color = l.soft) }; Text("›", style = strong)
+                }
+            }
+            if (others > 0) Text(t("وكمان ${num(others.toLong())} من غير أسماء.", "And $others more without names."), style = fine, color = l.soft, modifier = Modifier.padding(top = 10.dp))
+        }
     }
 }
 
@@ -167,6 +193,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
     val l = look
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
+    var who by remember { mutableStateOf(false) }
     var gift by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp)) {
@@ -187,7 +214,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
         a.voice?.let { VoicePlayer(it, a.secs) }
         a.pic?.let { ReplyPic(it, t("صورة رد بيها ${a.who.name}", "A picture ${a.who.name} replied with"), Modifier.padding(top = 10.dp)) }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            LikeButton(a, onChange)
+            LikeButton(a, onChange, if (mine && Api.on("likers")) ({ who = true }) else null)
             Box(Modifier.padding(start = 4.dp)) { ReactionsBar(a, onChange) }
             When(a.at, Modifier.padding(start = 6.dp).weight(1f))
             if (!mine && Api.opened("gifts")) IconBtn(t("ابعت هدية", "Send a gift"), { gift = true }) { Glyph(GIFTBOX, 21.dp, l.ink) }
@@ -201,6 +228,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
         }
     }
     if (menu) AnswerMenu(a, mine, pinned, onAlone, onPin, onGone, onClose = { menu = false }, onPass = onPass)
+    if (who) LikersSheet(a.id, onOpen, onClose = { who = false })
     if (gift) GiftSheet(a, onClose = { gift = false })
 }
 

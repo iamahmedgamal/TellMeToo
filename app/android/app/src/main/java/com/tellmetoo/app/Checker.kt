@@ -106,7 +106,9 @@ class Checker(context: Context, params: WorkerParameters) : CoroutineWorker(cont
         // Says which it was, and opens it: the liked answer, or Activity.
         private fun activity(context: Context, me: Me, liked: Boolean, followed: Boolean) {
             channel(context, "activity", t("لايكات ومتابعين", "Likes and followers"))
-            val likes = if (me.newLikes == 1) t("حد عمل لايك على ردك", "Someone liked your answer") else t("${num(me.newLikes.toLong())} لايكات جديدة على ردودك", "${me.newLikes} new likes on your answers")
+            val by = me.likedBy
+            val likes = if (by != null) (if (me.newLikes == 1) t("لايك من $by على ردك", "$by liked your answer") else t("لايك من $by و${num(me.newLikes - 1L)} كمان على ردودك", "$by and ${me.newLikes - 1} more liked your answers"))
+                else if (me.newLikes == 1) t("حد عمل لايك على ردك", "Someone liked your answer") else t("${num(me.newLikes.toLong())} لايكات جديدة على ردودك", "${me.newLikes} new likes on your answers")
             val follows = if (me.newFollows == 1) t("متابع جديد بدأ يتابعك", "You have a new follower") else t("${num(me.newFollows.toLong())} متابعين جداد", "${me.newFollows} new followers")
             val text = if (liked && followed) likes + t("، و", ", and ") + follows else if (liked) likes else follows
             show(context, 2, "activity", "TellMeToo", text, if (liked && !followed && me.likedAnswer > 0) "/a/${me.likedAnswer}" else "/activity")

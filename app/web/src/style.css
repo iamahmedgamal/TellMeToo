@@ -650,3 +650,7 @@ h2 .when .when-btn { font-size: inherit; }
 
 /* Text in the other script keeps its own direction but lines up with the rest of the screen. */
 [dir=auto]:not(input):not(textarea) { text-align: -webkit-match-parent; text-align: match-parent; }
+
+.like-group { display: inline-flex; align-items: center; }
+.like.like-who { min-width: 36px; justify-content: center; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.act-face { flex: none; line-height: 0; }
