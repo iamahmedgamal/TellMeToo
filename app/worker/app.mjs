@@ -1,3 +1,4 @@
+import { widenByModel } from './search.mjs';
 import * as mail from './mail.mjs';
 import { createFirebaseVerifier } from './firebase-id-token.mjs';
 import { keyring, randomToken } from './crypto.mjs';
@@ -63,7 +64,7 @@ export function configProblems(env) {
   return bad;
 }
 
-export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, undoWait } = {}) {
+export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, thinker = widenByModel, undoWait } = {}) {
   let verify, verifyFor;
   const verifier = env => {
     if (verifyFor !== env.FIREBASE_PROJECT_ID) {
@@ -85,7 +86,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
 
   const listed = v => (v || '').split(',').map(s => s.trim()).filter(Boolean);
   class Api {
-    constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [], pushFetcher, looker }); this.secure = this.url.protocol === 'https:'; }
+    constructor(req, env, ctx, keys) { Object.assign(this, { req, env, ctx, keys, url: new URL(req.url), setCookies: [], pushFetcher, looker, thinker }); this.secure = this.url.protocol === 'https:'; }
     q(sql, ...p) { return this.env.DB.prepare(sql).bind(...p); }
     async body() {
       need((this.req.headers.get('Content-Type') || '').startsWith('application/json'), 415, 'json_only');

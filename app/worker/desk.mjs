@@ -1,4 +1,5 @@
 import * as mail from './mail.mjs';
+import { search } from './search.mjs';
 import { BUILTIN } from './filter.mjs';
 import { RESERVED } from './reserved.mjs';
 import { cancel, groups, inside, send, sent, takeBack } from './notices.mjs';
@@ -265,6 +266,8 @@ export async function desk(api, m, p, kit) {
   const { need } = kit; let x;
   if (m === 'GET') {
     if (p === '/desk/users') return people(api, need);
+    // Each part of the results shows only to staff allowed to see that part.
+    if (p === '/desk/search') return search(api, need, part => !api.can || api.can.includes(part));
     if (p === '/desk/overview') { const span = Number(api.url.searchParams.get('days') || 30); need([7, 30, 90].includes(span), 400, 'bad_value'); return overview(api, span); }
     // Who liked one published answer, newest first. Staff see this; the owner sees it in the app.
     if ((x = p.match(/^\/desk\/answers\/(\d+)\/likes$/))) {

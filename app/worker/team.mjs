@@ -15,7 +15,7 @@ const RULES = [
   [/^\/desk\/(settings$|versions$|crashes)/, 'app'],
 ];
 export const allowed = (api, m, p) => {
-  if (!api.can || p === '/desk/summary') return true;
+  if (!api.can || p === '/desk/summary' || p === '/desk/search') return true;
   // An account can only be deleted by an owner, whatever else a moderator may do with it.
   if (m === 'DELETE' && /^\/desk\/users\/[\w-]+$/.test(p)) return false;
   return api.can.includes(RULES.find(([shape]) => shape.test(p))?.[1]);
