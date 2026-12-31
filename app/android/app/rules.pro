@@ -1,0 +1,3 @@
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
+-dontwarn com.google.android.gms.common.annotation.NoNullnessRewrite

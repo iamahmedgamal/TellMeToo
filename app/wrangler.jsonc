@@ -1,0 +1,38 @@
+{
+  // Free plan only. The Firebase values are the staging project's public web config.
+  // Secrets go in with `wrangler secret put` (APP_KEY, VAPID_PRIVATE) and never in this file.
+  "name": "tellmetoo",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": ["/*", "!/assets/*"]
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "tellmetoo", "database_id": "f76ed4d9-082f-4d29-a1f9-efa06c314acb", "migrations_dir": "migrations" },
+    { "binding": "PICS", "database_name": "tellmetoo-pics", "database_id": "59ad215a-8099-4ae9-baba-035312aef519", "migrations_dir": "migrations-pics" }],
+  // Looks at public pictures, inside the free daily allowance. The free plan stops there; it never charges.
+  "ai": { "binding": "AI" },
+  "vars": {
+    "FIREBASE_PROJECT_ID": "qna-social-staging",
+    "FIREBASE_API_KEY": "AIzaSyBnzKDYm68JJnGCXwO1GKeuFoESBfTh0Q8",
+    "FIREBASE_APP_ID": "1:366345330437:web:13ab61c30410ff5e04e16c",
+    "VAPID_PUBLIC": "BFaI22PQQmblrIfL7gSB4-nq1oePzqRmqonJs3sLVCK8zD6wOTH1bX5AZNKH_PReczo2tgJH9MlYU_Ooph-dh9I",
+    "ADMIN_HANDLES": "",
+    // The project dashboard at ijimmy.pages.dev/tellmetoo: its Firebase project, the staff UIDs it may use (empty = closed), and its address.
+    "DESK_FIREBASE_PROJECT": "rafeeq-22196",
+    "DESK_UIDS": "z5uJeoJjKrOZnWk9T3ZeJVegrTB2",
+    "DESK_EMAILS": "tellmetoo.app@gmail.com",
+    "DESK_ORIGINS": "https://ijimmy.pages.dev",
+    "CONTACT_EMAIL": "tellmetoo.app@gmail.com",
+    // The short address people share (a Pages project that passes every request to this Worker). Pages on workers.dev redirect to it.
+    "PUBLIC_HOST": "tellmetoo.pages.dev",
+    "ANDROID_CERT_SHA256": "CE:7B:29:63:AB:77:62:F1:C3:BC:5F:A9:39:EA:75:A7:BC:3B:A5:89:B9:32:45:21:89:B4:FA:64:E7:23:87:31,9C:7B:F6:33:44:98:98:B3:9A:A9:67:6D:54:03:33:15:32:0A:A3:D9:03:47:2C:51:96:4D:E0:FC:57:19:B0:1D,32:53:A5:B4:6F:76:B0:3C:14:C7:F7:58:87:6E:91:DD:84:C5:64:A5:1D:7B:0D:AB:45:19:B5:B9:C8:DF:C1:C5,86:C1:D1:45:6C:E5:C9:23:8C:22:B2:7C:BA:C6:DA:E7:9E:AA:19:B9:9C:32:CD:1E:8A:DC:15:E3:55:D1:CD:4C"
+  },
+  // The account's five free cron slots are taken, so the clean-up also runs hourly from requests.
+  "triggers": { "crons": [] }
+}
