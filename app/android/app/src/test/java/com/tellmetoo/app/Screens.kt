@@ -101,7 +101,7 @@ class Screens {
         rule.onNode(hasText("شعر", substring = true) and hasClickAction()).performClick(); waitFor("عدّل الرد"); shot("4-replied") }
     @Test fun settings() { open(true); messages(); waitFor("الإعدادات"); rule.onNodeWithText("الإعدادات").performClick(); waitFor("لون صفحتك"); shot("5-settings") }
     @Test fun dark() { open(true, "dark"); messages(); seek("بنجمة"); shot("6-inbox-dark") }
-    @Test fun english() { open(true, ar = false); messages(true); waitFor("Questions for you"); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Your messages")); waitFor("Your messages"); shot("7-inbox-english") }
+    @Test fun english() { open(true, ar = false); messages(true); seek("Questions for you"); seek("Your messages"); shot("7-inbox-english") }
     @Test fun story() {
         val c = ApplicationProvider.getApplicationContext<android.content.Context>()
         shots.mkdirs()
