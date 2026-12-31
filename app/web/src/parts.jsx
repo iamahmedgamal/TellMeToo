@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { SHEET, FOLD, WORD, WORD_WIDTH, BUBBLE, CORNER, QMARK, QDOT, QW } from './brand.mjs';
-import { T, setLang, useLang, go, useToast } from './lib.mjs';
+import { T, setLang, useLang, go, useToast, ago, exact } from './lib.mjs';
 
 const Q = () => <><path d={QMARK} fill="none" stroke="#FFC815" strokeWidth={QW} strokeLinecap="round" strokeLinejoin="round" /><circle cx={QDOT.cx} cy={QDOT.cy} r={QDOT.r} fill="#FFC815" /></>;
 export const Mark = ({ size = 32 }) => <svg className="mark" width={size} height={size} viewBox="0 0 100 100" aria-hidden="true"><path d={BUBBLE} /><path d={CORNER} fill="#fff" /><Q /></svg>;
@@ -107,4 +107,10 @@ export function Recorder({ limit = 30, onDone, onError }) {
     <span className="rec-track" aria-hidden="true"><i style={{ width: Math.min(100, secs / limit * 100) + '%' }} /></span>
     <button className="btn" onClick={() => rec.current?.state === 'recording' && rec.current.stop()}>{T('خلّصت', 'Done')}</button>
   </div>;
+}
+
+// "3 hours ago" until it is tapped, then the day and the time.
+export function When({ at }) {
+  const [full, setFull] = useState(false);
+  return <button type="button" className="when when-btn" aria-expanded={full} onClick={() => setFull(!full)}>{full ? exact(at) : ago(at)}</button>;
 }

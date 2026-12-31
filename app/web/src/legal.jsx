@@ -64,7 +64,7 @@ export function DeleteAccount() {
     <ol><li>{T('ادخل بحسابك في التطبيق أو على tellmetoo.pages.dev.', 'Sign in on the app or at tellmetoo.pages.dev.')}</li><li>{T('افتح الإعدادات.', 'Open Settings.')}</li><li>{T('دوس "امسح حسابك" واكتب اسم اللينك بتاعك عشان تأكد.', 'Tap “Delete your account” and type your link name to confirm.')}</li></ol>
     <p><A to="/settings" className="btn">{T('افتح الإعدادات', 'Open Settings')}</A></p>
     <h2>{T('إيه اللي بيتمسح', 'What is deleted')}</h2>
-    <p>{T('على طول: صفحتك، والرسايل اللي وصلتك، وردودك، وصورك وتسجيلاتك، والاستطلاعات، والمتابعات، والهدايا، والأجهزة اللي داخل منها.', 'Right away: your page, the messages you received, your replies, your pictures and recordings, polls, follows, gifts and signed-in devices.')}</p>
+    <p>{T('على طول: صفحتك، والرسايل اللي وصلتك، وردودك، وصورك وتسجيلاتك، والاستطلاعات، والمتابعات، واللي علّمت عليه "مش مهتم"، والهدايا، والأجهزة اللي داخل منها.', 'Right away: your page, the messages you received, your replies, your pictures and recordings, polls, follows, what you marked not interested, gifts and signed-in devices.')}</p>
     <p>{T('اسم اللينك بيفضل محجوز 180 يوم عشان محدش ينتحل صفحتك. البلاغات اللي اتعملت على حسابك بتتحفظ لحد 90 يوم للأمان، وبعدين بتتمسح.', 'Your link name stays reserved for 180 days so nobody can pose as you. Reports about your account are kept up to 90 days for safety, then deleted.')}</p>
     <p>{T('لو مش قادر تدخل، ابعت من الإيميل اللي سجلت بيه لـ tellmetoo.app@gmail.com.', 'If you can’t sign in, write from the email you signed up with to tellmetoo.app@gmail.com.')}</p>
   </Doc>;

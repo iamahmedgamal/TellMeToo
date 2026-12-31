@@ -104,9 +104,9 @@ fun Shell(me: Me, setMe: (Me) -> Unit, onSettings: () -> Unit, onOut: () -> Unit
         Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) {
             AnimatedContent(tab, transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "tab") { t ->
                 when (t) {
-                    Tab.Home -> FeedTab(me, open, onExplore = { tab = Tab.Explore }, onBell = bell)
+                    Tab.Home -> FeedTab(me, setMe, open, onExplore = { tab = Tab.Explore }, onBell = bell)
                     Tab.Explore -> ExploreTab(me, open, onBell = bell)
-                    Tab.Messages -> Home(me, setMe, onSettings, onOut, onFollowing)
+                    Tab.Messages -> Home(me, setMe, onOut, onBell = bell)
                     Tab.Profile -> ProfileTab(me, setMe, open, onSettings, onFollowing, onBell = bell)
                 }
             }
@@ -163,7 +163,7 @@ fun LikeButton(a: Answer, onChange: (Answer) -> Unit) {
 /** A published answer: the question as it was sent, the owner's reply under it, and its likes. */
 @Composable
 fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: (Answer) -> Unit, mine: Boolean = false, pinned: Boolean = false,
-               onPin: (() -> Unit)? = null, onGone: (() -> Unit)? = null, onAlone: ((Long) -> Unit)? = { Links.answer = it }) {
+               onPin: (() -> Unit)? = null, onGone: (() -> Unit)? = null, onAlone: ((Long) -> Unit)? = { Links.answer = it }, onPass: (() -> Unit)? = null) {
     val l = look
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -176,7 +176,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
         }
         if (showWho) Row(Modifier.padding(bottom = 10.dp).clickable(role = Role.Button) { onOpen(a.handle) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Face(a.who, 40.dp)
-            Column { Who(a.who); Text("\u2066@${a.handle}\u2069 · ${ago(a.at)}", style = fine, color = l.soft) }
+            Column { Who(a.who); Text("\u2066@${a.handle}\u2069", style = fine, color = l.soft) }
         }
         a.from?.let { f -> Row(Modifier.padding(bottom = 6.dp).clickable(role = Role.Button) { onOpen(f.handle) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Face(f, 20.dp); Text(t("سؤال من ", "Asked by "), style = fine, color = l.soft); Who(f, style = fine.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
@@ -189,8 +189,7 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             LikeButton(a, onChange)
             Box(Modifier.padding(start = 4.dp)) { ReactionsBar(a, onChange) }
-            if (!showWho) Text(ago(a.at), style = fine, color = l.soft, modifier = Modifier.padding(start = 6.dp))
-            Spacer(Modifier.weight(1f))
+            When(a.at, Modifier.padding(start = 6.dp).weight(1f))
             if (!mine && Api.opened("gifts")) IconBtn(t("ابعت هدية", "Send a gift"), { gift = true }) { Glyph(GIFTBOX, 21.dp, l.ink) }
             if (mine && !pinned && onPin != null) IconBtn(t("ثبّته فوق صفحتك", "Pin to the top of your page"), { scope.launch { runCatching { Api.pin(a.id, true); onPin() }.onSuccess { android.widget.Toast.makeText(context, t("اتثبّت في أول صفحتك", "Pinned to the top of your page"), android.widget.Toast.LENGTH_SHORT).show() } } }) { Glyph(PIN, 21.dp, l.ink) }
             IconBtn(t("صورة للستوري", "Picture for your story"), { scope.launch {
@@ -201,8 +200,28 @@ fun AnswerCard(a: Answer, showWho: Boolean, onOpen: (String) -> Unit, onChange: 
             IconBtn(t("اختيارات تانية", "More options"), { menu = true }) { Dots(l.ink) }
         }
     }
-    if (menu) AnswerMenu(a, mine, pinned, onAlone, onPin, onGone, onClose = { menu = false })
+    if (menu) AnswerMenu(a, mine, pinned, onAlone, onPin, onGone, onClose = { menu = false }, onPass = onPass)
     if (gift) GiftSheet(a, onClose = { gift = false })
+}
+
+/** "3 hours ago" until it is tapped, then the day and the time. */
+@Composable
+fun When(at: Long, modifier: Modifier = Modifier) {
+    var full by remember(at) { mutableStateOf(false) }
+    Text(if (full) exact(at) else ago(at), style = fine, color = look.soft, modifier = modifier.clickable(role = Role.Button) { full = !full }.padding(vertical = 8.dp))
+}
+
+/** Newest or most liked, when the page's owner allows it. */
+@Composable
+private fun SortChips(byLikes: Boolean, onPick: (Boolean) -> Unit) {
+    val l = look
+    Row(Modifier.padding(horizontal = 22.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((k, label) in listOf(false to t("الأحدث", "Newest"), true to t("الأكتر لايكات", "Most liked"))) {
+            val on = byLikes == k
+            Text(label, style = strong, color = if (on) l.btnInk else l.ink, modifier = Modifier.clip(RoundedCornerShape(20.dp)).background(if (on) l.btn else Color.Transparent)
+                .border(2.dp, if (on) l.btn else l.edge, RoundedCornerShape(20.dp)).semantics { selected = on }.clickable(role = Role.Tab) { onPick(k) }.padding(horizontal = 14.dp, vertical = 6.dp))
+        }
+    }
 }
 
 @Composable
@@ -263,7 +282,7 @@ private fun TopBar(title: String, trailing: @Composable () -> Unit = {}) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FeedTab(me: Me, onOpen: (String) -> Unit, onExplore: () -> Unit, onBell: () -> Unit) {
+fun FeedTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onExplore: () -> Unit, onBell: () -> Unit) {
     val l = look
     val scope = rememberCoroutineScope()
     var feed by remember { mutableStateOf<List<Answer>?>(null) }
@@ -280,6 +299,8 @@ fun FeedTab(me: Me, onOpen: (String) -> Unit, onExplore: () -> Unit, onBell: () 
         LazyColumn(Modifier.fillMaxSize()) {
             item { TopBar(t("الرئيسية", "Home")) { Bell(me.activity, l.ink, onBell); Spacer(Modifier.width(8.dp)); Logo(22.dp, l.ink, if (l.dark) l.c else Color.White) } }
             if (error.isNotEmpty()) item { Column(Modifier.padding(horizontal = 22.dp)) { Err(error) } }
+            item { StreakMend(me, setMe) }
+            item { QuestionsRow(me, setMe, onAnswered = {}) }
             if (feed == null && error.isEmpty()) item { Ghosts() }
             if (feed?.isEmpty() == true) item {
                 Empty("feed", t("هنا هتلاقي ردود الناس اللي بتتابعهم أول بأول.", "Replies from the people you follow show up here as they post them."),
@@ -322,7 +343,7 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
         error = ""
         try {
             val (a, n, p) = Api.explore(tab, range, if (more) next else null)
-            items = if (more) items.orEmpty() + a else a; next = n; if (!more && p.isNotEmpty()) people = p
+            items = if (more) items.orEmpty() + a else a; next = n; if (!more && p.isNotEmpty()) people = p.filter { !it.following && it.handle != me.handle }
         } catch (e: Fail) { error = why(e) }
     }
     LaunchedEffect(view) { items = null; next = null; load() }
@@ -344,7 +365,6 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
                 items(f, key = { "s" + it.handle }) { s -> PersonRow(s, onOpen) { x -> found = found?.map { if (it.handle == x.handle) x else it } } }
                 return@LazyColumn
             }
-            item { RandomAsk(onOpen) }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((k, label) in listOf("today" to t("الأشهر النهارده", "Top today"), "week" to t("الأشهر الأسبوع ده", "Top this week"), "new" to t("الجديد", "Newest"), "random" to t("عشوائي", "Random"))) {
@@ -353,18 +373,27 @@ fun ExploreTab(me: Me, onOpen: (String) -> Unit, onBell: () -> Unit) {
                             .border(2.dp, if (on) l.btn else l.edge, RoundedCornerShape(20.dp)).semantics { selected = on }.clickable(role = Role.Tab) { view = k }.padding(horizontal = 14.dp, vertical = 6.dp))
                     }
                 }
-                PeopleStrip(t("ناس تتابعها", "People to follow"), people.filter { it.handle != me.handle }, onOpen) { s -> people = people.map { if (it.handle == s.handle) s else it } }
                 Spacer(Modifier.height(12.dp))
                 if (error.isNotEmpty()) Column(Modifier.padding(horizontal = 22.dp)) { Err(error) }
                 if (items == null && error.isEmpty()) Ghosts()
                 if (items?.isEmpty() == true) Text(t("مفيش ردود هنا لسه. جرّب \"الجديد\" أو \"عشوائي\".", "No replies here yet. Try Newest or Random."), color = l.soft, modifier = Modifier.padding(22.dp))
             }
-            items(items.orEmpty(), key = { "e" + it.id }) { a ->
+            // Answers first; people to follow come after the first three.
+            val card: @Composable androidx.compose.foundation.lazy.LazyItemScope.(Answer) -> Unit = { a ->
                 Column(Modifier.animateItem()) {
                     HorizontalDivider(color = l.rule, thickness = 1.dp)
-                    AnswerCard(a, true, onOpen, { x -> items = items?.map { if (it.id == x.id) x else it } })
+                    AnswerCard(a, true, onOpen, { x -> items = items?.map { if (it.id == x.id) x else it } },
+                        onPass = if (a.handle != me.handle) ({ items = items?.filter { it.id != a.id } }) else null)
                 }
             }
+            items(items.orEmpty().take(3), key = { "e" + it.id }) { card(it) }
+            if (items != null) item(key = "people") {
+                PeopleStrip(t("ناس تتابعها", "People to follow"), people, onOpen) { s -> people = people.map { if (it.handle == s.handle) s else it } }
+                Spacer(Modifier.height(12.dp))
+                RandomAsk(onOpen)
+                Spacer(Modifier.height(8.dp))
+            }
+            items(items.orEmpty().drop(3), key = { "e" + it.id }) { card(it) }
             item {
                 if (view == "random" && items != null) Btn(t("هات غيرهم", "Show me others"), { scope.launch { load() } }, line = true, wide = true, modifier = Modifier.padding(22.dp))
                 else if (next != null) Btn(t("كمان", "More"), { scope.launch { load(true) } }, line = true, wide = true, modifier = Modifier.padding(22.dp))
@@ -416,16 +445,18 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
     var editing by remember { mutableStateOf(false) }
     var qr by remember { mutableStateOf(false) }
     var invite by remember { mutableStateOf(false) }
+    var byLikes by remember { mutableStateOf(false) }
     suspend fun load(more: Boolean = false) {
-        try { val x = Api.profile(me.handle, if (more) p?.next else null); p = if (more && p != null) x.copy(answers = p!!.answers + x.answers) else x} catch (e: Fail) { error = why(e) }
+        try { val x = Api.profile(me.handle, if (more) p?.next else null, byLikes); p = if (more && p != null) x.copy(answers = p!!.answers + x.answers) else x} catch (e: Fail) { error = why(e) }
     }
+    fun sort(k: Boolean) { byLikes = k; scope.launch { load() } }
     LaunchedEffect(me.handle) { load(); runCatching { setMe(Api.me()) } }
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             ProfileHead(me.who, me.bio, me.theme,
                 stats = {
                     if (Api.on("follows")) { Stat(me.followers, t("متابع", "followers")); Stat(me.following, t("بتتابعهم", "following"), onFollowing) }
-                    Stat(me.answers, t("رد منشور", "answers")); if (Api.on("likes")) Stat(me.likes, t("لايك", "likes"))
+                    Stat(me.answers, t("رد منشور", "answers")); if (Api.on("likes")) Stat(me.likes, t("لايك", "likes"), if (p?.likesSort == true && me.answers > 1) ({ sort(true) }) else null)
                 },
                 actions = {
                     Btn(t("عدّل البروفايل", "Edit profile"), { editing = true }, Modifier.weight(1f))
@@ -450,6 +481,7 @@ fun ProfileTab(me: Me, setMe: (Me) -> Unit, onOpen: (String) -> Unit, onSettings
             p?.let { x -> PollsSection(x.polls, mine = true) { list -> p = x.copy(polls = list) } }
             if (me.followers > 0) Text(t("محدش غيرك بيشوف عدد متابعينك.", "Only you see how many people follow you."), style = fine, color = l.soft, modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 10.dp))
             Text(t("ردودك المنشورة", "Your published answers"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 6.dp))
+            if (p?.likesSort == true && p!!.answerCount > 1) SortChips(byLikes, ::sort)
             if (error.isNotEmpty()) Column(Modifier.padding(horizontal = 22.dp)) { Err(error) }
             if (p == null && error.isEmpty()) Ghosts(2)
             if (p?.answers?.isEmpty() == true && p?.pinned == null) Empty("answers", t("لسه مفيش ردود منشورة.", "No published answers yet."),
@@ -482,9 +514,11 @@ fun PersonScreen(handle: String, me: Me, onOpen: (String) -> Unit, onBack: () ->
     var p by remember { mutableStateOf<Profile?>(null) }
     var error by remember { mutableStateOf("") }
     var asking by remember { mutableStateOf(false) }
+    var byLikes by remember { mutableStateOf(false) }
     suspend fun load(more: Boolean = false) {
-        try { val x = Api.profile(handle, if (more) p?.next else null); p = if (more && p != null) x.copy(answers = p!!.answers + x.answers) else x } catch (e: Fail) { error = why(e) }
+        try { val x = Api.profile(handle, if (more) p?.next else null, byLikes); p = if (more && p != null) x.copy(answers = p!!.answers + x.answers) else x } catch (e: Fail) { error = why(e) }
     }
+    fun sort(k: Boolean) { byLikes = k; scope.launch { load() } }
     LaunchedEffect(handle) { load() }
     val x = p
     if (x == null) {
@@ -497,7 +531,7 @@ fun PersonScreen(handle: String, me: Me, onOpen: (String) -> Unit, onBack: () ->
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             ProfileHead(x.who, x.bio, x.theme,
-                stats = { Stat(x.answerCount, t("رد منشور", "answers")); if (Api.on("likes")) Stat(x.likes, t("لايك", "likes")) },
+                stats = { Stat(x.answerCount, t("رد منشور", "answers")); if (Api.on("likes")) Stat(x.likes, t("لايك", "likes"), if (x.likesSort && x.answerCount > 1) ({ sort(true) }) else null) },
                 actions = {
                     Btn(t("اسأله", "Ask"), { asking = true }, Modifier.weight(1f), enabled = !x.paused)
                     if (x.following != null) FollowBtn(x.handle, x.following, { p = x.copy(following = it) }, Modifier.weight(1f))
@@ -511,6 +545,7 @@ fun PersonScreen(handle: String, me: Me, onOpen: (String) -> Unit, onBack: () ->
             PollsSection(x.polls, mine = false) { list -> p = x.copy(polls = list) }
             if (x.paused) Text(t("${x.who.name} واقف استقبال الرسايل دلوقتي.", "${x.who.name} isn’t taking messages right now."), style = strong, modifier = Modifier.padding(22.dp))
             Text(t("ردوده", "Answers"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 6.dp))
+            if (x.likesSort && x.answerCount > 1) SortChips(byLikes, ::sort)
             if (x.answers.isEmpty() && x.pinned == null) Empty("answers", t("لسه مانشرش ردود.", "No published answers yet."), t("ابعتله أول سؤال، يمكن يرد عليه وينشره.", "Send the first question. They might answer it here."))
         }
         x.pinned?.let { pin -> item(key = "pin" + pin.id) {

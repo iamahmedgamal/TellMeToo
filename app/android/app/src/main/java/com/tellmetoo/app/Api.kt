@@ -20,7 +20,7 @@ data class Me(
     val paused: Boolean, val hiddenWords: List<String>, val unread: Int, val admin: Boolean, val followers: Int = 0,
     val avatar: String? = null, val verified: Boolean = false, val plus: Boolean = false,
     val bio: String = "", val following: Int = 0, val answers: Int = 0, val likes: Int = 0, val warning: JSONObject? = null, val activity: Int = 0, val notices: Int = 0,
-    val streak: Int = 0, val streakToday: Boolean = false, val namedOnly: Boolean = false, val welcome: Boolean = false,
+    val streak: Int = 0, val streakToday: Boolean = false, val namedOnly: Boolean = false, val welcome: Boolean = false, val likesSort: Boolean = true,
     val badges: List<Badge> = emptyList(), val week: Boolean = false, val support: Int = 0,
     val official: Boolean = false, val staff: Boolean = false, val actAs: Boolean = false, val acting: Boolean = false, val avatarHeld: Boolean = false,
     val birthday: String? = null, val birthdayToday: Boolean = false, val coins: Int = 0,
@@ -37,7 +37,7 @@ data class Me(
             j.optBoolean("paused"), j.optJSONArray("hiddenWords").strings(), j.optInt("unread"), j.optBoolean("admin"), j.optInt("followers"),
             j.str("avatar"), j.optBoolean("verified"), j.optBoolean("plus"),
             j.optString("bio"), j.optInt("following"), j.optInt("answers"), j.optInt("likes"), j.optJSONObject("warning"), j.optInt("activity"), j.optInt("notices"),
-            j.optInt("streak"), j.optBoolean("streakToday"), j.optBoolean("namedOnly"), j.optBoolean("welcome"),
+            j.optInt("streak"), j.optBoolean("streakToday"), j.optBoolean("namedOnly"), j.optBoolean("welcome"), j.optBoolean("likesSort", true),
             j.optJSONArray("badges").objects().map { Badge.of(it) }, j.optBoolean("week"), j.optInt("support"),
             j.optBoolean("official"), j.optBoolean("staff"), j.has("actAs"), j.has("acting"), j.optBoolean("avatarHeld"),
             j.str("birthday"), j.optBoolean("birthdayToday"), j.optInt("coins"),
@@ -80,7 +80,7 @@ data class Somebody(val who: Person, val bio: String, val theme: String, val fol
 data class Profile(
     val who: Person, val bio: String, val prompt: String, val theme: String, val paused: Boolean, val following: Boolean?, val mine: Boolean,
     val answerCount: Int, val likes: Int, val answers: List<Answer>, val next: Long?, val pinned: Answer? = null,
-    val polls: List<Poll> = emptyList(), val badges: List<Badge> = emptyList(), val namedOnly: Boolean = false,
+    val polls: List<Poll> = emptyList(), val badges: List<Badge> = emptyList(), val namedOnly: Boolean = false, val likesSort: Boolean = false,
 ) {
     val handle get() = who.handle
     val ask get() = prompt.ifBlank { t("قولّي اللي في بالك بصراحة", "Tell me what you really think") }
@@ -91,7 +91,7 @@ data class Profile(
                 if (j.has("following")) j.optBoolean("following") else null, j.optBoolean("mine"), j.optInt("answerCount"), j.optInt("likes"),
                 List(a.length()) { Answer.of(a.getJSONObject(it), who, j.optString("theme", "yellow")) }, if (j.isNull("next") || !j.has("next")) null else j.getLong("next"),
                 j.optJSONObject("pinned")?.let { Answer.of(it, who, j.optString("theme", "yellow")) },
-                j.optJSONArray("polls").objects().map { Poll.of(it) }, j.optJSONArray("badges").objects().map { Badge.of(it) }, j.optBoolean("namedOnly"))
+                j.optJSONArray("polls").objects().map { Poll.of(it) }, j.optJSONArray("badges").objects().map { Badge.of(it) }, j.optBoolean("namedOnly"), j.optBoolean("likesSort"))
         }
     }
 }
@@ -212,7 +212,10 @@ object Api {
     suspend fun gift(answer: Long, kind: String): Int = call("POST", "/answers/$answer/gift", JSONObject().put("kind", kind)).optInt("coins")
     suspend fun boost(answer: Long, hours: Int) { call("POST", "/boosts", JSONObject().put("answer", answer).put("hours", hours)) }
     suspend fun like(id: Long, on: Boolean): Pair<Boolean, Int> = call(if (on) "POST" else "DELETE", "/answers/$id/like").let { it.optBoolean("liked") to it.optInt("likes") }
-    suspend fun profile(handle: String, before: Long? = null) = Profile.of(call("GET", "/p/$handle" + (before?.let { "?before=$it" } ?: "")))
+    /** [next] is a time when newest first, and a page number when sorted by likes. */
+    suspend fun profile(handle: String, next: Long? = null, byLikes: Boolean = false) =
+        Profile.of(call("GET", "/p/$handle" + if (byLikes) "?sort=likes" + (next?.let { "&page=$it" } ?: "") else next?.let { "?before=$it" } ?: ""))
+    suspend fun pass(id: Long) { call("POST", "/answers/$id/pass", JSONObject()) }
     /** Explore: answers for a tab, the next page, and pages to follow on the first page. */
     suspend fun explore(tab: String, range: String = "week", next: Long? = null): Triple<List<Answer>, Long?, List<Somebody>> {
         val q = "/explore?tab=$tab" + (if (tab == "top") "&range=$range" else "") + (next?.let { if (tab == "top") "&page=$it" else "&before=$it" } ?: "")

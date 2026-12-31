@@ -136,6 +136,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const renaming = app.handleDays > 0 && !this.fixedHandle(u);
       return { handleFixed: renaming ? undefined : true, handleNext: renaming && u.handle_at > now() ? u.handle_at : undefined, handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, ...marks(u), hiddenWords: await this.words(u), unread: n, warning: warning || undefined, followers, following,
         answers: s.answers, likes: s.likes, activity: await this.fresh(u), ...await this.news(u), notices: await notices.unseen(this, u), ...days, badges: await extras.badges(this, u, s, true), support: await support.unread(this, u), week: app.weekly ? extras.weekReady(u) : undefined, namedOnly: !!u.named_only || undefined, welcome: !u.welcomed || undefined, admin: u.admin || undefined,
+        likesSort: u.likes_sort !== 0,
         avatarHeld: await looks.avatarHeld(this, u), birthday: u.bday || undefined, birthdayToday: app.birthdays && u.bday && u.bday === gifts.cairoDay() || undefined, coins: u.coins || undefined, actAs: u.acts || u.actor ? 'official' : undefined, acting: u.actor ? 'official' : undefined };
     }
     // Apps before 1.5 would draw a message line as a like, so they are not sent one.
@@ -230,6 +231,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if ('namedOnly' in b) { need(typeof b.namedOnly === 'boolean', 400, 'bad_value'); next.named_only = +b.namedOnly; }
       if ('birthday' in b) { need(b.birthday === null || gifts.BDAY.test(b.birthday), 400, 'bad_birthday'); next.bday = b.birthday; }
       if ('welcomed' in b) { need(b.welcomed === true, 400, 'bad_value'); next.welcomed = 1; }
+      if ('likesSort' in b) { need(typeof b.likesSort === 'boolean', 400, 'bad_value'); next.likes_sort = +b.likesSort; }
       // Closing this only stops new changes. Words someone already hid keep protecting them.
       if ('hiddenWords' in b) {
         await this.feature('hiddenWords');
@@ -240,7 +242,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if ('avatar' in b) { need(b.avatar === null, 400, 'bad_value'); next.avatar = null; }
       // Last of the checks, so a refused field never leaves a new name behind.
       if ('handle' in b) Object.assign(next, await this.rename(u, b.handle));
-      await this.q('UPDATE users SET name=?,bio=?,prompt=?,theme=?,paused=?,hidden_words=?,avatar=?,named_only=?,welcomed=? WHERE id=?', next.name, next.bio || '', next.prompt, next.theme, next.paused, next.hidden_words, next.avatar ?? null, next.named_only || 0, next.welcomed || 0, u.id).run();
+      await this.q('UPDATE users SET name=?,bio=?,prompt=?,theme=?,paused=?,hidden_words=?,avatar=?,named_only=?,welcomed=?,likes_sort=? WHERE id=?', next.name, next.bio || '', next.prompt, next.theme, next.paused, next.hidden_words, next.avatar ?? null, next.named_only || 0, next.welcomed || 0, next.likes_sort ?? 1, u.id).run();
       if ('birthday' in b) await this.q('UPDATE users SET bday=? WHERE id=?', next.bday ?? null, u.id).run();
       if (u.avatar && !next.avatar) await drop(this.env, [u.avatar]);
       return this.me(next);
@@ -251,6 +253,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
         this.q('INSERT OR REPLACE INTO retired_handles VALUES(?,?)', await this.keys.hash('handle', u.handle), now() + 180 * DAY),
         ...extras.forget(this, u.id), ...gifts.forget(this, u.id), ...plus.forget(this, u.id), ...prompts.forget(this, u.id), ...['messages', 'blocks', 'push', 'sessions'].map(t => this.q(`DELETE FROM ${t} WHERE uid=?`, u.id)),
         this.q('DELETE FROM follows WHERE follower=?1 OR followee=?1', u.id),
+        this.q('DELETE FROM passes WHERE uid=?1 OR owner=?1', u.id),
         this.q('UPDATE messages SET from_uid=NULL WHERE from_uid=?', u.id),
         this.q('UPDATE messages SET likes=likes-1 WHERE id IN (SELECT mid FROM likes WHERE uid=?)', u.id),
         this.q('DELETE FROM likes WHERE uid=?1 OR mid IN (SELECT id FROM messages WHERE uid=?1)', u.id),
@@ -274,14 +277,21 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const u = await this.page(handle), v = await this.viewer(); 
       if (v?.id !== u.id && !this.url.searchParams.get('before')) { sawVisit(this, u.id); extras.sawViewer(this, u.id); }
       const following = v && v.id !== u.id ? !!await this.q('SELECT 1 FROM follows WHERE follower=? AND followee=?', v.id, u.id).first() : undefined;
-      const before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER;
-      const { results } = await this.q('SELECT m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.voice,m.voice_secs,m.likes,m.from_uid FROM messages m WHERE m.uid=? AND m.reply_public=1 AND m.replied<? AND m.id IS NOT ? ORDER BY m.replied DESC LIMIT ?', u.id, before, u.pinned ?? null, PAGE + 1).all();
+      // By likes is offered to visitors unless the owner switched it off; the owner can always sort their own.
+      const cfg = await settings(this.env), sortable = cfg.likesSort !== false && cfg.likes !== false && (u.likes_sort !== 0 || v?.id === u.id);
+      const byLikes = sortable && this.url.searchParams.get('sort') === 'likes';
+      const before = Number(this.url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER, turn = Math.min(Math.max(Math.trunc(Number(this.url.searchParams.get('page'))) || 0, 0), 50);
+      const cols = 'id,uid,body,reply,replied,pic,voice,voice_secs,likes,from_uid';
+      const { results } = byLikes
+        ? await this.q(`SELECT ${cols} FROM messages WHERE uid=? AND reply_public=1 ORDER BY likes DESC, replied DESC LIMIT ? OFFSET ?`, u.id, PAGE + 1, turn * PAGE).all()
+        : await this.q(`SELECT ${cols} FROM messages WHERE uid=? AND reply_public=1 AND replied<? AND id IS NOT ? ORDER BY replied DESC LIMIT ?`, u.id, before, u.pinned ?? null, PAGE + 1).all();
       const rows = results.slice(0, PAGE);
-      const pin = u.pinned && !this.url.searchParams.get('before') ? await this.q('SELECT id,uid,body,reply,replied,pic,voice,voice_secs,likes,from_uid FROM messages WHERE id=? AND uid=? AND reply_public=1', u.pinned, u.id).first() : null;
+      // Sorted by likes, the pinned answer sits wherever its likes put it.
+      const pin = u.pinned && !byLikes && !this.url.searchParams.get('before') ? await this.q('SELECT id,uid,body,reply,replied,pic,voice,voice_secs,likes,from_uid FROM messages WHERE id=? AND uid=? AND reply_public=1', u.pinned, u.id).first() : null;
       // Other people's follower counts stay private; a profile shows how much it has answered and how liked that is.
       const s = await this.q('SELECT count(*) AS answers, coalesce(sum(likes),0) AS likes FROM messages WHERE uid=? AND reply_public=1', u.id).first();
       return { handle: u.handle, name: u.name, bio: u.bio || '', prompt: u.prompt, theme: u.theme, paused: !!u.paused, namedOnly: !!u.named_only || undefined, ...marks(u), following, mine: v?.id === u.id || undefined,
-        answerCount: s.answers, likes: s.likes, badges: await extras.badges(this, u, s, false), pinned: pin ? (await this.answers([pin], v, false))[0] : undefined, answers: await this.answers(rows, v, false), next: results.length > PAGE ? rows.at(-1).replied : null,
+        answerCount: s.answers, likes: s.likes, badges: await extras.badges(this, u, s, false), pinned: pin ? (await this.answers([pin], v, false))[0] : undefined, answers: await this.answers(rows, v, false), next: results.length > PAGE ? byLikes ? turn + 1 : rows.at(-1).replied : null, likesSort: sortable || undefined,
         polls: !this.url.searchParams.get('before') && (await settings(this.env)).polls !== false ? await polls.ofPage(this, u.id, v) : undefined,
         asked: !(await settings(this.env)).promptLinks ? undefined : await prompts.forPage(this, u.id, this.url.searchParams.get('q')) };
     }
@@ -340,22 +350,33 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       const v = await this.viewer(), sp = this.url.searchParams, tab = sp.get('tab') || 'top', t = now();
       need(['top', 'new', 'random'].includes(tab), 400, 'bad_value');
       const cols = `m.id,m.uid,m.body,m.reply,m.replied,m.pic,m.voice,m.voice_secs,m.likes,m.from_uid,u.handle,u.name,u.theme,u.avatar,u.verified,u.plus_until`;
-      const from = `FROM messages m JOIN users u ON u.id=m.uid AND u.status='active' AND u.explore>=0 WHERE m.reply_public=1`;
+      // What someone marked "not interested" stays away, and so does a page they did that to three times.
+      const skip = v && (await settings(this.env)).notInterested !== false ? [v.id, v.id] : [];
+      const from = `FROM messages m JOIN users u ON u.id=m.uid AND u.status='active' AND u.explore>=0 WHERE m.reply_public=1` +
+        (skip.length ? ' AND m.id NOT IN (SELECT mid FROM passes WHERE uid=?) AND m.uid NOT IN (SELECT owner FROM passes WHERE uid=? GROUP BY owner HAVING count(*)>=3)' : '');
       let rows, next = null;
       if (tab === 'top') {
         const since = t - (sp.get('range') === 'day' ? DAY : 7 * DAY), page = Math.min(Math.max(Number(sp.get('page')) || 0, 0), 20);
-        const { results } = await this.q(`SELECT ${cols} ${from} AND m.replied>? ORDER BY m.likes DESC, m.replied DESC LIMIT ? OFFSET ?`, since, PAGE + 1, page * PAGE).all();
+        const { results } = await this.q(`SELECT ${cols} ${from} AND m.replied>? ORDER BY m.likes DESC, m.replied DESC LIMIT ? OFFSET ?`, ...skip, since, PAGE + 1, page * PAGE).all();
         rows = results.slice(0, PAGE); if (results.length > PAGE) next = page + 1;
       } else if (tab === 'new') {
         const before = Number(sp.get('before')) || Number.MAX_SAFE_INTEGER;
-        const { results } = await this.q(`SELECT ${cols} ${from} AND m.replied<? ORDER BY m.replied DESC LIMIT ?`, before, PAGE + 1).all();
+        const { results } = await this.q(`SELECT ${cols} ${from} AND m.replied<? ORDER BY m.replied DESC LIMIT ?`, ...skip, before, PAGE + 1).all();
         rows = results.slice(0, PAGE); if (results.length > PAGE) next = rows.at(-1).replied;
-      } else rows = (await this.q(`SELECT ${cols} ${from} AND m.replied>? ORDER BY random() LIMIT ?`, t - 30 * DAY, PAGE).all()).results;
+      } else rows = (await this.q(`SELECT ${cols} ${from} AND m.replied>? ORDER BY random() LIMIT ?`, ...skip, t - 30 * DAY, PAGE).all()).results;
       const first = !sp.get('page') && !sp.get('before');
       const promo = tab === 'top' && first && (await settings(this.env)).boosts === true ? await gifts.promoted(this, cols, t) : [];
       const items = await this.answers([...promo, ...rows.filter(r => !promo.some(x => x.id === r.id))], v);
       for (const a of items) if (promo.some(x => x.id === a.id)) a.promoted = true;
       return { items, next, people: first ? await this.popular(v) : undefined };
+    }
+    // "Not interested", from Explore. Only the person who said it ever sees the effect.
+    async pass(u, id) {
+      await this.feature('notInterested');
+      const m = await this.q('SELECT uid FROM messages WHERE id=? AND reply_public=1', Number(id)).first(); need(m && m.uid !== u.id, 404, 'no_message');
+      await this.limit('pass', u.id, 200, DAY);
+      await this.q('INSERT OR IGNORE INTO passes VALUES(?,?,?,?)', u.id, Number(id), m.uid, now()).run();
+      return { ok: true };
     }
     // Pages to follow: the ones staff feature, then the most followed. Counts are not shown.
     // Someone to write to at random: an active page that takes messages, has answered lately, and isn't you.
@@ -602,8 +623,8 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
     }
 
     async publicSettings() {
-      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, handleDays, ads, adBanner, adRewarded, plusSale, replyPush, sentBox, appPrompt, appUrl, senderNote, reactionSet } = await settings(this.env);
-      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, reactionSet: reactionSet.map(k => [k, REACTION_CATALOG[k]]), polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, replyPush, sentBox, appPrompt, appUrl, senderNote, handle: { min: handleMin, max: handleMax, dots: false, days: handleDays } };
+      const { polls, notice, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, support, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, handleMin, handleMax, handleDays, ads, adBanner, adRewarded, plusSale, replyPush, sentBox, likesSort, notInterested, appPrompt, appUrl, senderNote, reactionSet } = await settings(this.env);
+      return { notice: notice && (!notice.until || notice.until > now()) ? { ar: notice.ar, en: notice.en, link: notice.link ?? null } : null, support, signups, sending, pictures, question, explore, likes, follows, daily, headline, themes, minAndroid, maxMessage, streak, streakAds, streakMaxDays, plusFreezes, voice, voiceSeconds, badges, visitors, invites, inviteFreezes, invitePlusDays, reactions, reactionSet: reactionSet.map(k => [k, REACTION_CATALOG[k]]), polls, crashes, gifts, boosts, randomAsk, promptLinks, storyTemplates, birthdays, undo, undoSeconds, hiddenWords, selfAsk, cards, weekly, instagram, widget, appLock, ratePrompt, giftItems, boostHour, boostMaxHours, coinPacks, updateText, ads, adBanner, adRewarded, plusSale, replyPush, sentBox, likesSort, notInterested, appPrompt, appUrl, senderNote, handle: { min: handleMin, max: handleMax, dots: false, days: handleDays } };
     }
     async feature(name) { need((await settings(this.env))[name] !== false, 403, 'feature_off'); }
 
@@ -654,6 +675,7 @@ export function createHandler({ fetcher, pushFetcher, looker = looks.byModel, un
       if (m === 'DELETE' && p === '/push') { await this.q('DELETE FROM push WHERE uid=? AND endpoint=?', u.id, String(b.endpoint || '')).run(); return { ok: true }; }
       if ((x = p.match(/^\/follow\/([\w.]+)$/)) && (m === 'POST' || m === 'DELETE')) return this.follow(u, x[1], m === 'POST');
       if (m === 'GET' && p === '/following') return this.followingList(u);
+      if (m === 'POST' && (x = p.match(/^\/answers\/(\d+)\/pass$/))) return this.pass(u, x[1]);
       if ((x = p.match(/^\/answers\/(\d+)\/like$/)) && (m === 'POST' || m === 'DELETE')) return this.like(u, x[1], m === 'POST');
       if (m === 'POST' && (x = p.match(/^\/answers\/(\d+)\/react$/))) return extras.react(this, u, Number(x[1]), b.kind ?? null, need);
       if (m === 'GET' && p === '/week') return extras.weekly(this, u, async row => (await this.answers([row], u, false))[0]);

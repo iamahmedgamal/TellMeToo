@@ -57,6 +57,7 @@ val STORY = ic("M7 2.5h10a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1
 val FLAME = ic("M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.4 2.4-5.4 3.6-8.3.6 1.6 1.6 2.6 2.6 3 .2-2.6 1.1-4.8 3.2-6.5-.3 3.3 3.6 5.8 3.6 11.3 0 3.4-2.6 6.7-6.5 6.7z")
 val ASK = ic("M4.5 5.5h15v10h-8l-4.5 4v-4h-2.5zM12 8.3v.01M12 10.3v2.5")
 val PICTURE = ic("M3.5 5.5h17v13h-17zM3.5 15.5l5-5 4 4 3-3 5 5M15.5 8.5h.01")
+val SORT = ic("M4 7h16M7 12h10M10 17h4")
 val QRI = ic("M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2z")
 private val PLAY = ic("M8 5.5v13l10.5-6.5z")
 private val PAUSE = ic("M7 5h3.5v14H7zM13.5 5H17v14h-3.5z")
@@ -122,7 +123,7 @@ fun Welcome(me: Me, mode: String, setMode: (String) -> Unit, setMe: (Me) -> Unit
                 else -> {}
             }
             Row(Modifier.fillMaxWidth().padding(top = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (step < 3) { Link(t("تخطّي", "Skip"), { done() }); Spacer(Modifier.weight(1f)); Btn(t("التالي", "Next"), { step++ }) }
+                if (step < 3) { Link(t("تخطّي", "Skip"), { step = 3 }); Spacer(Modifier.weight(1f)); Btn(t("التالي", "Next"), { step++ }) }
                 else Btn(t("يلا نبدأ", "Let’s go"), { done() }, wide = true)
             }
         }
@@ -166,20 +167,19 @@ fun BadgesRow(list: List<Badge>) {
 // --- questions TellMeToo picked for you, one more each day; unanswered ones wait ---
 private val CARD_THEMES = listOf("yellow", "pink", "blue", "green", "red")
 @Composable
-fun QuestionsRow(setMe: (Me) -> Unit, onAnswered: (Message) -> Unit) {
+fun QuestionsRow(me: Me, setMe: (Me) -> Unit, onAnswered: (Message) -> Unit) {
     val l = look
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<Question>?>(null) }
     var open by remember { mutableStateOf<Question?>(null) }
     var note by remember { mutableStateOf("") }
+    var asking by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { items = runCatching { Api.questions() }.getOrElse { emptyList() } }
     if (!Api.on("daily") || items == null) return
     Column(Modifier.fillMaxWidth().padding(top = 18.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(t("أسئلة ليك", "Questions for you"), style = big.copy(fontSize = 26.sp, lineHeight = 32.sp), modifier = Modifier.weight(1f))
-            Btn(t("سؤال تاني", "Another question"), { scope.launch {
-                try { val q = Api.moreQuestion(); items = listOf(q) + items.orEmpty() } catch (e: Fail) { note = if (e.code == "no_question") t("خلّصت كل الأسئلة النهارده. ارجع بكرة.", "That’s all for today. Come back tomorrow.") else why(e) }
-            } }, line = true, small = true, icon = ASK)
+            StreakChip(me)
         }
         if (note.isNotEmpty()) Text(note, style = fine, color = l.soft, modifier = Modifier.padding(horizontal = 22.dp))
         val list = items.orEmpty()
@@ -198,7 +198,14 @@ fun QuestionsRow(setMe: (Me) -> Unit, onAnswered: (Message) -> Unit) {
                 }
             }
         }
+        Row(Modifier.padding(horizontal = 22.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Btn(t("سؤال تاني", "Another question"), { scope.launch {
+                try { val q = Api.moreQuestion(); items = listOf(q) + items.orEmpty() } catch (e: Fail) { note = if (e.code == "no_question") t("خلّصت كل الأسئلة النهارده. ارجع بكرة.", "That’s all for today. Come back tomorrow.") else why(e) }
+            } }, line = true, small = true)
+            if (Api.on("selfAsk")) Btn(t("اسأل نفسك", "Ask yourself"), { asking = true }, line = true, small = true, icon = ASK)
+        }
     }
+    if (asking) AskSelfSheet(onClose = { asking = false }, onDone = { m -> asking = false; Links.message = m.id; Links.place = "messages" })
     open?.let { q -> AnswerQuestion(q, onClose = { open = null }, onDone = { m -> items = items.orEmpty().filter { it.id != q.id }; open = null; scope.launch { runCatching { setMe(Api.me()) } }; onAnswered(m) }) }
 }
 @Composable
